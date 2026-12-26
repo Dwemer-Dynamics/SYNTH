@@ -92,4 +92,14 @@
     // A pack's --synth-hue applies without any call from the plugin.
     apply();
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply, {once: true});
+
+    // Show the keyboard focus ring when navigating with Tab or arrow keys, and clear it on pointer clicks.
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Tab' || (event.key && event.key.indexOf('Arrow') === 0)) {
+            if (document.body) document.body.classList.add('synth-keyboard');
+        }
+    }, true);
+    document.addEventListener('mousedown', () => {
+        if (document.body) document.body.classList.remove('synth-keyboard');
+    }, true);
 })();

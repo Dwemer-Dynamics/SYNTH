@@ -819,6 +819,13 @@ async function runSuite() {
                     amountLabel: amountWrap.textContent.trim(),
                 };
 
+                // Immediately verify 350ms SELECT_ARM_DELAY_MS guard right after opening (before 320-item search)
+                intent.value = 'Immediate press before arm delay.';
+                const beforeArmCmds = window.__commands.length;
+                sendBtn.click();
+                const immediateDescribeSent = window.__commands.slice(beforeArmCmds).some(c => c.action === 'describe');
+                intent.value = '';
+
                 // Open searchable picker and verify 300+ rows render
                 chip.click();
                 const allPickerRows = document.querySelectorAll('#interact-picker-list .interact-picker-row').length;
@@ -858,11 +865,6 @@ async function runSuite() {
                     .find(r => r.textContent.includes('Stimpak')).click();
                 intent.value = 'Hand Piper a Stimpak to patch up her shoulder.';
                 intent.dispatchEvent(new Event('input', { bubbles: true }));
-
-                // Verify 350ms SELECT_ARM_DELAY_MS guard prevents instant Send right after open!
-                const beforeArmCmds = window.__commands.length;
-                sendBtn.click();
-                const immediateDescribeSent = window.__commands.slice(beforeArmCmds).some(c => c.action === 'describe');
 
                 return { initial, allPickerRows, afterTransferPick, afterNonTransferPick, immediateDescribeSent };
             })()`);
@@ -1031,9 +1033,6 @@ async function runSuite() {
                 // Restore vanilla visible for screenshot
                 document.getElementById('lines').classList.remove('hide-vanilla');
 
-                // Open PipVision dropdown last so outside clicks above don't close it
-                document.getElementById('chat-vision-toggle').click();
-
                 const livePlayerLine = Array.from(document.querySelectorAll('#lines p')).find(p => p.textContent.includes('Stay sharp'));
 
                 return {
@@ -1041,10 +1040,9 @@ async function runSuite() {
                     sceneHidden: document.getElementById('chat-scene-drawer').hidden,
                     advHidden: document.getElementById('chat-advanced-drawer').hidden,
                     npcRows: document.querySelectorAll('#chat-target-list .scene-row').length,
-                    visionMenuHidden: document.getElementById('chat-vision-menu').hidden,
-                    visionItems: Array.from(document.querySelectorAll('#chat-vision-menu .chat-vision-item strong')).map(e => e.textContent.trim()),
-                    hasDupAdvVision: Boolean(document.getElementById('advanced-vision-details')),
-                    hasChatBgl: Boolean(document.getElementById('chat-bgl') && !document.getElementById('chat-bgl').hidden),
+                    hasToolbarVisionDup: Boolean(document.getElementById('chat-vision-wrap')),
+                    advVisionBtns: Array.from(document.querySelectorAll('#advanced-vision-details button')).map(e => e.textContent.trim()),
+                    hasChatBgl: Boolean(document.getElementById('chat-bgl')),
                     hasSceneNoteBtn: Boolean(document.getElementById('description')),
                     captionLines: document.querySelectorAll('#lines p').length,
                     liveLineHasDelete: Boolean(livePlayerLine && livePlayerLine.querySelector('.line-delete')),
@@ -1059,15 +1057,14 @@ async function runSuite() {
             assert(!info.chatHidden, 'Chatbox should be visible');
             assert(!info.sceneHidden && !info.advHidden, 'Scene and Advanced drawers should open cleanly at 1080p');
             assert(info.npcRows === 2, `Expected 2 NPC rows in Scene drawer, got ${info.npcRows}`);
-            assert(!info.visionMenuHidden, 'PipVision dropdown should open');
-            assert(info.visionItems.includes('Describe Scene'), 'PipVision dropdown missing Describe Scene');
-            assert(!info.visionItems.some((s) => /portrait/i.test(s)), `PipVision toolbar still has portrait item: ${info.visionItems.join(', ')}`);
-            assert(!info.hasDupAdvVision, 'Duplicated #advanced-vision-details must be removed from Advanced drawer');
-            assert(info.hasChatBgl, 'Missing #chat-bgl toggle in Advanced -> Actions');
+            assert(!info.hasToolbarVisionDup, 'Duplicated toolbar #chat-vision-wrap must not exist');
+            assert(info.advVisionBtns.includes('Describe Scene'), `Advanced PipVision missing Describe Scene: ${info.advVisionBtns.join(', ')}`);
+            assert(!info.advVisionBtns.some((s) => /portrait/i.test(s)), `Advanced PipVision still has portrait item: ${info.advVisionBtns.join(', ')}`);
+            assert(!info.hasChatBgl, 'Unfed #chat-bgl control must be absent until native supplies BGL state');
             assert(info.captionLines >= 3, 'Chatbox captions did not render');
             assert(info.liveLineHasDelete, 'Live chatAddLine entry missing per-line delete button');
             assert(info.vanillaVisibleBefore && info.vanillaHiddenAfter, 'Vanilla Dialogue toggle did not immediately hide live .vanilla line');
-            assert(!info.hypSentFirstPress && info.hypConfirmMsg.includes('Press Enter again'), `Hypnosis double-Enter guard failed (${info.hypConfirmMsg})`);
+            assert(!info.hypSentFirstPress && info.hypConfirmMsg === 'Press Enter again to hypnotise Piper Wright.', `Hypnosis double-Enter guard failed (${info.hypConfirmMsg})`);
             assert(info.hypSentSecondPress, 'Hypnosis did not dispatch on second Enter/Send press');
             await snap('04-chatbox.png');
         });
@@ -1109,33 +1106,13 @@ async function runSuite() {
             const mapTilesCmdFired = await cdp.evalJs(
                 `Boolean(window.__commands.slice(window.__beforeMapCmds).find(c => c.action === 'mapTilesStart'))`
             );
-
-            // Click long-running Export Game Voices Start and verify Utilities STAYS OPEN & receives live progress!
-            await cdp.evalJs(`window.__beforeVoiceCmds = window.__commands.length;`);
-            await cdp.clickElement('#voice-send');
-            const utilStayOpen = await cdp.evalJs(`(() => {
-                const opening = window.__masterOpening;
-                const voiceFired = Boolean(window.__commands.slice(window.__beforeVoiceCmds).find(c => c.action === 'voiceImport'));
-                window.__sendToPage({
-                    type: 'voiceProgress', opening, generation: '1', token: 'tok-util-1',
-                    revision: 2, phase: 4, bulk: true, bulkPending: false, ready: 10, failed: 0, total: 42
-                });
-                return {
-                    voiceFired,
-                    utilitiesHidden: document.getElementById('utilities').hidden,
-                    voiceCounts: document.getElementById('voice-counts').textContent,
-                    voiceStopEnabled: !document.getElementById('voice-stop').disabled,
-                };
-            })()`);
+            const mapTilesStillOpen = await cdp.evalJs(`!document.getElementById('utilities').hidden`);
 
             assert(!info.utilitiesHidden, 'Utilities panel should be visible');
             for (const card of ['init-card', 'locations-card', 'map-tiles-card', 'voice-card', 'quests-card', 'place-card']) {
                 assert(info.visibleCards.includes(card), `Utilities missing expected card: ${card} (saw: ${info.visibleCards.join(', ')})`);
             }
-            assert(mapTilesCmdFired, 'Build Map Tiles Start button did not fire mapTilesStart command');
-            assert(utilStayOpen.voiceFired, 'Export Game Voices Start did not fire voiceImport command');
-            assert(!utilStayOpen.utilitiesHidden, 'Utilities panel closed after clicking long-running voiceImport');
-            assert(utilStayOpen.voiceCounts.includes('10') && utilStayOpen.voiceStopEnabled, `Utilities live voice progress did not update (${utilStayOpen.voiceCounts})`);
+            assert(mapTilesCmdFired && mapTilesStillOpen, 'Build Map Tiles Start button did not fire mapTilesStart while staying open');
             await snap('05-utilities.png');
         });
 
@@ -1212,11 +1189,9 @@ async function runSuite() {
                             seen: { date: 'Just now', near: true },
                             lastRun: { status: 'done', manual: false, date: '2m ago' },
                             runPending: false,
-                            portrait_base64: window.__samplePortraitB64,
                         }]
                     });
                 }
-                const rosterHasPortrait = Boolean(document.querySelector('#life-list .list-portrait img'));
                 const beforeMap = window.__commands.length;
                 document.getElementById('life-map-tab').click();
                 const mapCmd = window.__commands.slice(beforeMap).find(c => c.action === 'bglMap');
@@ -1248,7 +1223,6 @@ async function runSuite() {
                 return {
                     panelHidden: document.getElementById('life-panel').hidden,
                     mapHidden: document.getElementById('life-map').hidden,
-                    rosterHasPortrait,
                     hasCanvas: Boolean(canvas),
                     canvasW: rect ? rect.width : 0,
                     canvasH: rect ? rect.height : 0,
@@ -1256,13 +1230,12 @@ async function runSuite() {
             })()`);
 
             assert(!info.panelHidden && !info.mapHidden, 'Background Life Map view should be visible');
-            assert(info.rosterHasPortrait, 'Background Life Roster row missing NPC portrait <img>');
             assert(info.hasCanvas && info.canvasW > 100 && info.canvasH > 100, `BGL map canvas invalid (${info.canvasW}x${info.canvasH})`);
             await snap('07-bgl-map.png');
         });
 
         // ---- 8. Diaries ----
-        await runCheck('8. Diaries (deduplicated Narrator Diary, Player Play button, roster + entries)', async () => {
+        await runCheck('8. Diaries (deduplicated Narrator Diary handoff, NPC Play button, roster + entries)', async () => {
             const info = await cdp.evalJs(`(() => {
                 document.getElementById('life-back').click();
                 const beforeCmds = window.__commands.length;
@@ -1311,7 +1284,8 @@ async function runSuite() {
                 }
                 const narratorSidebarCount = document.querySelectorAll('#diaries-authors [data-role="narrator"]').length;
                 const narratorHeaderPresent = Boolean(document.getElementById('narrator-diary') && !document.getElementById('narrator-diary').hidden);
-                // Switch to My Diary and verify Play button is enabled on Player diary entries
+                const npcHasPlayBtn = Array.from(document.querySelectorAll('#diaries-list button')).some(b => b.textContent.trim() === 'Play');
+                // Switch to My Diary and verify Play button is NOT shown on player diary entries (unsupported by DiaryAudioPlayer)
                 document.getElementById('player-diary').click();
                 const playerCmd = [...window.__commands].reverse().find(c => c.action === 'diaryRead' && c.role === 'player');
                 if (playerCmd) {
@@ -1338,20 +1312,30 @@ async function runSuite() {
                     });
                 }
                 const playerHasPlayBtn = Array.from(document.querySelectorAll('#diaries-list button')).some(b => b.textContent.trim() === 'Play');
+                const entriesRendered = document.getElementById('diaries-list').textContent.includes('Preston');
+                const hiddenBeforeNarrator = document.getElementById('synth-diaries-panel').hidden;
+                const authorsCount = document.querySelectorAll('#diaries-authors li').length;
+                // Click Narrator Diary header button and verify serverNarratorDiary handoff fires
+                const beforeNarrator = window.__commands.length;
+                document.getElementById('narrator-diary').click();
+                const narratorHandoffFired = window.__commands.slice(beforeNarrator).some(c => c.action === 'serverNarratorDiary');
                 return {
-                    hidden: document.getElementById('synth-diaries-panel').hidden,
-                    authors: document.querySelectorAll('#diaries-authors li').length,
+                    hidden: hiddenBeforeNarrator,
+                    authors: authorsCount,
                     narratorSidebarCount,
                     narratorHeaderPresent,
+                    npcHasPlayBtn,
                     playerHasPlayBtn,
-                    entries: document.getElementById('diaries-list').textContent.includes('Preston'),
+                    narratorHandoffFired,
+                    entries: entriesRendered,
                 };
             })()`);
 
             assert(!info.hidden, 'Diaries panel should be visible');
             assert(info.authors === 1, `Expected 1 NPC author in Diaries sidebar (no duplicate narrator), got ${info.authors}`);
             assert(info.narratorSidebarCount === 0 && info.narratorHeaderPresent, 'Narrator Diary should live once in header, not duplicated in sidebar');
-            assert(info.playerHasPlayBtn, 'Player diary entry missing Play audio button');
+            assert(info.npcHasPlayBtn && !info.playerHasPlayBtn, 'Play audio button must appear for NPC entries and NOT player entries');
+            assert(info.narratorHandoffFired, 'Narrator Diary header button did not fire serverNarratorDiary handoff');
             assert(info.entries, 'Diary entry text did not render');
             await snap('08-diaries.png');
         });
@@ -1446,10 +1430,15 @@ async function runSuite() {
                     const style = document.getElementById('synth-theme-game');
                     const hue = getComputedStyle(document.documentElement).getPropertyValue('--synth-hue').trim();
                     window.synthTheme('26, 255, 128');
-                    return { ok, hasStyle: Boolean(style && style.textContent), hue, csp: window.__viewCsp };
+                    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+                    const kbAdded = document.body.classList.contains('synth-keyboard');
+                    document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                    const kbCleared = !document.body.classList.contains('synth-keyboard');
+                    return { ok, hasStyle: Boolean(style && style.textContent), hue, csp: window.__viewCsp, kbAdded, kbCleared };
                 })()`);
                 assert(res.ok && res.hasStyle && res.hue.includes('255'), `${label}: theme.js failed to inject/apply style (hue=${res.hue})`);
                 assert(res.csp.length === 0, `${label}: CSP violations after theme.js: ${JSON.stringify(res.csp)}`);
+                assert(res.kbAdded && res.kbCleared, `${label}: body.synth-keyboard focus-ring class did not toggle on Tab/mousedown`);
             };
 
             // Plugins

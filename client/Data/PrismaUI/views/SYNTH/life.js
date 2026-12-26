@@ -20,10 +20,8 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
     const panel = byId('life-panel'), body = byId('life-body'), list = byId('life-list');
     const roster = byId('life-roster'), history = byId('life-history'), actor = byId('life-actor');
     const refresh = byId('life-refresh'), retry = byId('life-retry'), older = byId('life-older');
-    const status = byId('life-status'), back = byId('life-back'), truncatedNotice = byId('life-truncated');
+    const status = byId('life-status'), back = byId('life-back');
     const summary = byId('life-summary').querySelector('span'), server = byId('life-server');
-    const SILHOUETTE = '<svg viewBox="0 0 44 44"><path d="M22 7a9 9 0 1 1 0 18 9 9 0 1 1 0-18z M5 44q1-16 17-16t17 16z"/></svg>';
-    const HISTORY_LIMIT = 200;
     let pending = 0, slot = 0, page = 0, selectedForm = '', restoreRow = false;
 
     const target = byId('home-target'), tabs = roster.parentElement, content = byId('life-content');
@@ -84,7 +82,6 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
         list.replaceChildren();
         actor.replaceChildren();
         summary.textContent = status.textContent = selectedForm = '';
-        if (truncatedNotice) truncatedNotice.hidden = true;
         bar.hidden = true;
         writeStatus.textContent = targetName = confirming = '';
         shown = [];
@@ -221,7 +218,6 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
         list.inert = keepRoster;
         confirming = '';
         bar.hidden = !!slot;
-        if (truncatedNotice && slot) truncatedNotice.hidden = true;
         byId('life-columns').hidden = !keepRoster;
         history.disabled = !slot;
         actor.hidden = actor.labels[0].hidden = !slot;
@@ -240,7 +236,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
         // Load More shows the wait itself, so the entry count above stays.
         if (append) older.textContent = 'Loading...';
         summary.textContent = slot ? 'Recent history · ' + (actor.options[actor.selectedIndex]?.text || 'This NPC') +
-            ' · Up to ' + HISTORY_LIMIT + ' entries' : '';
+            ' · Up to 100 entries' : '';
         if (!append) status.textContent = 'Loading...';
         renderTarget();
         server.textContent = 'Open On Server';
@@ -437,47 +433,16 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
         drawRows();
     }
 
-    function portraitSrcOf(row) {
-        if (typeof row.portrait === 'string' && /^(https?:\/\/|data:image\/)/.test(row.portrait)) return row.portrait;
-        if (typeof row.portraitUrl === 'string' && /^(https?:\/\/|data:image\/)/.test(row.portraitUrl)) return row.portraitUrl;
-        if (typeof row.portrait_base64 === 'string' && row.portrait_base64.length > 0 && row.portrait_base64.length <= 65536) {
-            return 'data:image/jpeg;base64,' + row.portrait_base64;
-        }
-        return '';
-    }
-
-    function liveNow(row) {
-        if (row.found === false) return 'Not found in this game';
-        if (typeof row.now === 'string' && row.now.trim()) return row.now.trim();
-        if (typeof row.currentCell === 'string' && row.currentCell.trim()) return 'Now indoors: ' + row.currentCell.trim();
-        if (typeof row.currentWorld === 'string' && row.currentWorld.trim()) return 'Now in ' + row.currentWorld.trim();
-        return '';
-    }
-
-    // One line per NPC with CHIM 4's columns: NPC (with portrait), Routine, State, Last Seen, Last Run and the row's actions.
+    // One line per NPC with CHIM 4's columns: NPC, Routine, State, Last Seen, Last Run and the row's actions.
     function drawRows() {
         const binding = displayed;
         list.replaceChildren();
         for (const [index, row] of shown.entries()) {
             const line = element('div', index === wheelIndex ? 'wheel-match' : row.form === mapRow ? 'map-match' : '');
             line.dataset.form = row.form;
-            const nameCell = element('div', 'life-name');
-            const frame = element('span', 'list-portrait');
-            frame.setAttribute('aria-hidden', 'true');
-            frame.innerHTML = SILHOUETTE;
-            const pSrc = portraitSrcOf(row);
-            if (pSrc) {
-                const img = document.createElement('img');
-                img.alt = '';
-                img.loading = 'lazy';
-                img.onerror = () => img.remove();
-                img.src = pSrc;
-                frame.append(img);
-            }
             const name = element('strong', '', row.name);
             if (row.membership === 'enrolled' && (row.enrollmentReason === null || reasons.has(row.enrollmentReason)))
                 name.append(element('small', '', reasons.get(row.enrollmentReason) || 'Enrolled'));
-            nameCell.append(frame, name);
             const columns = typeof row.state === 'string';
             const routine = element('span', 'life-cell', columns && row.routine ? row.routine : '—');
             const state = element('span', 'life-cell');
@@ -497,8 +462,6 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
                 seen.append(element('span', '', row.place || 'Unknown place'),
                     element('small', '', (row.seen.date || 'Unknown time') + (row.seen.near ? ' · near the player' : '')));
             }
-            const nowText = liveNow(row);
-            if (nowText) seen.append(element('small', 'life-now', nowText));
             const run = element('span', 'life-cell');
             if (!columns) run.textContent = '—';
             else if (row.lastRun === null) run.textContent = 'Never';
@@ -515,7 +478,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
                 if (displayed === binding && !pending && list.contains(open)) selectActor(index, true);
             };
             if (confirming === row.form) {
-                line.append(nameCell, routine, state, seen, run, actions);
+                line.append(name, routine, state, seen, run, actions);
                 list.append(line);
                 askRemove(actions, row, index);
                 continue;
@@ -540,7 +503,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
                 text.setAttribute('role', 'status');
                 actions.append(text);
             }
-            line.append(nameCell, routine, state, seen, run, actions);
+            line.append(name, routine, state, seen, run, actions);
             list.append(line);
         }
     }
@@ -558,9 +521,6 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
         title.textContent = row.title;
         text.textContent = row.text;
         item.append(kind, date, title, text);
-        if (typeof row.note === 'string' && row.note.trim()) {
-            item.append(element('small', 'life-entry-note', row.note.trim()));
-        }
         list.append(item);
     }
 
@@ -574,11 +534,9 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
         older.disabled = false;
         older.textContent = 'Load More';
         // An accepted page consumes the native cursor. Never infer identity from matching text.
-        // Support up to 50 entries per page and up to 200 total entries (CHIM 4 parity).
         const size = Array.isArray(data.rows) ? data.rows.length : -1;
-        const existingCount = slot ? list.childElementCount : 0;
-        const invalid = slot ? data.pageIndex !== page || size > 50 || existingCount + size > HISTORY_LIMIT ||
-            (page > 0 && !size) || (data.more && (existingCount + size >= HISTORY_LIMIT || !size)) : size > 200;
+        const invalid = slot ? data.pageIndex !== page || page > 9 || size > 10 ||
+            (page > 0 && !size) || (data.more && (page === 9 || size !== 10)) : size > 200;
         // The wheel hint belongs only to this successful, complete roster ticket.
         const invalidWheel = fromWheel && !slot && (data.ok !== true || data.more !== false ||
             data.roster !== data.opening + '/' + ticket);
@@ -604,7 +562,6 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
             wheelIndex = fromWheel && matched ? data.wheelSlot - 1 : -1;
             targetKnown = true;
             targetEnrolled = matched || proven;
-            if (truncatedNotice) truncatedNotice.hidden = !(data.truncated === true || size >= 200);
             renderRoster(data.rows, {roster: data.roster});
             renderTarget();
             // Keep the player's place after a row action reread; a removed row falls back to the next one or the tab.
@@ -655,11 +612,9 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buil
         data.rows.forEach(appendEntry);
         page++;
         const count = list.childElementCount;
-        status.textContent = count >= HISTORY_LIMIT
-            ? 'Showing the newest ' + HISTORY_LIMIT + '. Press Open On Server for more.'
-            : count ? count + (count === 1 ? ' entry' : ' entries') + ', newest first' :
-                (actor.options[actor.selectedIndex]?.text || 'This NPC') + ' has no Background Life entries yet.';
-        older.hidden = !data.more || count >= HISTORY_LIMIT;
+        status.textContent = count ? count + (count === 1 ? ' entry' : ' entries') + ', newest first' :
+            (actor.options[actor.selectedIndex]?.text || 'This NPC') + ' has no Background Life entries yet.';
+        older.hidden = !data.more;
         if (!older.hidden && document.activeElement === body) older.focus({preventScroll: true});
     }
 

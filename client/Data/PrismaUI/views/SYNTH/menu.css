@@ -582,17 +582,12 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     font-size: 11px; font-weight: 700; line-height: 1; cursor: help;
 }
 .chat-context-help:is(:hover, :focus) { background: var(--fo); border-color: var(--fo); color: var(--fo-ink); outline: none; }
-#chat-bgl { display: block; width: 100%; margin-top: 6px; padding: 5px 8px; }
 .chat-mode-chip {
     display: inline-flex; align-items: center; align-self: center; flex: none;
     padding: 3px 8px; border: 1px solid var(--fo); background: var(--wash); color: var(--fo);
     font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
 }
 #lines.hide-vanilla p.vanilla { display: none; }
-#lines .chat-line-portrait {
-    width: 24px; height: 24px; margin-right: 6px; vertical-align: middle;
-    object-fit: cover; object-position: center 20%; border: 1px solid var(--frame);
-}
 .chat-state-chip {
     min-width: 26px;
     padding: 1px 6px;
@@ -1485,82 +1480,4 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
     width: 100%;
     margin-top: 6px;
     padding: 4px 8px;
-}
-
-/* Prominent PipVision / Describe Scene toolbar button and upward dropdown popover in #chat-controls. */
-.chat-vision-wrap {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-}
-.chat-vision-trigger {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 8px;
-    font: 600 12px var(--fo-font);
-    letter-spacing: .04em;
-    text-transform: uppercase;
-    white-space: nowrap;
-}
-.chat-vision-trigger .chat-icon {
-    width: 16px;
-    height: 16px;
-    flex-shrink: 0;
-}
-.chat-vision-trigger .vision-dot {
-    margin-left: 2px;
-}
-.chat-vision-trigger:is(:hover, :focus):not(:disabled) .vision-dot {
-    border-color: var(--fo-ink);
-}
-.chat-vision-trigger:is(:hover, :focus):not(:disabled) .vision-dot.is-stored {
-    background: var(--fo-ink);
-}
-.chat-vision-menu {
-    position: absolute;
-    left: 0;
-    bottom: calc(100% + 6px);
-    z-index: 25;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 248px;
-    max-width: min(310px, calc(100vw - 32px));
-    padding: 4px;
-    border: 1px solid var(--fo);
-    background: var(--panel-bg);
-    box-shadow: 0 8px 24px rgba(var(--synth-shade), .75);
-}
-.chat-vision-item {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    width: 100%;
-    height: auto;
-    padding: 6px 8px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--text);
-    text-align: left;
-    text-transform: none;
-    letter-spacing: normal;
-}
-.chat-vision-item strong {
-    font: 700 13px/1.2 var(--fo-font);
-    letter-spacing: .05em;
-    text-transform: uppercase;
-    color: var(--fo);
-}
-.chat-vision-item small {
-    margin: 0;
-    font-size: 11.5px;
-    line-height: 1.25;
-    color: var(--muted);
-}
-.chat-vision-item:is(:hover, :focus):not(:disabled) strong,
-.chat-vision-item:is(:hover, :focus):not(:disabled) small {
-    color: var(--fo-ink);
 }

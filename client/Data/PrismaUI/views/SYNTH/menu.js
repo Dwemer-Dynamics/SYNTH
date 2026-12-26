@@ -148,7 +148,6 @@
     let oneShotSpeech = 'STANDARD';
     let spectatorOn = false, spectatorPending = 0;
     let chatCanFollow = false, chatSpectatorOffered = false, chatAssistantOffered = false;
-    let chatBglPending = null, chatBglOn = null, chatPlayerPortrait = '';
     let lineDeleting = 0, lineDeleteTimer, lineDeleteRow = null;
     // The write lock ends at timeout, but the retry read must still reconcile the original intent.
     let noteIntent = null; // null for a read, empty for Clear, otherwise the expected saved text.
@@ -215,10 +214,6 @@
         message.disabled = busy || silent;
         byId('send').disabled = busy || silent || controlsBusy || (selectedObject === 0 && groupUnavailable());
         chat.querySelectorAll('#chat-controls :is(button,select,input), #advanced-ai :is(button,select)').forEach(node => {
-            if (node.closest('#chat-vision-wrap')) {
-                node.disabled = !!pendingSend;
-                return;
-            }
             node.disabled = controlsBusy || !!pendingSend ||
                 (node.id === 'chat-model' && !node.querySelector('option:not([disabled])')) ||
                 (node.id === 'chat-spectator' && Boolean(spectatorPending));
@@ -270,7 +265,8 @@
         {id: 'advanced-model-details', defaultOpen: true},
         {id: 'audience-section', defaultOpen: true},
         {id: 'vanilla-section', defaultOpen: true},
-        {id: 'advanced-actions-details', defaultOpen: true}
+        {id: 'advanced-actions-details', defaultOpen: true},
+        {id: 'advanced-vision-details', defaultOpen: true}
     ];
     const programmaticDetails = new WeakMap();
     function setDetailsOpen(el, open) {
@@ -943,10 +939,6 @@
         lineDeleteRow = hypnosis = null;
         hypnosisArmed = false;
         hypnosisConfirmText = '';
-        chatBglPending = null;
-        chatBglOn = null;
-        chatPlayerPortrait = '';
-        if (byId('chat-bgl')) byId('chat-bgl').hidden = true;
         if (byId('chat-director-chip')) byId('chat-director-chip').hidden = true;
         if (byId('lines')) byId('lines').classList.remove('hide-vanilla');
         smartWaitArmed = false;
@@ -954,8 +946,6 @@
         spectatorOn = false;
         spectatorPending = 0;
         chatCanFollow = chatSpectatorOffered = chatAssistantOffered = false;
-        setVisionMenuOpen(false, false);
-        if (byId('chat-vision-wrap')) byId('chat-vision-wrap').hidden = true;
         if (typeof resetWheelSwitches === 'function') resetWheelSwitches();
         message.placeholder = 'Say something...';
         byId('chat-hypnosis-undo').hidden = true;
@@ -1383,7 +1373,7 @@
             button.onclick = onClick;
             return button;
         };
-        // Fixed 12-tile Master Menu grid (CHIM 4 parity): always render Chat and Interact (disabled when unavailable).
+        // Fixed 12-tile Master Menu grid: always render Chat and Interact (disabled when unavailable).
         const canChatTile = (available && can('chat')) || (!npc);
         const chatHelp = available
             ? 'Open the chat to talk with ' + (npc?.name || 'this NPC')
@@ -2047,29 +2037,7 @@
                 if (performance.now() - questsArmedAt < 400) return;
                 disarmQuests(false);
             }
-            if (action === 'voiceImport') {
-                byId('voice-send').disabled = true;
-                byId('voice-stop').disabled = false;
-                byId('voice-card')?.classList.add('running');
-                byId('voice-status').textContent = 'Starting voice export...';
-            } else if (action === 'voiceCancel') {
-                byId('voice-stop').disabled = true;
-                byId('voice-status').textContent = 'Stopping voice export...';
-            } else if (action === 'initializeStart') {
-                toolButtons('init', true, true, false);
-                byId('init-status').textContent = 'Starting Initialize SYNTH...';
-            } else if (action === 'initializeStop') {
-                byId('init-stop').disabled = true;
-                byId('init-status').textContent = 'Stopping Initialize SYNTH...';
-            } else if (action === 'locationsExport') {
-                toolButtons('locations', true, true, false);
-                byId('locations-status').textContent = 'Starting location export...';
-            } else if (action === 'locationsStop') {
-                byId('locations-stop').disabled = true;
-                byId('locations-status').textContent = 'Stopping location export...';
-            } else if (action === 'questsStopAll') {
-                byId('quests-status').textContent = 'Stopping AI quests...';
-            }
+            destination = action;
             command(action);
         };
     }
@@ -2597,23 +2565,26 @@
     // Who the next line addresses: the Talk NPC, the NPC the chat opened on, or in Auto whoever native picks.
     const hypnosisName = () => directRow === 0 ? 'the NPC' : (directRow && sceneRows[directRow - 1]?.name) || session.name;
 
+    const chatTargetLabel = () => directRow === 0 ? '' : ((directRow && sceneRows[directRow - 1]?.name) || session?.name || '');
+
     function updateChatPlaceholder() {
         const directorChip = byId('chat-director-chip');
         if (directorChip) directorChip.hidden = hypnosisArmed || smartWaitArmed || currentChatMode !== 'DIRECTOR';
+        const targetName = chatTargetLabel();
         if (hypnosisArmed) {
             message.placeholder = 'Describe who ' + hypnosisName() + ' becomes.';
         } else if (smartWaitArmed) {
-            message.placeholder = 'Describe what you do while waiting...';
+            message.placeholder = 'Describe what happens while you wait. Enter opens the Wait menu.';
         } else if (currentChatMode === 'DIRECTOR') {
-            message.placeholder = 'Direct the scene for nearby NPCs...';
-        } else if (currentChatMode === 'CHEATMODE') {
-            message.placeholder = 'Send a Cheat Mode instruction...';
+            message.placeholder = 'Give the NPCs a Director instruction. Enter sends it; Send sends a normal line.';
         } else if (oneShotSpeech === 'WHISPER') {
-            message.placeholder = 'Whisper quietly...';
+            message.placeholder = 'Whisper something to ' + (targetName || 'the NPCs') + '...';
         } else if (oneShotSpeech === 'CLOSE') {
-            message.placeholder = 'Speak to those nearby...';
+            message.placeholder = 'Say something close to ' + (targetName || 'the NPCs') + '...';
         } else if (oneShotSpeech === 'SHOUT') {
-            message.placeholder = 'Shout across the area...';
+            message.placeholder = 'Shout something to ' + (targetName || 'the NPCs') + '...';
+        } else if (currentChatMode === 'CHEATMODE') {
+            message.placeholder = 'Cheat Mode: say what ' + (targetName || 'the NPC') + ' feels, says or does. Enter sends.';
         } else {
             message.placeholder = 'Say something...';
         }
@@ -2621,7 +2592,7 @@
 
     function setHypnosisArmed(armed) {
         const status = byId('send-status');
-        if (hypnosisArmed && (status.textContent.startsWith('Hypnosis: ') || status.textContent.startsWith('Press Enter again to rewrite '))) {
+        if (hypnosisArmed && (status.textContent.startsWith('Hypnosis: ') || status.textContent.startsWith('Press Enter again to hypnotise '))) {
             status.textContent = '';
         }
         hypnosisConfirmText = '';
@@ -2638,7 +2609,7 @@
         smartWaitArmed = Boolean(armed) && Boolean(session);
         if (smartWaitArmed) hypnosisArmed = false;
         updateChatPlaceholder();
-        if (smartWaitArmed) status.textContent = 'Smart Wait: describe what you do while waiting, then wait in game.';
+        if (smartWaitArmed) status.textContent = 'Smart Wait: describe what happens while you wait. Enter opens the Wait menu.';
     }
 
     function showHypnosis(value) {
@@ -2926,10 +2897,7 @@
         }
         chat.hidden = false;
         applyChatPosition(readPref('synth_chat_position', 'center'), false);
-        restoreDetailsState(['advanced-model-details', 'audience-section', 'vanilla-section', 'advanced-actions-details']);
-        setVisionMenuOpen(false, false);
-        chatPlayerPortrait = typeof data.playerPortrait === 'string' &&
-            (/^(data:image\/|https?:\/\/)/.test(data.playerPortrait)) ? data.playerPortrait : '';
+        restoreDetailsState(['advanced-model-details', 'audience-section', 'vanilla-section', 'advanced-actions-details', 'advanced-vision-details']);
         if (byId('chat-shortcut-assistant')) {
             byId('chat-shortcut-assistant').hidden = !(session?.assistantOffered || chatAssistantOffered);
         }
@@ -2942,13 +2910,6 @@
         const hasNpcTarget = Boolean(data.name);
         const followBtn = byId('chat-follow');
         if (followBtn) followBtn.hidden = !(can('npcFollow') || chatCanFollow) || !hasNpcTarget;
-        const bglBtn = byId('chat-bgl');
-        if (bglBtn) {
-            chatBglOn = typeof data.bgl === 'boolean' ? data.bgl : null;
-            bglBtn.hidden = !hasNpcTarget || !(can('bgl') || can('profileRefresh') || can('backgroundLife'));
-            bglBtn.disabled = false;
-            bglBtn.textContent = chatBglOn === true ? 'Leave Background Life' : 'Join Background Life';
-        }
         const targetOnlyHint = 'Look at an AI-enabled NPC, then open chat.';
         const waitBtn = advanced.querySelector('[data-advanced="waitHere"]');
         if (waitBtn) waitBtn.title = hasNpcTarget ? 'Close chat. The NPC waits here until released or the wait expires.' : targetOnlyHint;
@@ -2965,10 +2926,12 @@
         const visionText = vision === 'stored' ? 'Snapshot stored for this location. Capture again to refresh it.'
             : vision === 'missing' ? 'No snapshot stored for this location.' : 'Snapshot status unknown for this location.';
         const storeLabel = vision === 'stored' ? 'Refresh Snapshot' : 'Capture Snapshot';
-        if (byId('chat-vision-dot')) byId('chat-vision-dot').className = 'vision-dot is-' + vision;
-        if (byId('chat-vision-store-label')) byId('chat-vision-store-label').textContent = storeLabel;
-        if (byId('chat-vision-toggle')) byId('chat-vision-toggle').title = 'PipVision · ' + visionText;
-        if (byId('chat-vision-wrap')) byId('chat-vision-wrap').hidden = !can('chatAdvanced');
+        if (byId('vision-dot')) {
+            byId('vision-dot').className = 'vision-dot is-' + vision;
+            byId('vision-dot').parentElement.title = 'PipVision. ' + visionText;
+        }
+        if (byId('vision-status')) byId('vision-status').textContent = visionText;
+        if (byId('vision-store')) byId('vision-store').textContent = storeLabel;
         byId('chat-speech').parentElement.hidden = byId('chat-mode').parentElement.hidden = !can('controlSet');
         if (can('chatAdvanced')) byId('chat-controls').hidden = false;
         const savedSceneDrawer = readPref('synth_chat_drawer_scene');
@@ -3105,20 +3068,12 @@
         toggle.setAttribute('aria-expanded', String(open));
     }
 
-    function chatLine(speaker, text, kind, vanilla = false, portraitSrc = '') {
+    function chatLine(speaker, text, kind, vanilla = false) {
         const line = document.createElement('p');
         const name = document.createElement('strong');
         name.textContent = speaker;
         if (kind === 'player') line.classList.add('player');
         if (vanilla) line.classList.add('vanilla');
-        if (typeof portraitSrc === 'string' && /^(data:image\/|https?:\/\/)/.test(portraitSrc)) {
-            const img = new Image();
-            img.alt = '';
-            img.className = 'chat-line-portrait';
-            img.onerror = () => img.remove();
-            img.src = portraitSrc;
-            line.append(img);
-        }
         line.append(name, text);
         return line;
     }
@@ -3372,8 +3327,7 @@
         const room = Math.max(0, 100 - liveCount);
         const earlier = (room ? lines.slice(-room) : []).map(row => {
             const line = chatLine((row.vanilla ? '[Vanilla] ' : '') + row.speaker, row.text,
-                row.kind === 'player' ? 'player' : 'npc', row.vanilla === true,
-                row.portrait || (row.kind === 'player' ? chatPlayerPortrait : ''));
+                row.kind === 'player' ? 'player' : 'npc', row.vanilla === true);
             line.classList.add('earlier');
             // Spoken lines can be deleted from the saved history; vanilla dialogue cannot.
             if (!row.vanilla && can('lineDelete')) {
@@ -3758,9 +3712,8 @@
             .map(entry => [entry.id, entry.label.trim()]));
         const profileName = item => {
             const label = item.label.trim();
-            const base = item.default === true || item.id === 0 ? (label ? label + ' (server default)' : '(server default)') : label;
             const shared = Array.from(labels).some(([id, other]) => id !== item.id && other === label);
-            return !base ? 'Profile ' + item.id : shared ? base + ' · #' + item.id : base;
+            return !label ? 'Profile ' + item.id : shared ? label + ' · #' + item.id : label;
         };
         select.textContent = '';
         for (const entry of listed) {
@@ -3792,7 +3745,7 @@
         const randomHint = byId('profile-random-hint');
         if (randomHint) {
             if (data.rotateMode === false) {
-                randomHint.textContent = 'Random Model is off on the server.';
+                randomHint.textContent = 'Set Model to Random to use this.';
                 randomHint.hidden = false;
             } else if (!can('random') || data.locked) {
                 randomHint.textContent = 'Read-only in this menu.';
@@ -3800,11 +3753,6 @@
             } else {
                 randomHint.hidden = true;
             }
-        }
-        if (typeof data.bgl?.on === 'boolean' && selected.rid === (directRow || 1)) {
-            chatBglOn = data.bgl.on;
-            const bglBtn = byId('chat-bgl');
-            if (bglBtn && !bglBtn.hidden) bglBtn.textContent = chatBglOn ? 'Leave Background Life' : 'Join Background Life';
         }
         const connectors = byId('profile-connectors');
         connectors.replaceChildren();
@@ -3974,8 +3922,7 @@
             return command('smartWait', {text: waitText}, pendingSend);
         }
 
-        // Native Hypnosis mode (plain instruction -> native bridge action 'hypnosis', zero slash strings).
-        // CHIM 4 double-Enter safety guard: first Enter asks to confirm rewriting the NPC's profile.
+        // Native Hypnosis mode: first Enter arms the instruction; a second Enter on the same text sends it.
         if (hypnosisArmed && !selected) {
             const line = cleanHypnosisInstruction(rawInput);
             if (line.problem) {
@@ -3985,7 +3932,7 @@
             }
             if (hypnosisConfirmText !== line.text) {
                 hypnosisConfirmText = line.text;
-                byId('send-status').textContent = 'Press Enter again to rewrite ' + hypnosisName() + "'s profile.";
+                byId('send-status').textContent = 'Press Enter again to hypnotise ' + hypnosisName() + '.';
                 return;
             }
             hypnosisConfirmText = '';
@@ -4207,24 +4154,7 @@
         case 'chatSetGroup':
             return showGroup(data.targets);
         case 'chatSetProfile':
-            if (chatBglPending && data.request === chatBglPending.request) return handleChatBglProfile(data);
             return showProfile(data);
-        case 'chatSetBgl': {
-            const bglBtn = byId('chat-bgl');
-            if (!bglBtn) return;
-            if (data.state === 'none') {
-                bglBtn.hidden = true;
-                return;
-            }
-            chatBglOn = data.enrolled === true;
-            bglBtn.hidden = false;
-            bglBtn.disabled = data.state === 'busy' || data.state === 'unregistered' || data.state === 'unsupported';
-            bglBtn.textContent = data.state === 'busy'
-                ? (chatBglOn ? 'Leaving...' : 'Joining...')
-                : (chatBglOn ? 'Leave Background Life' : 'Join Background Life');
-            if (typeof data.message === 'string' && data.message) byId('send-status').textContent = data.message;
-            return;
-        }
         case 'savedState':
             return showSaved(data);
         case 'chatLineDeleted':
@@ -4242,8 +4172,7 @@
             syncSuggestions();
             const isVanilla = data.vanilla === true;
             const speakerLabel = (isVanilla ? '[Vanilla] ' : '') + data.speaker;
-            const line = chatLine(speakerLabel, data.text, data.kind, isVanilla,
-                data.portrait || (data.kind === 'player' ? chatPlayerPortrait : ''));
+            const line = chatLine(speakerLabel, data.text, data.kind, isVanilla);
             if (!isVanilla && can('lineDelete') && data.kind !== 'system') {
                 line.dataset.speaker = data.speaker;
                 line.dataset.text = data.text;
@@ -4860,63 +4789,6 @@
             command('masterMenu');
         };
     }
-    const visionWrap = byId('chat-vision-wrap');
-    const visionToggle = byId('chat-vision-toggle');
-    const visionMenu = byId('chat-vision-menu');
-    function setVisionMenuOpen(open, returnFocus = false) {
-        if (!visionMenu || !visionToggle) return;
-        const show = Boolean(open) && !visionToggle.disabled && !visionWrap?.hidden;
-        visionMenu.hidden = !show;
-        visionToggle.setAttribute('aria-expanded', String(show));
-        if (show) {
-            window.synthDropdown?.close(false);
-            cancelMood();
-            visionMenu.querySelector('.chat-vision-item:not(:disabled)')?.focus();
-        } else if (returnFocus && !visionToggle.disabled && !visionWrap?.hidden) {
-            visionToggle.focus();
-        }
-    }
-    if (visionToggle && visionMenu) {
-        visionToggle.onclick = event => {
-            event.stopPropagation();
-            setVisionMenuOpen(visionMenu.hidden, false);
-        };
-        visionToggle.addEventListener('keydown', event => {
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault();
-                if (visionMenu.hidden) setVisionMenuOpen(true, false);
-            }
-        });
-        visionMenu.querySelectorAll('[data-vision-kind]').forEach(button => {
-            button.onclick = () => {
-                if (button.disabled || pendingSend || !dialog.hidden) return;
-                const kind = button.dataset.visionKind;
-                const label = button.querySelector('strong')?.textContent || button.textContent.trim();
-                setVisionMenuOpen(false, false);
-                requestClose(() => command('chatAdvanced', {kind}), label);
-            };
-        });
-        visionMenu.addEventListener('keydown', event => {
-            if (visionMenu.hidden) return;
-            const items = Array.from(visionMenu.querySelectorAll('.chat-vision-item:not(:disabled)'));
-            if (!items.length) return;
-            const at = items.indexOf(document.activeElement);
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
-                event.preventDefault();
-                const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-                    : (at + items.length + (event.key === 'ArrowDown' ? 1 : -1)) % items.length;
-                items[next].focus();
-            } else if (event.key === 'Tab') {
-                setVisionMenuOpen(false, false);
-            }
-        });
-        document.addEventListener('click', event => {
-            if (!visionMenu.hidden && visionWrap && !visionWrap.contains(event.target)) {
-                setVisionMenuOpen(false, false);
-            }
-        });
-    }
-
     byId('hide-scene').onclick = () => {
         showScene(false, true);
         byId('chat-scene-toggle').focus();
@@ -4967,83 +4839,6 @@
         showAdvanced(false, true);
         byId('chat-advanced-toggle').focus();
     };
-    // Advanced -> Actions: Join/Leave Background Life toggle for the active chat NPC (CHIM 4 parity).
-    function handleChatBglProfile(reply) {
-        const job = chatBglPending;
-        const bglBtn = byId('chat-bgl');
-        if (!job) return;
-        clearTimeout(job.timer);
-        if (reply.state !== 'ready' || reply.problem || !reply.data || typeof reply.data.bgl?.on !== 'boolean') {
-            chatBglPending = null;
-            if (bglBtn) {
-                bglBtn.disabled = false;
-                bglBtn.textContent = chatBglOn === true ? 'Leave Background Life' : 'Join Background Life';
-            }
-            byId('send-status').textContent = reply.problem || 'Background Life toggle unavailable for this NPC.';
-            return;
-        }
-        if (job.step === 'read') {
-            if (!can('bgl') || reply.data.locked) {
-                chatBglPending = null;
-                chatBglOn = reply.data.bgl.on;
-                if (bglBtn) {
-                    bglBtn.disabled = false;
-                    bglBtn.textContent = chatBglOn ? 'Leave Background Life' : 'Join Background Life';
-                }
-                byId('send-status').textContent = 'Background Life is read-only for this NPC.';
-                return;
-            }
-            const nextOn = !reply.data.bgl.on;
-            const req = ++request;
-            chatBglPending = {
-                step: 'write',
-                request: req,
-                rid: job.rid,
-                timer: setTimeout(() => {
-                    if (chatBglPending?.request !== req) return;
-                    chatBglPending = null;
-                    if (bglBtn) {
-                        bglBtn.disabled = false;
-                        bglBtn.textContent = chatBglOn === true ? 'Leave Background Life' : 'Join Background Life';
-                    }
-                    byId('send-status').textContent = 'Background Life change unconfirmed.';
-                }, panelTimeout)
-            };
-            if (bglBtn) bglBtn.textContent = nextOn ? 'Joining...' : 'Leaving...';
-            command('profileSetting', {rid: job.rid, revision: reply.data.revision, setting: 'bgl', enabled: nextOn}, req);
-            return;
-        }
-        chatBglPending = null;
-        chatBglOn = reply.data.bgl.on;
-        if (bglBtn) {
-            bglBtn.disabled = false;
-            bglBtn.textContent = chatBglOn ? 'Leave Background Life' : 'Join Background Life';
-        }
-        byId('send-status').textContent = chatBglOn ? 'Added to Background Life.' : 'Removed from Background Life.';
-    }
-    const chatBglBtn = byId('chat-bgl');
-    if (chatBglBtn) {
-        chatBglBtn.onclick = () => {
-            if (chatBglBtn.disabled || chatBglPending || pendingSend || !dialog.hidden || disconnected) return;
-            const rid = directRow || 1;
-            const req = ++request;
-            chatBglBtn.disabled = true;
-            chatBglBtn.textContent = chatBglOn === true ? 'Leaving...' : 'Joining...';
-            chatBglPending = {
-                step: 'read',
-                request: req,
-                rid,
-                timer: setTimeout(() => {
-                    if (chatBglPending?.request !== req) return;
-                    chatBglPending = null;
-                    chatBglBtn.disabled = false;
-                    chatBglBtn.textContent = chatBglOn === true ? 'Leave Background Life' : 'Join Background Life';
-                    byId('send-status').textContent = 'Background Life toggle timed out.';
-                }, panelTimeout)
-            };
-            command('profileRefresh', {rid}, req);
-        };
-    }
     advanced.querySelectorAll('[data-advanced]').forEach(button => {
         button.onclick = () => {
             if (button.disabled) return;
@@ -5106,7 +4901,7 @@
     message.addEventListener('input', () => {
         if (hypnosisConfirmText) {
             hypnosisConfirmText = '';
-            if (byId('send-status').textContent.startsWith('Press Enter again to rewrite ')) {
+            if (byId('send-status').textContent.startsWith('Press Enter again to hypnotise ')) {
                 byId('send-status').textContent = '';
             }
         }
@@ -5221,7 +5016,6 @@
             if (disconnected || pendingClose) close();
             else if (!chat.hidden && savedRequest) cancel.click();
             else if (!chat.hidden && !dialog.hidden) byId('profile-close').click();
-            else if (!chat.hidden && visionMenu && !visionMenu.hidden) setVisionMenuOpen(false, true);
             else if (!chat.hidden && !editor.hidden && !controlsBusy) byId('mood-cancel').click();
             else if (!chat.hidden && !drawer.hidden && !byId('narrator-tab').hidden && !byId('narrator-panel').hidden) byId('narrator-close').click();
             else if (!wheel.hidden && inOther) {

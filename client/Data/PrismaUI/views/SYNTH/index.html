@@ -85,7 +85,6 @@
                 <button id="life-retry" hidden>Retry</button>
             </div>
             <div id="life-columns" hidden><span>NPC</span><span>Routine</span><span>State</span><span>Last Seen</span><span>Last Run</span><span class="life-sr-only">Actions</span></div>
-            <p id="life-truncated" class="life-truncated" role="status" hidden>Showing the first 200 NPCs. Press Open On Server for more.</p>
             <div id="life-body" tabindex="0" aria-label="Background Life entries">
                 <div id="life-list"></div>
                 <button id="life-older" hidden>Load More</button>
@@ -500,24 +499,6 @@
                             <select id="chat-mood" aria-label="Mood"></select>
                             <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.2"/><circle cx="9" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10.5" r="1" fill="currentColor" stroke="none"/><path d="M8.6 15.6h6.8"/></svg>
                         </label>
-                        <!-- Prominent PipVision / Describe Scene toolbar button + dropdown menu (CHIM 4 Soulgaze parity). -->
-                        <div id="chat-vision-wrap" class="chat-vision-wrap" hidden>
-                            <button id="chat-vision-toggle" class="chat-vision-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="chat-vision-menu" title="PipVision: Describe Scene, Capture Snapshot">
-                                <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.4 10-6.4S22 12 22 12s-3.6 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-                                <span class="chat-vision-label">PipVision</span>
-                                <span id="chat-vision-dot" class="vision-dot is-unknown" aria-hidden="true"></span>
-                            </button>
-                            <div id="chat-vision-menu" class="chat-vision-menu" role="menu" aria-labelledby="chat-vision-toggle" hidden>
-                                <button id="chat-vision-describe" class="chat-vision-item" type="button" role="menuitem" data-vision-kind="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">
-                                    <strong>Describe Scene</strong>
-                                    <small>Have a nearby NPC describe what you are looking at</small>
-                                </button>
-                                <button id="chat-vision-store" class="chat-vision-item" type="button" role="menuitem" data-vision-kind="visionStore" title="Close chat. Store a visual description of the current location.">
-                                    <strong id="chat-vision-store-label">Capture Snapshot</strong>
-                                    <small>Store a visual description of the current location</small>
-                                </button>
-                            </div>
-                        </div>
                         <!-- Special commands: hovering or focusing the ? lists every line shortcut. -->
                         <span class="chat-shortcut-wrap">
                             <span class="chat-shortcut-help" tabindex="0" aria-label="Special Commands" aria-describedby="chat-shortcut-list">?</span>
@@ -602,7 +583,11 @@
                             <button data-advanced="waitHere" title="Close chat. The NPC waits here until released or the wait expires.">Wait Here</button>
                             <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release Wait</button>
                         </div>
-                        <button id="chat-bgl" type="button" hidden title="Add or remove this NPC from Background Life.">Join Background Life</button>
+                        <details id="advanced-vision-details" class="vision-options" open>
+                            <summary>PipVision <span id="vision-dot" class="vision-dot is-unknown" aria-hidden="true"></span><span id="vision-status" class="visually-hidden">Snapshot status unknown for the current location.</span></summary>
+                            <button id="vision-store" data-advanced="visionStore" title="Close chat. Store a snapshot of the current location.">Capture Snapshot</button>
+                            <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe Scene</button>
+                        </details>
                         <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC. Press twice to confirm." hidden>Halt AI Actions</button>
                         <div id="saved-tools" hidden>
                             <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Delete Events...</button>

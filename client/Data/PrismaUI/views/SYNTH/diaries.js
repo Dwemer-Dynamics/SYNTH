@@ -215,7 +215,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         authors.append(li);
     }
 
-    // CHIM 4 parity: header holds Narrator Diary and My Diary; left sidebar lists NPC diarists only.
+    // Header holds Narrator Diary and My Diary; left sidebar lists NPC diarists only.
     function renderAuthors() {
         authors.replaceChildren();
         diarists.forEach((row, index) => author('npc', index + 1, row.name,
@@ -228,7 +228,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         grants = books;
         panel.hidden = false;
         mine.hidden = !books.player;
-        if (narratorButton) narratorButton.hidden = !books.narrator;
+        if (narratorButton) narratorButton.hidden = !(books.narratorWeb || books.narrator);
         updatePlayerPortraitButton();
         renderAuthors();
         const savedRole = readPref('synth_diaries_role', '');
@@ -273,7 +273,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
             when.className = 'entry-timestamp';
             when.textContent = [reasons[row.reason], row.time].filter(Boolean).join(' · ');
             header.append(topic, when);
-            if (typeof playAudio === 'function' && (chosen?.role === 'npc' || chosen?.role === 'narrator' || chosen?.role === 'player') &&
+            if (typeof playAudio === 'function' && (chosen?.role === 'npc' || chosen?.role === 'narrator') &&
                 Number.isSafeInteger(row.id) && row.id > 0) {
                 const entryStatus = document.createElement('span');
                 entryStatus.setAttribute('role', 'status');
@@ -398,7 +398,15 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         }
     }
 
-    if (narratorButton) narratorButton.onclick = () => choose({role: 'narrator', diarist: 0}, 0, true);
+    if (narratorButton) narratorButton.onclick = () => {
+        if (panel.hidden) return;
+        if (grants.narratorWeb && typeof openNarratorDiary === 'function') {
+            clear();
+            openNarratorDiary();
+            return;
+        }
+        choose({role: 'narrator', diarist: 0}, 0, true);
+    };
     if (backButton) backButton.onclick = () => {
         if (panel.hidden) return;
         clear();
