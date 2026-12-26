@@ -2,8 +2,9 @@
 
 /**
  * Interact Recipe: the player describes doing something to an NPC on the wheel ("I bandage your arm"), and the NPC may
- * choose interact_recipe with the recipe that matches. The flat game then restores the NPC's own Health or crippled
- * limbs and reports what each step did; the server turns that into the recipe's narration.
+ * choose interact_recipe with the recipe that matches. The flat game then carries out the recipe's Fallout 4 effects
+ * (InteractManager\InteractEffects) on the NPC and reports what each step did; the server turns that into the recipe's
+ * narration.
  *
  * Off by default (activated=false). Offered only on a described wheel action (InteractManager\PlayerAction), to a game
  * that listed action.interact_recipe, while a recipe is switched on. The model names a recipe, never an effect or an
@@ -42,8 +43,14 @@ final class InteractRecipe
     {
         $choices = [];
         foreach (InteractCompositions::admitted($db) as $recipe) {
-            $effects = array_map(static fn (array $step): string =>
-                sprintf(InteractEffects::definition($step['effect'])['about'], $step['value']), $recipe['steps']);
+            $effects = array_map(static function (array $step): string {
+                $definition = InteractEffects::definition($step['effect']);
+                if ($definition === null) {
+                    return (string) $step['effect'];
+                }
+
+                return sprintf($definition['about'], $step['value']);
+            }, $recipe['steps']);
             $choices[] = self::label($recipe) . ' (' . implode(', ', $effects) . ')';
         }
 

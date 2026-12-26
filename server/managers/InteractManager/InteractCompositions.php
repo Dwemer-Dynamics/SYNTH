@@ -152,7 +152,7 @@ final class InteractCompositions
             if ($definition === null) {
                 return 'unknown_effect';
             }
-            if ($target !== $definition['target']) {
+            if (!InteractEffects::allowsTarget($effect, $target)) {
                 return 'target_mismatch';
             }
             $value = $step['value'];
@@ -767,6 +767,23 @@ final class InteractCompositions
                         'alive' => true,
                         'narration' => 'The bone sets and the limb holds firm.',
                         'failure_narration' => 'The splint slips and the limb stays crippled.',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'synth:radaway',
+                'rev' => 1,
+                'label' => 'RadAway',
+                'target' => 'living',
+                'failure_narration' => 'The radiation sickness does not ease.',
+                'steps' => [
+                    [
+                        'effect' => 'cure_rads',
+                        'value' => 50,
+                        'requires' => [],
+                        'alive' => true,
+                        'narration' => 'The rads flush out and the nausea fades.',
+                        'failure_narration' => 'The radiation does not budge.',
                     ],
                 ],
             ],

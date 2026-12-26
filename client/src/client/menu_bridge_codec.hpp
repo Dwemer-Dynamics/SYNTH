@@ -341,6 +341,7 @@ public:
         place_sent_.reset();
         map_tiles_sent_.reset();
         item_npc_items_.clear();
+        offered_interact_actions_.clear();
         narrator_sent_.reset();
         menu_state_template_.clear();
         token_.clear();
@@ -414,14 +415,8 @@ public:
             }
             if (action == "interactAction" && count == 8) {
                 const auto id = field(*data, "id");
-                if (!valid_interact_action(id) || (id == "follow_me" && !allowed_.follow_player) ||
-                    (id == "wait_here" && !allowed_.wait_here)) return {};
+                if (!valid_interact_action(id) || !std::ranges::contains(offered_interact_actions_, id)) return {};
                 if (!bridge_.wheel_target(now, opening_)) return revoke();
-                if (id == "follow_me" || id == "wait_here") {
-                    auto event = revoke();
-                    event.host = id == "follow_me" ? HostAction::follow_player : HostAction::wait_here;
-                    return event;
-                }
                 Event event;
                 event.interact_action = InteractAction{request, id};
                 return event;
@@ -1053,7 +1048,8 @@ public:
         return describe;
     }
 
-    // One contextual quick action selected while the Interact chooser is open (8 envelope keys: 7 standard + "id").
+    // One server-supplied action selected while the Interact chooser is open (8 envelope keys: 7 standard + "id").
+    // Only an id offered in the current "choose" state is accepted; no hardcoded default actions exist (CHIM 4 parity).
     [[nodiscard]] std::optional<InteractAction> selectInteractAction(std::string_view raw) {
         const auto data = parse(raw);
         if (!data || chat_ || data->as_object().size() != 8 || field(*data, "action") != "interactAction" ||
@@ -1063,41 +1059,34 @@ public:
         const auto request = number(*data, "request");
         const auto id = field(*data, "id");
         if (request <= last_ || !valid_interact_action(id) ||
-            (id == "follow_me" && !allowed_.follow_player) ||
-            (id == "wait_here" && !allowed_.wait_here)) return {};
+            !std::ranges::contains(offered_interact_actions_, id)) return {};
         last_ = request;
         return InteractAction{request, id};
     }
 
-    // Contextual Fallout 4 NPC interaction actions offered in Interact ("choose") for CHIM 4 parity.
-    [[nodiscard]] static std::vector<InteractQuickAction> default_interact_actions(bool can_follow = true,
-                                                                                   bool can_wait = true) {
-        std::vector<InteractQuickAction> list{
-            {"examine", "Examine closely", "Look them over and note their condition, gear, and demeanor"},
-            {"greet", "Wave and greet", "Get their attention with a friendly gesture"},
-            {"check_health", "Check their condition", "Check if they are wounded, tired, or need aid"},
-            {"offer_help", "Offer a hand", "Step in and offer to help with what they are doing"},
-        };
-        if (can_follow) list.push_back({"follow_me", "Ask to follow", "Ask them to follow you"});
-        if (can_wait) list.push_back({"wait_here", "Ask to wait here", "Ask them to stay put right here"});
-        return list;
+    // CHIM 4 parity: no hardcoded client-invented default quick actions. Only server-supplied actions/recipes are shown.
+    [[nodiscard]] static std::vector<InteractQuickAction> default_interact_actions(bool /*can_follow*/ = false,
+                                                                                   bool /*can_wait*/ = false) {
+        return {};
     }
 
+    // CHIM 4 interact.js TOKEN grammar: 1..64 characters of [A-Za-z0-9_.:-] (e.g. "synth:mend").
     [[nodiscard]] static bool valid_interact_action(std::string_view id) noexcept {
-        return id == "examine" || id == "greet" || id == "check_health" || id == "offer_help" ||
-               id == "follow_me" || id == "wait_here";
+        if (id.empty() || id.size() > 64) return false;
+        return std::ranges::all_of(id, [](unsigned char c) {
+            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                   c == '_' || c == '.' || c == ':' || c == '-';
+        });
     }
 
-    [[nodiscard]] static std::string interact_action_prompt(std::string_view id) {
-        if (id == "examine") return "Examines them closely, taking in their condition, gear, and demeanor.";
-        if (id == "greet") return "Waves and greets them warmly to get their attention.";
-        if (id == "check_health") return "Checks on their condition to see if they are wounded, tired, or need aid.";
-        if (id == "offer_help") return "Steps in and offers a hand with what they are doing.";
+    // Retained for backward compatibility; no hardcoded client prompts are invented.
+    [[nodiscard]] static std::string interact_action_prompt(std::string_view /*id*/) {
         return {};
     }
 
     Bridge& interactBridge() { return bridge_; }
     // Transfer rows come first and alone can be compared or given; extra rows are offered for a described action only.
+    // actions carries only real server-supplied actions/recipes (empty omits "actions" completely, matching CHIM 4).
     std::string interactState(const char* state, const Bridge::InteractRows& rows = {}, Id count = 0,
                               const Bridge::InteractRows& extras = {},
                               std::span<const InteractQuickAction> actions = {}) const {
@@ -1113,14 +1102,18 @@ public:
                     {"value", Id{static_cast<std::uint32_t>(std::max(item.value, 0))}}, {"transfer", list == &rows}});
             }
         }
+        offered_interact_actions_.clear();
         Object fields{{"state", state}, {"items", std::move(items)}, {"count", count}};
-        if (!actions.empty()) {
+        if (state && std::string_view{state} == "choose" && !actions.empty()) {
             Array action_rows;
             for (const auto& act : actions) {
                 if (action_rows.size() == 16U) break;
+                if (!valid_interact_action(act.id) || act.label.empty() ||
+                    std::ranges::contains(offered_interact_actions_, act.id)) continue;
+                offered_interact_actions_.push_back(act.id);
                 action_rows.emplace_back(Object{{"id", act.id}, {"label", act.label}, {"description", act.description}});
             }
-            fields.emplace_back("actions", std::move(action_rows));
+            if (!action_rows.empty()) fields.emplace_back("actions", std::move(action_rows));
         }
         return message("interactState", std::move(fields), 262144, 512);
     }
@@ -1633,6 +1626,7 @@ private:
     std::optional<utilities::PlaceReadback> place_sent_;
     std::optional<MapTilesState> map_tiles_sent_;
     std::vector<std::string> item_npc_items_;
+    mutable std::vector<std::string> offered_interact_actions_;
     std::optional<NarratorView> narrator_sent_;
     Object menu_state_template_;
     Id voice_revision_{}, hud_request_{};
