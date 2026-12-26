@@ -284,7 +284,7 @@ $TTS["OMNIVOICE"]["language"]='en'; //Active OmniVoice language profile.
 $TTS["OMNIVOICE"]["voiceid"]='TheNarrator'; //Generated voice file name.
 $TTS["OMNIVOICE"]["voicelogic"]='voicetype';
 //PocketTTS
-$TTS["POCKETTTS"]["endpoint"]='http://127.0.0.1:8024'; //API endpoint.
+$TTS["POCKETTTS"]["endpoint"]='http://127.0.0.1:8086'; //API endpoint.
 $TTS["POCKETTTS"]["language"]='en'; //Language.
 $TTS["POCKETTTS"]["voiceid"]='TheNarrator'; //Generated voice file name.
 $TTS["POCKETTTS"]["model"]='pocket-tts'; //audio.cpp model id.

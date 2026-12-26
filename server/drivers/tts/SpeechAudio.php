@@ -34,10 +34,23 @@ final class SpeechAudio
         return true;
     }
 
+    private static function resolveSoundcacheDir(string $target): string|false
+    {
+        $dir = dirname($target);
+        if (!is_dir($dir) && !is_link($dir) && basename($dir) === 'soundcache') {
+            $parent = realpath(dirname($dir));
+            if ($parent !== false && is_dir($parent)) {
+                @mkdir($parent . DIRECTORY_SEPARATOR . 'soundcache', 0775, true);
+                @chmod($parent . DIRECTORY_SEPARATOR . 'soundcache', 0775);
+            }
+        }
+        return realpath($dir);
+    }
+
     // Publish an already valid WAV without re-encoding it or exposing a partial public file.
     public static function publish(string $bytes, string $target): bool
     {
-        $directory=realpath(dirname($target));
+        $directory=self::resolveSoundcacheDir($target);
         if ($directory===false || basename($directory)!=='soundcache'
             || !preg_match('/^[a-f0-9]{32}\.wav$/D',basename($target)) || is_link($target)) {
             throw new \InvalidArgumentException('Invalid speech publication request');
@@ -96,7 +109,7 @@ final class SpeechAudio
             require_once dirname(__DIR__, 2).'/managers/TtsStudio/Native/voice_clone_resolver.php';
             $ffmpeg=synth_voice_clone_ffmpeg_path();
         }
-        $directory=realpath(dirname($target));
+        $directory=self::resolveSoundcacheDir($target);
         if ($directory===false || basename($directory)!=='soundcache'
             || !preg_match('/^[a-f0-9]{32}\.wav$/D',basename($target)) || is_link($target)
             || $bytes==='' || strlen($bytes)>\SYNTH_MEDIA_MAX_BYTES || $timeoutMs<1 || $timeoutMs>120000) {

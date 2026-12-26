@@ -70,7 +70,7 @@ if (!function_exists('synth_voice_clone_sync_endpoint_from_globals')) {
         }
 
         return [
-            'pockettts' => 'http://127.0.0.1:8024',
+            'pockettts' => 'http://127.0.0.1:8086',
             'chatterbox' => 'http://127.0.0.1:8023',
             'xtts-fastapi' => 'http://127.0.0.1:8020',
         ][$driver] ?? '';
