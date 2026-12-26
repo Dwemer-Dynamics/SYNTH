@@ -255,14 +255,15 @@ class RuntimeContextDao
             : '';
         $binding = [];
         if ($exchange && str_starts_with($request['type'], 'interact.')) {
+            $transferTypesSql = "'" . implode("','", self::INTERACT_TRANSFER_FORM_TYPES) . "'";
             $recipient .= " AND r.capabilities @> '[\"action.check_inventory\",\"action.player_item_inventory\"]'::jsonb";
             // The offer opens the chooser even with no movable item, so a player can still describe an action.
             // A comparison or transfer still needs an acknowledged row the published inventory can authorize.
-            if ($request['type'] !== 'interact.offer.v1') $recipient .= <<<'SQL'
+            if ($request['type'] !== 'interact.offer.v1') $recipient .= <<<SQL
                  AND EXISTS (SELECT 1 FROM jsonb_array_elements(c.context_payload->'actor_states') s
                      CROSS JOIN LATERAL jsonb_array_elements(s->'inventory') i
                      WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'
-                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','30','35','43','44','47','48')
+                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ({$transferTypesSql})
                          AND i->>'form_id' ~ '^0x(?!FF|00000000|0000000F)[A-F0-9]{8}$')
                 SQL;
             if ($request['type'] === 'interact.give.v1') {
@@ -282,9 +283,10 @@ class RuntimeContextDao
             }
             if (in_array($request['type'], ['interact.compare.v1', 'interact.give.v1'], true)) {
                 // The native unique ID stays local authority. Require one matching unequipped published base.
-                $recipient .= <<<'SQL'
+                $recipient .= <<<SQL
                      AND (SELECT count(*) = 1 AND bool_and(lower(i->>'origin_plugin') = lower(?) AND i->>'count' = ?
-                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','30','35','43','44','47','48'))
+                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ({$transferTypesSql})
+                         AND i->>'form_id' ~ '^0x(?!FF|00000000|0000000F)[A-F0-9]{8}$')
                          FROM jsonb_array_elements(c.context_payload->'actor_states') s
                          CROSS JOIN LATERAL jsonb_array_elements(s->'inventory') i
                          WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'

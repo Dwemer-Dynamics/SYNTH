@@ -13,6 +13,17 @@
                 "file": "Version00000000000001.structure.txt",
                 "entries": 4028
             }
+        },
+        "Version00000000000002": {
+            "class": "Synth\\Migrations\\Version00000000000002",
+            "files": {
+                "Version00000000000002.php": "3bc592e0d1106a296684a17c99a0ca551fcca85ceca6dfe5fb0648a84f04e033",
+                "Version00000000000002.structure.txt": "c64f5a0dfc0968c5a4b6f18e14186f76e73aeca88815b71cdefc74a3e04d2353"
+            },
+            "structure": {
+                "file": "Version00000000000002.structure.txt",
+                "entries": 27
+            }
         }
     }
 }

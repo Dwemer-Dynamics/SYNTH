@@ -79,7 +79,7 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
 
         $migrations = $db->fetchAll('SELECT version FROM synth_meta.doctrine_migration_versions ORDER BY version');
         $versions = array_map(static fn (array $r): string => (string) $r['version'], is_array($migrations) ? $migrations : []);
-        self::assertSame(['Synth\\Migrations\\Version00000000000001'], $versions);
+        self::assertContains('Synth\\Migrations\\Version00000000000001', $versions);
 
         // All 1,310 factory articles have deterministic 64-hex row_sha256 matching WorldKnowledgeImporter::rowSha256().
         $factoryCount = (int) ($db->fetchOne("SELECT COUNT(*) AS c FROM public.core_worldknowledge_article WHERE source_kind = 'factory' AND is_active")['c'] ?? 0);
@@ -152,7 +152,7 @@ final class WorldKnowledgePhase2StorageTest extends \DatabaseTestCase
                 $owner->migrate();
 
                 $versions = $connection->fetchFirstColumn('SELECT version FROM synth_meta.doctrine_migration_versions ORDER BY version');
-                self::assertSame(['Synth\\Migrations\\Version00000000000001'], $versions);
+                self::assertContains('Synth\\Migrations\\Version00000000000001', $versions);
 
                 foreach ([
                     'public.core_worldknowledge_article',

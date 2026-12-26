@@ -94,6 +94,48 @@ final class InteractCompositions
     }
 
     /**
+     * Returns the cache key of the runnable id and rev pairs from one read.
+     */
+    public static function revSet(?object $db = null): string
+    {
+        return self::catalog($db)['rev_set'];
+    }
+
+    /**
+     * Returns the list the game may cache. Narration lines are not included.
+     *
+     * The rev_set is the hash of this same list, not a second read.
+     *
+     * @return array{type: string, rev_set: string, compositions: list<array{id: string, rev: int, label: string, target: string, steps: list<array{effect: string, value: int|float}>}>}
+     */
+    public static function catalog(?object $db = null): array
+    {
+        $compositions = [];
+        $lines = [];
+        foreach (self::admitted($db) as $composition) {
+            $steps = [];
+            foreach ($composition['steps'] as $step) {
+                $steps[] = ['effect' => $step['effect'], 'value' => $step['value']];
+            }
+            $compositions[] = [
+                'id' => $composition['id'],
+                'rev' => $composition['rev'],
+                'label' => $composition['label'],
+                'target' => $composition['target'],
+                'steps' => $steps,
+            ];
+            $lines[] = $composition['id'] . ' ' . $composition['rev'];
+        }
+        sort($lines, SORT_STRING);
+
+        return [
+            'type' => 'interact.compositions',
+            'rev_set' => hash('sha256', implode("\n", $lines)),
+            'compositions' => $compositions,
+        ];
+    }
+
+    /**
      * Checks one declaration. A string result is the refusal code.
      *
      * @param array<mixed> $declaration

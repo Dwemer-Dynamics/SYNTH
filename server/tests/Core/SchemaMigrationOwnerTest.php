@@ -8,9 +8,10 @@ require_once dirname(__DIR__).'/Fixtures/DatabaseTestCase.php';
 // schema, and concurrent, transactional or killed runs stay consistent.
 final class SchemaMigrationOwnerTest extends DatabaseTestCase
 {
-    /** @var list<string> Strictly pinned SYNTH 1.0.0 release baseline migration. */
+    /** @var list<string> Shipped migrations in order (frozen 1.0.0 baseline plus post-1.0 forward migrations). */
     private const SHIPPED_VERSIONS = [
         'Synth\Migrations\Version00000000000001',
+        'Synth\Migrations\Version00000000000002',
     ];
     private const BASELINE = self::SHIPPED_VERSIONS[0];
     private const LATER = 'Synth\\Migrations\\Version29990101000001';
@@ -230,8 +231,6 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     {
         $result = $this->bootstrap();
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertCount(1, self::SHIPPED_VERSIONS);
-        self::assertSame('Synth\\Migrations\\Version00000000000001', self::latestShippedVersion());
         self::assertStringContainsString('schema migrations recorded: '.count(self::SHIPPED_VERSIONS).' (latest '.self::latestShippedVersion().')', $result['output']);
         self::assertSame(self::SHIPPED_VERSIONS, array_keys($this->recorded()));
     }
@@ -435,8 +434,9 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         self::assertSame('older', $method->invoke($backups, 'Synth\\Migrations\\Version20270309100000'));
         self::assertSame('legacy_incomplete', $method->invoke($backups, 'Version20261117000000'));
         self::assertSame('legacy_incomplete', $method->invoke($backups, 'Version20270308100000'));
-        self::assertSame('same', $method->invoke($backups, 'Version00000000000001'));
-        self::assertSame('newer', $method->invoke($backups, 'Version00000000000002'));
+        self::assertSame('older', $method->invoke($backups, 'Version00000000000001'));
+        self::assertSame('same', $method->invoke($backups, 'Version00000000000002'));
+        self::assertSame('newer', $method->invoke($backups, 'Version00000000000003'));
     }
 
     public static function baselineDrift(): array
@@ -528,7 +528,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
 
         $this->assertBootstrapSucceeds();
 
-        // Reverting the single 1.0.0 baseline removes only its ledger record and leaves schema and rows intact.
+        // Reverting to 'first' reverts post-1.0 migrations and removes the baseline record, leaving the baseline schema and rows intact.
         $fullSchema = $this->schemaFingerprint();
         $fullData = $this->dataChecksum();
         $owner = \Synth\Core\Doctrine\SchemaMigrations::connect(['host' => 'localhost', 'port' => synthTestDatabaseSettings()['port'],
@@ -539,9 +539,10 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
             $owner->close();
         }
         self::assertSame([], $this->recorded());
-        self::assertSame($fullSchema, $this->schemaFingerprint());
+        self::assertSame($preSchema, $this->schemaFingerprint());
         self::assertSame($fullData, $this->dataChecksum());
         $this->assertBootstrapSucceeds();
+        self::assertSame($fullSchema, $this->schemaFingerprint());
 
         // Code older than the database: a record this tree does not contain stops every entry before any migration.
         $this->rows('DELETE FROM synth_meta.doctrine_migration_versions');
