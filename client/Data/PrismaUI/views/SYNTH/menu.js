@@ -2,19 +2,23 @@
     'use strict';
 
     const byId = id => document.getElementById(id);
+    const prefMemory = new Map();
     function readPref(key, fallback = null) {
         try {
             const value = window.localStorage.getItem(key);
-            return value === null ? fallback : value;
+            if (value !== null) return value;
         } catch {
-            return fallback;
+            // Fall through to in-memory preference map when file:// storage is unavailable.
         }
+        return prefMemory.has(key) ? prefMemory.get(key) : fallback;
     }
     function writePref(key, value) {
+        const text = String(value);
+        prefMemory.set(key, text);
         try {
-            window.localStorage.setItem(key, String(value));
+            window.localStorage.setItem(key, text);
         } catch {
-            // Storage unavailable or denied; preference is not persisted.
+            // Storage unavailable or denied; in-memory preference still survives open/close.
         }
     }
     const master = byId('master-modal');
@@ -3780,6 +3784,8 @@
 
     function changeNote(clear) {
         if (pendingNote || note.disabled) return;
+        if (!clear && (note.readOnly || !can('standingNoteSave'))) return;
+        if (clear && !can('standingNoteClear')) return;
         if (!clear && (!note.value.trim() || Array.from(note.value).length > 500)) {
             byId('note-status').textContent = 'Enter 1–500 characters.';
             return;
@@ -4633,9 +4639,10 @@
     byId('profile-refresh').onclick = () => readProfile();
     note.oninput = () => { byId('note-status').textContent = ''; };
     note.addEventListener('keydown', event => {
-        if ((event.key === 'Enter' || event.keyCode === 13) && event.ctrlKey && !event.isComposing) {
+        if ((event.key === 'Enter' || event.keyCode === 13) && event.ctrlKey &&
+            !event.altKey && !event.shiftKey && !event.metaKey && !event.isComposing) {
             event.preventDefault();
-            if (!event.repeat) changeNote(false);
+            if (!event.repeat && !note.readOnly && can('standingNoteSave')) changeNote(false);
         }
     });
     byId('save').onclick = () => changeNote(false);
@@ -4803,7 +4810,7 @@
             else if (!chat.hidden && !dialog.hidden) byId('profile-close').click();
             else if (!chat.hidden && visionMenu && !visionMenu.hidden) setVisionMenuOpen(false, true);
             else if (!chat.hidden && !editor.hidden && !controlsBusy) byId('mood-cancel').click();
-            else if (!chat.hidden && !byId('narrator-panel').hidden) byId('narrator-close').click();
+            else if (!chat.hidden && !drawer.hidden && !byId('narrator-tab').hidden && !byId('narrator-panel').hidden) byId('narrator-close').click();
             else if (!wheel.hidden && inOther) {
                 layoutWheel(false, 'other');
             } else requestClose();

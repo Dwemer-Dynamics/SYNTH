@@ -524,7 +524,7 @@
         else if (!command) {
             const savedPage = readPref('synth_settings_tab', '');
             const savedTab = savedPage ? panelTabs.find(tab => tab.dataset.page === savedPage && !tab.disabled) : null;
-            if (savedTab) {
+            if (savedTab && (savedTab === localTab || data.connected === true)) {
                 if (savedTab !== localTab) selectPanel(savedTab, false);
             } else if (data.connected === true && !globalsTab.disabled) {
                 selectPanel(globalsTab, false);
