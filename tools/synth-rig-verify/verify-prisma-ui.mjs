@@ -668,7 +668,7 @@ async function runSuite() {
             for (const vp of [
                 { label: '1920x1080', w: 1920, h: 1080, snapName: '02-npc-wheel-1080p.png' },
                 { label: '1280x720', w: 1280, h: 720, snapName: '02b-npc-wheel-720p.png' },
-                { label: '640x360 (720p @ 200%)', w: 640, h: 360, snapName: null },
+                { label: '640x360 (720p @ 200%)', w: 640, h: 360, snapName: '02c-npc-wheel-360p.png' },
             ]) {
                 await cdp.setViewport(vp.w, vp.h);
                 await new Promise((r) => setTimeout(r, 80));
@@ -679,6 +679,43 @@ async function runSuite() {
                     };
                     const wheel = document.getElementById('npc-wheel');
                     const ring = wheel.querySelector('.npc-wheel-ring');
+                    const rr = ring.getBoundingClientRect();
+                    const cx = rr.left + rr.width / 2;
+                    const cy = rr.top + rr.height / 2;
+                    const rIn = (117 / 400) * rr.width;
+                    const rOut = (183 / 400) * rr.width;
+                    const ringClearance = (r) => {
+                        const closestX = Math.max(r.left, Math.min(cx, r.right));
+                        const closestY = Math.max(r.top, Math.min(cy, r.bottom));
+                        const minDist = Math.hypot(closestX - cx, closestY - cy);
+                        const farthestX = Math.max(Math.abs(r.left - cx), Math.abs(r.right - cx));
+                        const farthestY = Math.max(Math.abs(r.top - cy), Math.abs(r.bottom - cy));
+                        const maxDist = Math.hypot(farthestX, farthestY);
+                        return {
+                            innerClear: Number((minDist - rIn).toFixed(2)),
+                            outerClear: Number((rOut - maxDist).toFixed(2)),
+                        };
+                    };
+                    const measureVisibleSlots = () => Array.from(wheel.querySelectorAll('.npc-slot:not([hidden])')).map(slot => {
+                        const span = slot.querySelector('span');
+                        const svg = slot.querySelector('svg');
+                        const wasSelected = slot.classList.contains('is-selected');
+                        slot.classList.remove('is-selected');
+                        const spanUnsel = ringClearance(span.getBoundingClientRect());
+                        const svgUnsel = ringClearance(svg.getBoundingClientRect());
+                        slot.classList.add('is-selected');
+                        const spanSel = ringClearance(span.getBoundingClientRect());
+                        const svgSel = ringClearance(svg.getBoundingClientRect());
+                        slot.classList.toggle('is-selected', wasSelected);
+                        return { slot: slot.dataset.slot, label: span.textContent.trim(), spanUnsel, spanSel, svgUnsel, svgSel };
+                    });
+                    const mainSlotClearance = measureVisibleSlots();
+                    // Also check the Other sub-ring sector clearance, then restore main ring.
+                    wheel.querySelector('[data-slot="other"]').click();
+                    const otherSlotClearance = measureVisibleSlots();
+                    wheel.querySelector('[data-slot="back"]').click();
+                    wheel.querySelector('[data-slot="talk"]').focus();
+
                     const caption = wheel.querySelector('.npc-wheel-caption');
                     const switches = document.getElementById('npc-switches');
                     const hints = wheel.querySelector('.npc-wheel-hints');
@@ -703,6 +740,8 @@ async function runSuite() {
                         caption: rect(caption),
                         switches: rect(switches),
                         hints: rect(hints),
+                        mainSlotClearance,
+                        otherSlotClearance,
                         switchCount: switchBtns.length,
                         switchRects: switchBtns.map(b => rect(b)),
                         switchBeforeContents: switchBtns.map(b => getComputedStyle(b, '::before').content),
@@ -719,6 +758,27 @@ async function runSuite() {
                 assert(!metrics.wheelHidden, `${vp.label}: NPC wheel is hidden`);
                 assert(metrics.hasSwitchesClass && !metrics.switchesHidden, `${vp.label}: #npc-switches not visible`);
                 assert(metrics.ruleDisplay === 'none', `${vp.label}: .npc-wheel-rule must be display:none when .has-switches is active`);
+                // Assert EVERY .npc-slot label & icon stays strictly between inner (r=117) and outer (r=183) ring radii with positive clearance
+                for (const [ringLabel, list] of [['main', metrics.mainSlotClearance], ['other', metrics.otherSlotClearance]]) {
+                    assert(list.length >= 5, `${vp.label} (${ringLabel}): expected >= 5 visible wheel slots, got ${list.length}`);
+                    for (const entry of list) {
+                        for (const [stateLabel, box] of [
+                            ['label', entry.spanUnsel],
+                            ['label:selected', entry.spanSel],
+                            ['icon', entry.svgUnsel],
+                            ['icon:selected', entry.svgSel],
+                        ]) {
+                            assert(
+                                box.innerClear > 1,
+                                `${vp.label} (${ringLabel}) slot '${entry.slot}' (${entry.label}) ${stateLabel} clips inner circle (innerClear=${box.innerClear}px)`
+                            );
+                            assert(
+                                box.outerClear > 1,
+                                `${vp.label} (${ringLabel}) slot '${entry.slot}' (${entry.label}) ${stateLabel} clips outer ring (outerClear=${box.outerClear}px)`
+                            );
+                        }
+                    }
+                }
                 assert(metrics.switchCount === 8, `${vp.label}: expected 8 switches, got ${metrics.switchCount}`);
                 for (let i = 0; i < metrics.switchCount; i += 1) {
                     assert(
@@ -1627,6 +1687,183 @@ async function runSuite() {
             await cdp.setViewport(1920, 1080);
             await cdp.evalJs(`document.getElementById('npc-editor').close(); window.synthTheme('26, 255, 128');`);
             await snap('09-settings.png');
+
+            // Verify safe Discard And Go To NPC lifecycle:
+            // (a) native refusal (both async ok:false and sync false) preserves local unsaved edits,
+            // (b) native confirmation clears edits and closes the editor.
+            const cfgSource = fs.readFileSync(path.join(VIEWS_DIR, 'config_manager.js'), 'utf8');
+            const mcmRowRegex = /^\s*\["([A-Za-z0-9_.]+)",\s*"[^"]*",\s*"(keybind|toggle|integer|decimal|microphone|action|choice)",(.*)$/gm;
+            const mcmDefaults = {};
+            for (const m of cfgSource.matchAll(mcmRowRegex)) {
+                const [, key, kind, tail] = m;
+                if (/,\s*true\s*\],?\s*$/.test(tail)) continue; // skip extended rows
+                mcmDefaults[key] = kind === 'microphone' ? '' : (kind === 'toggle' || kind === 'action') ? false : 0;
+            }
+            const openForVisit = await cdp.evalJs(`(() => {
+                window.__mcmCmds = [];
+                window.__refuseSync = false;
+                window.synthMcmCommand = (raw) => {
+                    const msg = JSON.parse(raw);
+                    window.__mcmCmds.push(msg);
+                    if (window.__refuseSync && msg.type === 'settings.npc.v1' && msg.editor === 'move') return false;
+                    return true;
+                };
+                // Complete native handshake with npcEditor + openNpc enabled
+                window.synthMcmReceive(JSON.stringify({
+                    schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '1', request: 0,
+                    connected: true, npcEditor: true, openNpc: true, web: false, knownNpcs: false,
+                    values: ${JSON.stringify(mcmDefaults)}, devices: []
+                }));
+                const listCmd = [...window.__mcmCmds].reverse().find(c => c.type === 'settings.npcs.v1');
+                if (listCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        type: 'settings.npcs.v1', opening: '1', generation: '1', request: listCmd.request,
+                        ok: true, names: ['Piper Wright']
+                    }));
+                }
+                const readCmd = [...window.__mcmCmds].reverse().find(c => c.type === 'settings.npc.v1' && c.editor === 'read');
+                if (readCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        type: 'settings.npc.v1', opening: '1', generation: '1', request: readCmd.request,
+                        editor: 'read', ok: true, outcome: 'read',
+                        values: {
+                            npc: {
+                                id: 7, revision: 'a'.repeat(64), name: 'Piper Wright',
+                                gender: 'Female', race: 'Human', base: '00002F1E', refid: '00002F1F',
+                                profile: 'Companion', goals: 'Expose the truth.',
+                                texts: {
+                                    core: 'Reporter at Publick Occurrences.',
+                                    npc_static_bio: 'Runs Diamond City newspaper.',
+                                    appearance: 'Red trench coat and press cap.',
+                                    personality: 'Sharp, curious, fearless.',
+                                    occupation: 'Investigative journalist.',
+                                    speechstyle: 'Quick-witted.',
+                                    voiceid: 'femaleboston',
+                                    tags: 'companion',
+                                    worldknowledge_tags: 'diamond_city',
+                                    emote_moods: 'curious'
+                                }
+                            }
+                        }
+                    }));
+                }
+                // Answer the automatic npc.detail extended read so pending clears cleanly
+                const extCmd = [...window.__mcmCmds].reverse().find(c => c.op === 'server');
+                if (extCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '2',
+                        request: extCmd.request, op: 'server',
+                        serverData: { ok: true, travel: { present: true, canReturn: false } }
+                    }));
+                }
+                const personalityInput = document.querySelector('#npc-roleplay-fields [data-column="personality"], #npc-roleplay-fields textarea');
+                const editedValue = 'Unsaved personality draft that must survive refusal.';
+                personalityInput.value = editedValue;
+                personalityInput.dispatchEvent(new Event('input', { bubbles: true }));
+                // Switch to Actions tab and click Go To NPC
+                document.querySelector('.npc-editor-tab[data-tab="actions"]').click();
+                const visitBtn = document.getElementById('npc-visit');
+                const visitEnabledWithDraft = !visitBtn.disabled;
+                visitBtn.click();
+                const review = document.getElementById('global-review');
+                return {
+                    editorOpen: document.getElementById('npc-editor').open,
+                    visitEnabledWithDraft,
+                    reviewOpen: review.open,
+                    reviewTitle: document.getElementById('review-title').textContent,
+                    reviewDiscardText: document.getElementById('review-discard').textContent,
+                    reviewKeepFocused: document.activeElement?.id === 'review-keep',
+                    reviewSummary: document.getElementById('review-summary').textContent,
+                };
+            })()`);
+
+            assert(openForVisit.editorOpen, 'NPC Editor failed to open via native handshake');
+            assert(openForVisit.visitEnabledWithDraft, 'Go To NPC button must stay enabled when NPC has unsaved edits');
+            assert(openForVisit.reviewOpen, 'Clicking Go To NPC with unsaved edits did not open confirmation dialog');
+            assert(openForVisit.reviewTitle === 'Discard Unsaved Changes?', `Unexpected review title: ${openForVisit.reviewTitle}`);
+            assert(openForVisit.reviewDiscardText === 'Discard And Go To NPC', `Expected 'Discard And Go To NPC', got '${openForVisit.reviewDiscardText}'`);
+            assert(openForVisit.reviewKeepFocused, 'Safe Keep Editing button should be focused when confirmation opens');
+            assert(openForVisit.reviewSummary.includes('1 unsaved change'), `Unexpected review summary: ${openForVisit.reviewSummary}`);
+            await snap('09b-discard-go-to-npc.png');
+
+            const discardFlow = await cdp.evalJs(`(() => {
+                const editedValue = 'Unsaved personality draft that must survive refusal.';
+                const getRoleplayText = () => {
+                    const el = document.querySelector('#npc-roleplay-fields [data-column="personality"], #npc-roleplay-fields textarea');
+                    return el ? el.value : '';
+                };
+                // (a1) Async native refusal (ok: false, outcome: 'blocked')
+                const beforeAsync = window.__mcmCmds.length;
+                document.getElementById('review-discard').click();
+                const asyncMoveCmd = window.__mcmCmds.slice(beforeAsync).find(c => c.type === 'settings.npc.v1' && c.editor === 'move' && c.op === 'visit');
+                const textWhilePending = getRoleplayText();
+                if (asyncMoveCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        type: 'settings.npc.v1', opening: '1', generation: '1', request: asyncMoveCmd.request,
+                        editor: 'move', ok: false, outcome: 'blocked'
+                    }));
+                }
+                const afterAsyncRefusal = {
+                    sentMove: Boolean(asyncMoveCmd),
+                    textWhilePending,
+                    editorStillOpen: document.getElementById('npc-editor').open,
+                    textPreserved: getRoleplayText() === editedValue,
+                    saveStillEnabled: !document.getElementById('npc-editor-save').disabled,
+                    moveStatus: document.getElementById('npc-move-status').textContent,
+                    visitStillEnabled: !document.getElementById('npc-visit').disabled,
+                };
+
+                // (a2) Sync native refusal (synthMcmCommand returns false)
+                window.__refuseSync = true;
+                document.getElementById('npc-visit').click();
+                const reviewReopened = document.getElementById('global-review').open;
+                document.getElementById('review-discard').click();
+                window.__refuseSync = false;
+                const afterSyncRefusal = {
+                    reviewReopened,
+                    editorStillOpen: document.getElementById('npc-editor').open,
+                    textPreserved: getRoleplayText() === editedValue,
+                    saveStillEnabled: !document.getElementById('npc-editor-save').disabled,
+                    moveStatus: document.getElementById('npc-move-status').textContent,
+                };
+
+                // (b) Native confirms move (ok: true, outcome: 'done') -> edits clear and navigation proceeds
+                const beforeConfirm = window.__mcmCmds.length;
+                document.getElementById('npc-visit').click();
+                document.getElementById('review-discard').click();
+                const confirmMoveCmd = window.__mcmCmds.slice(beforeConfirm).find(c => c.type === 'settings.npc.v1' && c.editor === 'move' && c.op === 'visit');
+                const textBeforeConfirmReply = getRoleplayText();
+                if (confirmMoveCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        type: 'settings.npc.v1', opening: '1', generation: '1', request: confirmMoveCmd.request,
+                        editor: 'move', ok: true, outcome: 'done'
+                    }));
+                }
+                const afterConfirm = {
+                    sentMove: Boolean(confirmMoveCmd),
+                    textBeforeConfirmReply,
+                    editorClosed: !document.getElementById('npc-editor').open,
+                    closeSent: window.__mcmCmds.slice(beforeConfirm).some(c => c.op === 'close'),
+                    reviewDiscardRestored: document.getElementById('review-discard').textContent === 'Discard And Close',
+                };
+                return { afterAsyncRefusal, afterSyncRefusal, afterConfirm };
+            })()`);
+
+            assert(discardFlow.afterAsyncRefusal.sentMove, 'Clicking Discard And Go To NPC did not dispatch settings.npc.v1 move visit');
+            assert(discardFlow.afterAsyncRefusal.textWhilePending === 'Unsaved personality draft that must survive refusal.', 'Edits were cleared prematurely while move was pending!');
+            assert(discardFlow.afterAsyncRefusal.editorStillOpen && discardFlow.afterAsyncRefusal.textPreserved && discardFlow.afterAsyncRefusal.saveStillEnabled,
+                `Async move refusal lost edits or locked editor: ${JSON.stringify(discardFlow.afterAsyncRefusal)}`);
+            assert(discardFlow.afterAsyncRefusal.moveStatus.includes('Not moved.'), `Expected Not moved status after refusal, got '${discardFlow.afterAsyncRefusal.moveStatus}'`);
+            assert(discardFlow.afterAsyncRefusal.visitStillEnabled, 'Go To NPC should stay retryable after move refusal');
+
+            assert(discardFlow.afterSyncRefusal.reviewReopened && discardFlow.afterSyncRefusal.editorStillOpen && discardFlow.afterSyncRefusal.textPreserved && discardFlow.afterSyncRefusal.saveStillEnabled,
+                `Sync move refusal lost edits: ${JSON.stringify(discardFlow.afterSyncRefusal)}`);
+
+            assert(discardFlow.afterConfirm.sentMove, 'Retry Discard And Go To NPC did not dispatch move command');
+            assert(discardFlow.afterConfirm.textBeforeConfirmReply === 'Unsaved personality draft that must survive refusal.', 'Edits cleared before native confirm reply');
+            assert(discardFlow.afterConfirm.editorClosed && discardFlow.afterConfirm.closeSent,
+                `Confirmed Go To NPC did not close editor/proceed: ${JSON.stringify(discardFlow.afterConfirm)}`);
+            assert(discardFlow.afterConfirm.reviewDiscardRestored, 'Review discard button label was not restored to Discard And Close');
         });
 
         // ---- 10. Standalone PrismaUI Views (plugins, recent, status_hud, confirmation, startup) ----

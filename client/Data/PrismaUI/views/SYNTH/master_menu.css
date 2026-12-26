@@ -440,34 +440,65 @@
 .menu-version:empty { display: none; }
 #npc-wheel { line-height: normal; }
 #npc-wheel-name, #npc-wheel-title, #npc-wheel .npc-slot, #master-menu-title { font-family: var(--fo-font); }
-#npc-wheel .npc-slot { width: 20%; line-height: 1.06; }
+#npc-wheel .npc-slot {
+    width: max-content;
+    max-width: 24%;
+    font-size: clamp(5.5px, min(1.5vh, 2.1vw), 20px);
+    font-weight: 600;
+    letter-spacing: .06em;
+    line-height: 1.06;
+}
+#npc-wheel.has-switches .npc-slot {
+    font-size: clamp(5px, min(1.4vh, 2vw), 18px);
+}
 /* A wheel icon follows its slot's selection, not the generic button hover ink, so a resting pointer cannot blank it. */
-#npc-wheel .npc-slot svg { color: inherit; }
-#npc-wheel .npc-slot[data-slot=npcDiary],
-#npc-wheel .npc-slot[data-slot=npcBackgroundLife],
+#npc-wheel .npc-slot svg {
+    color: inherit;
+    width: clamp(12px, min(3.2vh, 4.4vw), 40px);
+    height: clamp(12px, min(3.2vh, 4.4vw), 40px);
+    margin: 0 auto 0.2em;
+}
+#npc-wheel.has-switches .npc-slot svg {
+    width: clamp(10px, min(2.9vh, 4vw), 36px);
+    height: clamp(10px, min(2.9vh, 4vw), 36px);
+    margin-bottom: 0.16em;
+}
+#npc-wheel .npc-slot[data-slot="interact"] span { transform: translateX(6%); }
+#npc-wheel .npc-slot[data-slot="profile"] span { transform: translateX(-6%); }
+/* Keep both lower captions inside their sectors, including the selected scale. */
+#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] span,
+#npc-wheel .npc-slot[data-slot="npcDiary"] span {
+    display: block;
+    font-size: 0.88em;
+    letter-spacing: 0.04em;
+    line-height: 1.05;
+    width: min-content;
+    margin: 0 auto;
+    white-space: normal;
+}
+#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] span { transform: translateX(13%); }
+#npc-wheel .npc-slot[data-slot="npcDiary"] span { transform: translateX(-9%); }
 #npc-wheel .npc-slot[data-other] {
-    font-size: clamp(11px, 1.55vh, 19px);
+    font-size: clamp(5.5px, min(1.32vh, 1.9vw), 17px);
     letter-spacing: .04em;
     line-height: 1.05;
 }
-#npc-wheel .npc-slot[data-slot=npcDiary] { width: 18%; }
-#npc-wheel .npc-slot[data-slot=npcBackgroundLife] { width: 22%; }
-#npc-wheel .npc-slot[data-slot=npcDiary] span,
-#npc-wheel .npc-slot[data-slot=npcBackgroundLife] span,
-#npc-wheel .npc-slot[data-slot=npcFollow] span,
-#npc-wheel .npc-slot[data-slot=npcWait] span {
+#npc-wheel.has-switches .npc-slot[data-other] {
+    font-size: clamp(5px, min(1.25vh, 1.8vw), 16px);
+}
+#npc-wheel .npc-slot[data-slot="npcFollow"] span,
+#npc-wheel .npc-slot[data-slot="npcWait"] span {
     display: block;
     width: min-content;
     margin: 0 auto;
     white-space: normal;
 }
-#npc-wheel .npc-slot[data-slot=npcUpdate] { width: 28%; }
-#npc-wheel .npc-slot[data-slot=npcUpdate] span { white-space: nowrap; }
-#npc-wheel .npc-slot[data-slot=npcDeactivate] { width: 24%; margin-left: -1.2%; }
-#npc-wheel .npc-slot[data-slot=npcDeactivate] span { white-space: nowrap; }
-#npc-wheel .npc-slot[data-slot=npcFollow],
-#npc-wheel .npc-slot[data-slot=npcWait],
-#npc-wheel .npc-slot[data-slot=exchange] { width: 18%; }
+#npc-wheel .npc-slot[data-slot="npcFollow"] span { transform: translateX(6%); }
+#npc-wheel .npc-slot[data-slot="npcWait"] span { transform: translateX(-6%); }
+#npc-wheel .npc-slot[data-slot="npcUpdate"] span { white-space: nowrap; }
+#npc-wheel .npc-slot[data-slot="npcDeactivate"] { margin-left: -1.2%; }
+#npc-wheel .npc-slot[data-slot="npcDeactivate"] span { white-space: nowrap; font-size: 0.9em; transform: translateX(-5%); }
+#npc-wheel .npc-slot[data-slot="exchange"] span { transform: translateX(6%); }
 #npc-wheel .npc-slot[aria-disabled="true"] {
     opacity: .45;
     cursor: not-allowed;
@@ -487,13 +518,7 @@
 /* Flat can offer both actions together, even on an active NPC. */
 @media (max-width: 500px), (max-height: 650px) {
     #npc-wheel .npc-slot {
-        font-size: clamp(9px, 1.4vh, 14px);
         letter-spacing: .03em;
-    }
-    #npc-wheel .npc-slot svg {
-        width: clamp(16px, 2.8vh, 28px);
-        height: clamp(16px, 2.8vh, 28px);
-        margin-bottom: .15em;
     }
     .npc-wheel-actions { gap: 3px; }
     .npc-wheel-actions button {
