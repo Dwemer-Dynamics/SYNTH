@@ -3935,22 +3935,159 @@ void test_p5_convo_portraits_and_guards() {
         CHECK(!portraits.face_changed());
     }
 
+    // 1b. P7 AutoPortraits: scene-less observe (no MenuPanels/context_sequence lockstep),
+    //     unregistered 60s defer without burning attempts, mark_present with image_id + refresh,
+    //     and SynthClient::query_npc_portrait_status() HTTP GET codec.
+    {
+        client::AutoPortraits portraits;
+        const auto t0 = core::SnapshotClock::now();
+        portraits.enable(true, t0);
+        core::CancellationSource session{core::RuntimeGeneration::initial()};
+        // World intentionally has NO SceneIdentity: AutoPortraits must still enroll and check nearby NPCs.
+        core::WorldState world_no_scene{"Sanctuary Hills", "SanctuaryExt", "Commonwealth", "Clear", false, 100};
+        const core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:p7"};
+        const core::ActorSnapshot marcy{
+            0x0001A4DAU, "Marcy Long", {300, 0, 0}, "Fallout4.esm", "save:p7", true, false, false, false, false, 10,
+            "HumanRace", "female", "FemaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "normal", false, 0.0, false, false, false, std::nullopt, 0x00019FD9U, "Fallout4.esm"};
+        const core::ActorSnapshot sturges{
+            0x0001A4D8U, "Sturges", {600, 0, 0}, "Fallout4.esm", "save:p7", true, false, false, false, false, 10,
+            "HumanRace", "male", "MaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "normal", false, 0.0, false, false, false, std::nullopt, 0x00019FD6U, "Fallout4.esm"};
+        const core::RuntimeSnapshot snap{
+            core::Game::fallout4, core::RuntimeVariant::flat, session.token().generation(), 1, t0,
+            core::WorldPose{{0, 0, 0}, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})},
+            std::nullopt, std::nullopt, std::nullopt, player, {marcy, sturges}, 100, world_no_scene};
+
+        // First check: Marcy is unregistered -> deferred for 60s, not queued for Afterglow render.
+        auto c1 = portraits.observe(snap, t0, session.token());
+        CHECK(c1 && c1->actor.form == 0x0001A4DAU && c1->actor_name == "Marcy Long");
+        c1->mark_unregistered();
+
+        // Second check: Sturges is present with refresh=true -> image_id stored AND refresh queued.
+        auto c2 = portraits.observe(snap, t0 + 1s, session.token());
+        CHECK(c2 && c2->actor.form == 0x0001A4D8U && c2->actor_name == "Sturges");
+        c2->mark_present("media/sturges123", true);
+
+        // Absorb Sturges result; Marcy is still deferred (< 60s) so no new check yet.
+        CHECK(!portraits.observe(snap, t0 + 2s, session.token()));
+        CHECK(portraits.image_for(client::AutoPortraits::actor_key(sturges)) == "media/sturges123");
+        const auto refresh_cand = portraits.next_render_candidate(snap, t0 + 3s, session.token(), true);
+        CHECK(refresh_cand && refresh_cand->actor.form == 0x0001A4D8U && refresh_cand->refresh &&
+              refresh_cand->actor_name == "Sturges");
+        portraits.finish_render(refresh_cand->key, true, "media/sturges456", t0 + 3s);
+
+        // After 61s, Marcy is rechecked and now registered + missing -> queued for Afterglow!
+        auto c3 = portraits.observe(snap, t0 + 61s, session.token());
+        CHECK(c3 && c3->actor.form == 0x0001A4DAU);
+        c3->mark_missing(false);
+        CHECK(!portraits.observe(snap, t0 + 62s, session.token()));
+        const auto marcy_cand = portraits.next_render_candidate(snap, t0 + 62s, session.token(), true);
+        CHECK(marcy_cand && marcy_cand->actor.form == 0x0001A4DAU && !marcy_cand->refresh &&
+              marcy_cand->actor_name == "Marcy Long");
+
+        // SynthClient::query_npc_portrait_status & query_player_portrait_needed over mock HTTP transport.
+        struct PortraitStatusStub final : client::IHttpTransport {
+            std::vector<std::string> targets;
+            int next_status{200};
+            std::string next_body;
+            client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+                targets.push_back(request.target);
+                if (request.method == client::HttpMethod::post) {
+                    const auto event = json::parse(request.body);
+                    const auto req_id = protocol_native::text(event, "request_id");
+                    const auto turn_id = protocol_native::text(event, "turn_id");
+                    const auto gen = protocol_native::integer(event, "generation");
+                    auto line = [&](std::string ltype, std::string lid, json::Value payload) {
+                        return json::write(json::Value{protocol_native::object({
+                            {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                            {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                            {"request_id", req_id}, {"turn_id", turn_id}, {"generation", gen},
+                            {"game", "fo4"}, {"runtime_variant", "flat"}, {"context_sequence", std::uint64_t{0}},
+                            {"payload", std::move(payload)}})}) + "\n";
+                    };
+                    std::string body = line("response_start", req_id + ":start",
+                        json::Value{protocol_native::object({{"server_version", "0.1.0"}})});
+                    body += line("status", req_id + ":status",
+                        json::Value{protocol_native::object({{"code", "init_accepted"}, {"isolated_render", true}})});
+                    body += line("response_end", req_id + ":end",
+                        json::Value{protocol_native::object({{"status", "complete"}})});
+                    return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+                }
+                return {client::TransportFailure::none, {next_status, "application/json", next_body}};
+            }
+            void cancel_all() noexcept override {}
+        };
+
+        PortraitStatusStub wire;
+        client::SessionOptions options;
+        options.runtime_session_id = "session:flat:p7-portrait";
+        options.runtime_variant = "flat";
+        options.client_version = "0.1.0";
+        options.runtime_version = "1.11.240";
+        options.protocol_version = 2;
+        options.capabilities = {"dialogue.text", "synth.isolated_render.v1", "media.image.upload",
+                                "visual_context.capture", "visual_context.portrait"};
+        client::SynthClient synth_client{wire, std::move(options)};
+        CHECK(synth_client.initialize(1, false).status == client::RequestStatus::complete);
+        CHECK(synth_client.isolated_portrait_ready());
+
+        int http_status = 0;
+        wire.next_status = 200;
+        wire.next_body = R"({"ok":true,"has_portrait":false,"image_id":"","refresh":false,"registered":true})";
+        const auto s1 = synth_client.query_npc_portrait_status("save:p7", 0x0001A4DAU, "Fallout4.esm", {}, &http_status);
+        CHECK(http_status == 200 && s1 && !s1->has_portrait && s1->image_id.empty() && !s1->refresh && s1->registered);
+        CHECK(wire.targets.back() == "/api/v1/edit/npc/portrait/status?playthrough=save:p7&actor=0x0001A4DA&plugin=Fallout4.esm");
+
+        wire.next_body = R"({"ok":true,"has_portrait":true,"image_id":"media/abc","refresh":true,"registered":true})";
+        const auto s2 = synth_client.query_npc_portrait_status("save:p7", 0x0001A4D8U, "Fallout4.esm", {}, &http_status);
+        CHECK(s2 && s2->has_portrait && s2->image_id == "media/abc" && s2->refresh && s2->registered);
+
+        wire.next_body = R"({"ok":true,"has_portrait":false,"image_id":"","refresh":false,"registered":false})";
+        const auto s3 = synth_client.query_npc_portrait_status("save:p7", 0x0001A4DAU, "Fallout4.esm", {}, &http_status);
+        CHECK(s3 && !s3->has_portrait && !s3->registered);
+
+        wire.next_status = 503;
+        wire.next_body = R"({"ok":false,"error":"unavailable"})";
+        CHECK(!synth_client.query_npc_portrait_status("save:p7", 0x0001A4DAU, "Fallout4.esm", {}, &http_status).has_value());
+        CHECK(http_status == 503);
+
+        wire.next_status = 200;
+        wire.next_body = R"({"ok":true,"playthrough":"save:p7","needed":true,"refresh_requested":false})";
+        CHECK(synth_client.query_player_portrait_needed("save:p7", {}, &http_status) && http_status == 200);
+    }
+
 #if defined(_WIN32)
-    // 2. Player 0x14 IsolatedPortrait::player_model_ready() guards (prevents Afterglow "Missing or oversized actor model").
+    // 2. Player 0x14 IsolatedPortrait::player_model_ready() & player_unready_reason() diagnostics.
     {
         using State = client::IsolatedPortrait::PlayerModelState;
         const State valid{true, false, false, false, false, false, true, true, 64.0F};
         CHECK(client::IsolatedPortrait::player_model_ready(valid));
-        auto s = valid; s.in_first_person = true; CHECK(!client::IsolatedPortrait::player_model_ready(s));
-        s = valid; s.in_power_armor = true; CHECK(!client::IsolatedPortrait::player_model_ready(s));
-        s = valid; s.third_person_3d_loaded = false; CHECK(!client::IsolatedPortrait::player_model_ready(s));
-        s = valid; s.active_3d_matches_third_person = false; CHECK(!client::IsolatedPortrait::player_model_ready(s));
-        s = valid; s.bound_radius = 0.0F; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        CHECK(std::string_view{client::IsolatedPortrait::player_unready_reason(valid)} == "ok");
+        auto s = valid; s.in_first_person = true;
+        CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        CHECK(std::string_view{client::IsolatedPortrait::player_unready_reason(s)} == "in_first_person");
+        s = valid; s.in_power_armor = true;
+        CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        CHECK(std::string_view{client::IsolatedPortrait::player_unready_reason(s)} == "in_power_armor");
+        s = valid; s.third_person_3d_loaded = false;
+        CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        CHECK(std::string_view{client::IsolatedPortrait::player_unready_reason(s)} == "third_person_3d_missing");
+        s = valid; s.active_3d_matches_third_person = false;
+        CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        CHECK(std::string_view{client::IsolatedPortrait::player_unready_reason(s)} == "active_3d_mismatch");
+        s = valid; s.bound_radius = 0.0F;
+        CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        CHECK(std::string_view{client::IsolatedPortrait::player_unready_reason(s)} == "invalid_bound_radius");
         s = valid; s.bound_radius = 12.0F; CHECK(!client::IsolatedPortrait::player_model_ready(s));
         s = valid; s.bound_radius = 400.0F; CHECK(!client::IsolatedPortrait::player_model_ready(s));
         s = valid; s.bound_radius = std::numeric_limits<float>::quiet_NaN(); CHECK(!client::IsolatedPortrait::player_model_ready(s));
-        s = valid; s.in_combat = true; CHECK(!client::IsolatedPortrait::player_model_ready(s));
-        s = valid; s.alive = false; CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        s = valid; s.in_combat = true;
+        CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        CHECK(std::string_view{client::IsolatedPortrait::player_unready_reason(s)} == "in_combat");
+        s = valid; s.alive = false;
+        CHECK(!client::IsolatedPortrait::player_model_ready(s));
+        CHECK(std::string_view{client::IsolatedPortrait::player_unready_reason(s)} == "dead");
     }
 #endif
 

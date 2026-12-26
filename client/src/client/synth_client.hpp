@@ -2592,12 +2592,17 @@ public:
         return result;
     }
 
-    // Queries /api/v1/player/portrait/status?playthrough=<id> to see whether the server needs an automatic Afterglow player portrait.
-    [[nodiscard]] bool query_player_portrait_needed(const std::string& playthrough_id, const Cancelled& cancelled = {}) {
-        if (playthrough_id.empty() || !isolated_portrait_ready()) return false;
+    struct NpcPortraitStatus final {
+        bool has_portrait{};
+        std::string image_id;
+        bool refresh{};
+        bool registered{};
+    };
+
+    [[nodiscard]] static std::string url_encode_query_value(std::string_view value) {
         std::string encoded;
-        encoded.reserve(playthrough_id.size());
-        for (const unsigned char ch : playthrough_id) {
+        encoded.reserve(value.size());
+        for (const unsigned char ch : value) {
             if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
                 ch == '-' || ch == '_' || ch == '.' || ch == ':') {
                 encoded.push_back(static_cast<char>(ch));
@@ -2608,16 +2613,88 @@ public:
                 encoded.push_back(hex[ch & 0xF]);
             }
         }
+        return encoded;
+    }
+
+    // Queries /api/v1/player/portrait/status?playthrough=<id> to see whether the server needs an automatic Afterglow player portrait.
+    [[nodiscard]] bool query_player_portrait_needed(const std::string& playthrough_id,
+                                                    const Cancelled& cancelled = {},
+                                                    int* http_status = nullptr) {
+        if (http_status) *http_status = 0;
+        if (playthrough_id.empty() || !isolated_portrait_ready()) return false;
         const auto result = transport_.send(HttpRequest{
             .method = HttpMethod::get,
-            .target = "/api/v1/player/portrait/status?playthrough=" + encoded,
+            .target = "/api/v1/player/portrait/status?playthrough=" + url_encode_query_value(playthrough_id),
             .timeout_ms = std::min<std::uint32_t>(static_cast<std::uint32_t>(options_.request_timeout_ms), 5000U),
             .accept = "application/json",
             .maximum_response_bytes = 4096U,
         }, cancelled);
-        if (!result.delivered() || result.response.status != 200) return false;
-        return result.response.body.find("\"needed\":true") != std::string::npos ||
-               result.response.body.find("\"needed\": true") != std::string::npos;
+        if (!result.delivered()) return false;
+        if (http_status) *http_status = result.response.status;
+        if (result.response.status != 200) return false;
+        try {
+            const auto root = json::parse(result.response.body);
+            if (!root.is_object()) return false;
+            const auto* ok = root.find("ok");
+            const auto* needed = root.find("needed");
+            if (!ok || !ok->is_bool() || !ok->as_bool() || !needed || !needed->is_bool()) return false;
+            return needed->as_bool();
+        } catch (const std::exception&) {
+            return false;
+        }
+    }
+
+    // Lightweight, context-sequence-free NPC portrait status check:
+    // GET /api/v1/edit/npc/portrait/status?playthrough=<id>&actor=0xXXXXXXXX&plugin=<Fallout4.esm>
+    // Never depends on MenuPanels or dialogue context_sequence (never returns HTTP 409).
+    [[nodiscard]] std::optional<NpcPortraitStatus> query_npc_portrait_status(
+        const std::string& playthrough_id,
+        std::uint32_t form_id,
+        const std::string& origin_plugin,
+        const Cancelled& cancelled = {},
+        int* http_status = nullptr) {
+        if (http_status) *http_status = 0;
+        if (playthrough_id.empty() || form_id == 0 || origin_plugin.empty() || !isolated_portrait_ready()) {
+            return std::nullopt;
+        }
+        char form_hex[16]{};
+        std::snprintf(form_hex, sizeof(form_hex), "0x%08X", form_id);
+        const std::string target = "/api/v1/edit/npc/portrait/status?playthrough=" +
+            url_encode_query_value(playthrough_id) + "&actor=" + form_hex +
+            "&plugin=" + url_encode_query_value(origin_plugin);
+        const auto result = transport_.send(HttpRequest{
+            .method = HttpMethod::get,
+            .target = target,
+            .timeout_ms = std::min<std::uint32_t>(static_cast<std::uint32_t>(options_.request_timeout_ms), 5000U),
+            .accept = "application/json",
+            .maximum_response_bytes = 4096U,
+        }, cancelled);
+        if (!result.delivered()) return std::nullopt;
+        if (http_status) *http_status = result.response.status;
+        if (result.response.status != 200) return std::nullopt;
+        try {
+            const auto root = json::parse(result.response.body);
+            if (!root.is_object()) return std::nullopt;
+            const auto* ok = root.find("ok");
+            const auto* has_portrait = root.find("has_portrait");
+            const auto* image_id = root.find("image_id");
+            const auto* refresh = root.find("refresh");
+            if (!ok || !ok->is_bool() || !ok->as_bool() ||
+                !has_portrait || !has_portrait->is_bool() ||
+                !image_id || !image_id->is_string() ||
+                !refresh || !refresh->is_bool()) {
+                return std::nullopt;
+            }
+            const auto* registered = root.find("registered");
+            return NpcPortraitStatus{
+                .has_portrait = has_portrait->as_bool(),
+                .image_id = image_id->as_string(),
+                .refresh = refresh->as_bool(),
+                .registered = registered && registered->is_bool() ? registered->as_bool() : true,
+            };
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
     }
 
     [[nodiscard]] VisualOutcome send_visual_capture(

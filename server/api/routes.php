@@ -282,6 +282,12 @@ if (preg_match('#^edit/context-event/[^/]+/private-thought$#D', $route) === 1) {
     return;
 }
 
+// Lightweight read-only NPC portrait status for native AutoPortraits (context-sequence-free, never HTTP 409).
+if ($route === 'edit/npc/portrait/status') {
+    require __DIR__ . '/v1/editing/npc-portrait-status.php';
+    return;
+}
+
 if (preg_match('#^edit/npc/[^/]+/worldknowledge-map$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/npc-worldknowledge-map.php';
     return;
