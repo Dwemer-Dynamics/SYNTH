@@ -1602,6 +1602,23 @@ int main() {
         catch(const std::invalid_argument&){cancelled_rejected=true;}
         CHECK(cancelled_rejected);
         CHECK(!observed_completion.result->inventory->valid_for(observed_request));
+        {
+            synth::runtime::ConversationHoldCandidate follower_candidate{};
+            follower_candidate.distance = 250.0;
+            follower_candidate.player_available = true;
+            follower_candidate.actor_available = true;
+            follower_candidate.same_area = true;
+            follower_candidate.standing_normal = true;
+            follower_candidate.calm_state = true;
+            CHECK(follower_candidate.eligible());
+            follower_candidate.native_follower = true;
+            CHECK(!follower_candidate.eligible());
+            CHECK(std::string_view{follower_candidate.interrupt_reason()} == "listener_lost");
+            follower_candidate.native_follower = false;
+            follower_candidate.following_package = true;
+            CHECK(!follower_candidate.eligible());
+            CHECK(std::string_view{follower_candidate.interrupt_reason()} == "listener_lost");
+        }
         std::cout << "actions tests passed (" << checks << " checks)\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

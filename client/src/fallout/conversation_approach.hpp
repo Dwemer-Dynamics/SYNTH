@@ -13,12 +13,14 @@ struct ConversationHoldCandidate final {
     bool player_available{}, player_in_combat{};
     bool actor_available{}, actor_in_combat{}, hostile{};
     bool same_area{}, standing_normal{}, calm_state{}, in_scene{}, talking_to_player{};
+    bool native_follower{}, following_package{};
 
     // Returns nullptr while the NPC may remain held in place, or the CHIM 4 release reason.
     [[nodiscard]] const char* interrupt_reason() const noexcept {
         if (!player_available) return "listener_lost";
         if (player_in_combat || actor_in_combat || hostile) return "combat";
-        if (!actor_available || !standing_normal || !calm_state || in_scene || talking_to_player) return "listener_lost";
+        if (!actor_available || !standing_normal || !calm_state || in_scene || talking_to_player ||
+            native_follower || following_package) return "listener_lost";
         if (!same_area || !std::isfinite(distance) || distance < 0.0 || distance > kConversationHoldWalkAwayDistance)
             return "player_left";
         return nullptr;

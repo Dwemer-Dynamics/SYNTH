@@ -6,6 +6,7 @@
 #include "fallout/wait_recovery.hpp"
 #include "fallout/native_fault_recorder.hpp"
 #include <RE/M/MiddleHighProcessData.h>
+#include <RE/P/PTYPE.h>
 #include <array>
 #include <bit>
 #include <mutex>
@@ -276,6 +277,18 @@ private:
     static bool same_actor_identity(const runtime::RuntimeActorIdentity& a,const runtime::RuntimeActorIdentity& b) {
         return a.form_id==b.form_id&&a.playthrough_id==b.playthrough_id&&plugin_equal(a.origin_plugin,b.origin_plugin);
     }
+    static std::optional<std::int8_t> actor_package_type(RE::Actor& actor) {
+        auto* process=actor.currentProcess;if(!process)return {};
+        std::optional<TrySpinLock> run;
+        if(process->middleHigh) {
+            auto& holder=process->middleHigh->runOncePackage;
+            run.emplace(holder.packageLock);if(!run->owns_lock())return {};
+            if(holder.package)return holder.package->data.packType;
+        }
+        const TrySpinLock current{process->currentPackage.packageLock};
+        if(!current.owns_lock()||!process->currentPackage.package)return {};
+        return process->currentPackage.package->data.packType;
+    }
     static runtime::ConversationHoldCandidate capture_conversation_hold(RE::Actor* actor,const runtime::RuntimeActorIdentity& identity) {
         runtime::ConversationHoldCandidate live{};
         auto* player=RE::PlayerCharacter::GetSingleton();
@@ -291,6 +304,12 @@ private:
         live.calm_state=actor->lifeState==0&&actor->knockState==0&&!actor->inSyncAnim;
         live.in_scene=actor->GetCurrentScene()!=nullptr||actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage);
         live.talking_to_player=actor->talkingToPlayer!=0;
+        live.native_follower=(actor->niFlags.flags&(1u<<26))!=0;
+        const auto kind=live.actor_available?actor_package_type(*actor):std::optional<std::int8_t>{};
+        live.following_package=!kind.has_value()||
+            *kind==static_cast<int>(RE::PTYPE::kFollow)||
+            *kind==static_cast<int>(RE::PTYPE::kEscore)||
+            *kind==static_cast<int>(RE::PTYPE::kAccompany);
         const auto* a=actor->GetParentCell();const auto* b=player->GetParentCell();
         live.same_area=a&&b&&(a==b||(!a->IsInterior()&&!b->IsInterior()&&a->worldSpace&&a->worldSpace==b->worldSpace));
         const auto p=point(actor->GetPosition()),q=point(player->GetPosition());
@@ -362,6 +381,15 @@ public:
                 return lease.scheduled && lease.actor && lease.form==request.actor.form_id && lease.waiting &&
                     lease.cancellation.same_owner(*request.wait_session);
             });
+    }
+    // Dismisses and begins releasing any active conversational hold on form so a direct
+    // non-LLM action (NPC Wheel Follow/Sit/Exchange or Automation RPC) never fights 0x801 Wait.
+    // Returns true while a conversational lease still needs to finish releasing.
+    static bool suspend_conversational_for_action(std::uint32_t form) {
+        const auto it=std::ranges::find_if(leases_,[&](const auto& lease){return lease.form==form&&lease.actor&&lease.conversational;});
+        if(it==leases_.end()) return false;
+        if(it->waiting) close_conversational(*it,"action_suspend",true);
+        return std::ranges::any_of(leases_,[&](const auto& lease){return lease.form==form&&lease.actor&&lease.conversational;});
     }
     static bool action_actor_busy(std::uint32_t form,const runtime::RuntimeActionRequest* sample=nullptr) {
         {
@@ -531,7 +559,7 @@ public:
         if(!handle)return {Status::unavailable,"NPC reference handle is unavailable"};
         auto lease=std::ranges::find_if(leases_,[&](const auto& value){return value.actor==handle;});
         if(lease!=leases_.end()&&lease->conversational) {
-            if(lease->waiting)close_conversational(*lease,"action_suspend",false);
+            if(lease->waiting)close_conversational(*lease,"action_suspend",true);
             return pending("Previous conversational hold is releasing");
         }
         const bool releasing=request.name==runtime::RuntimeActionName::release_wait;
