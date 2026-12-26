@@ -144,7 +144,7 @@
     let savingNote = false;
     // Hypnosis as native last published it ({offered, reason, undo, undoName, busy}, null where it does not exist),
     // whether the Mode picker has Hypnosis or Smart Wait chosen, one-shot Speech delivery, Spectator state, and caption delete.
-    let hypnosis = null, hypnosisArmed = false, smartWaitArmed = false;
+    let hypnosis = null, hypnosisArmed = false, hypnosisConfirmText = '', smartWaitArmed = false;
     let oneShotSpeech = 'STANDARD';
     let spectatorOn = false, spectatorPending = 0;
     let chatCanFollow = false, chatSpectatorOffered = false, chatAssistantOffered = false;
@@ -214,10 +214,6 @@
         message.disabled = busy || silent;
         byId('send').disabled = busy || silent || controlsBusy || (selectedObject === 0 && groupUnavailable());
         chat.querySelectorAll('#chat-controls :is(button,select,input), #advanced-ai :is(button,select)').forEach(node => {
-            if (node.closest('#chat-vision-wrap')) {
-                node.disabled = !!pendingSend;
-                return;
-            }
             node.disabled = controlsBusy || !!pendingSend ||
                 (node.id === 'chat-model' && !node.querySelector('option:not([disabled])')) ||
                 (node.id === 'chat-spectator' && Boolean(spectatorPending));
@@ -270,8 +266,7 @@
         {id: 'audience-section', defaultOpen: true},
         {id: 'vanilla-section', defaultOpen: true},
         {id: 'advanced-actions-details', defaultOpen: true},
-        {id: 'advanced-vision-details', defaultOpen: true},
-        {id: 'hud-layout', defaultOpen: false}
+        {id: 'advanced-vision-details', defaultOpen: true}
     ];
     const programmaticDetails = new WeakMap();
     function setDetailsOpen(el, open) {
@@ -391,7 +386,6 @@
             select.disabled = false;
         }
         hudLayout.hidden = false;
-        restoreDetailsState(['hud-layout']);
         hudError.hidden = success && !recovery;
         hudError.textContent = recovery ? 'Request timed out. Showing reloaded positions.' :
             'Could not confirm the change. Showing current positions.';
@@ -522,7 +516,9 @@
         intent && amountWrap && bytes && itemBox && itemSearch && itemList && typeof picker.showModal === 'function';
     const ITEM_KINDS = [['weapon', 'Weapons'], ['apparel', 'Apparel'], ['aid', 'Aid'], ['ammo', 'Ammo'], ['misc', 'Misc']];
     const MAX_INTENT_BYTES = 1000;
+    const SELECT_ARM_DELAY_MS = 350;
     let interactAvailable = false;
+    let interactArmedAt = 0;
     // The rows of this opening, the chosen row (-1 for none), an unsent description and one in flight.
     let offered = [], chosen = -1, keptDraft = '', sentDraft = '';
     const utf8Bytes = text => new TextEncoder().encode(text).length;
@@ -531,7 +527,15 @@
         typeof item.transfer === 'boolean' && Number.isSafeInteger(item.value);
     function syncInteractAvailability() {
         const masterInteract = byId('interact-button');
-        if (masterInteract) masterInteract.disabled = !interactAvailable;
+        if (masterInteract) {
+            const npcReady = Boolean(wheelNpc && wheelNpc.managed === true && !wheelNpc.dead && wheelNpc.active === true);
+            masterInteract.disabled = !npcReady || !interactAvailable;
+            if (!wheelNpc) masterInteract.dataset.help = 'Look at an active NPC to interact.';
+            else if (wheelNpc.dead) masterInteract.dataset.help = 'Not available for dead characters.';
+            else if (!wheelNpc.active) masterInteract.dataset.help = 'Activate ' + wheelNpc.name + ' first.';
+            else if (!interactAvailable) masterInteract.dataset.help = 'Interact is not ready for ' + wheelNpc.name + ' yet.';
+            else masterInteract.dataset.help = 'Choose an interaction with ' + wheelNpc.name;
+        }
         const slot = wheel.querySelector('[data-slot=interact]');
         if (slot && !slot.hidden) {
             slot.setAttribute('aria-disabled', String(slotDisabled(slot)));
@@ -675,6 +679,7 @@
             describe.hidden = false;
             if (interactHint) interactHint.hidden = false;
             leave.textContent = 'Cancel';
+            interactArmedAt = Date.now() + SELECT_ARM_DELAY_MS;
             intent.focus();
             return;
         }
@@ -715,6 +720,7 @@
             outcome.hidden = false;
         } else progress.textContent = label + '. ' + text;
         leave.textContent = 'Close';
+        interactArmedAt = Date.now() + SELECT_ARM_DELAY_MS;
         leave.focus();
     }
     // Both transfer choices need an item the game can move and a whole amount within its count.
@@ -739,23 +745,24 @@
         progress.textContent = 'Finding what you can do...';
         leave.textContent = 'Cancel';
         picker.showModal();
+        interactArmedAt = Date.now() + SELECT_ARM_DELAY_MS;
         leave.focus();
         command('interact');
     }
     if (canPick) {
         if (give) give.onclick = () => {
-            if (!amountReady()) return;
+            if (Date.now() < interactArmedAt || !amountReady()) return;
             busy('Resuming and checking permission to give...');
             command('give', {row: chosen + 1, amount: quantity.valueAsNumber});
         };
         compare.onclick = () => {
-            if (!amountReady()) return;
+            if (Date.now() < interactArmedAt || !amountReady()) return;
             busy('Resuming and checking inventories...');
             command('compare', {row: chosen + 1, amount: quantity.valueAsNumber});
         };
         // The description goes to the NPC as an action, not speech, with the chosen item and amount when there is one.
         describe.onclick = () => {
-            if (!picker.open || fields.hidden) return;
+            if (Date.now() < interactArmedAt || !picker.open || fields.hidden) return;
             const text = intent.value.replace(/\r/g, '').trim();
             if (!text) {
                 progress.textContent = 'Describe what you do first.';
@@ -807,7 +814,7 @@
             const active = document.activeElement;
             if (active === intent && event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
-                if (!event.repeat) describe.onclick();
+                if (!event.repeat && Date.now() >= interactArmedAt) describe.onclick();
                 return;
             }
             if (!itemBox.hidden && (active === itemSearch || itemList.contains(active))) {
@@ -825,6 +832,11 @@
                 }
                 return;
             }
+            if ((event.key === 'Enter' || event.key === ' ') && outcome && !outcome.hidden &&
+                active !== itemChip && active !== quantity) {
+                event.preventDefault();
+                if (!event.repeat && Date.now() >= interactArmedAt) leave.onclick();
+            }
         });
         window.addEventListener('blur', () => { if (picker.open) leave.onclick(); });
         document.addEventListener('visibilitychange', () => { if (picker.open && document.hidden) leave.onclick(); });
@@ -839,9 +851,9 @@
     function syncExchangeAvailability() {
         const otherSlot = wheel.querySelector('[data-slot=other]');
         if (otherSlot && wheelNpc?.managed === true) {
-            const hasOther = can('npcUpdate') || can('npcWait') || can('npcFollow') || can('npcDeactivate') || exchangeAvailable;
-            otherSlot.hidden = !hasOther || inOther;
-            otherSlot.dataset.available = String(hasOther);
+            otherSlot.setAttribute('aria-disabled', String(slotDisabled(otherSlot)));
+            const idx = choices.indexOf(otherSlot);
+            if (idx >= 0) byId('npc-wheel-sectors').children[idx]?.classList.toggle('is-disabled', slotDisabled(otherSlot));
         }
         const exchSlot = wheel.querySelector('[data-slot=exchange]');
         if (exchSlot && inOther) {
@@ -926,13 +938,14 @@
         lineDeleting = 0;
         lineDeleteRow = hypnosis = null;
         hypnosisArmed = false;
+        hypnosisConfirmText = '';
+        if (byId('chat-director-chip')) byId('chat-director-chip').hidden = true;
+        if (byId('lines')) byId('lines').classList.remove('hide-vanilla');
         smartWaitArmed = false;
         oneShotSpeech = 'STANDARD';
         spectatorOn = false;
         spectatorPending = 0;
         chatCanFollow = chatSpectatorOffered = chatAssistantOffered = false;
-        setVisionMenuOpen(false, false);
-        if (byId('chat-vision-wrap')) byId('chat-vision-wrap').hidden = true;
         if (typeof resetWheelSwitches === 'function') resetWheelSwitches();
         message.placeholder = 'Say something...';
         byId('chat-hypnosis-undo').hidden = true;
@@ -1179,7 +1192,7 @@
         if (groupTools) groupTools.hidden = true;
         byId('composer').hidden = false;
         message.disabled = byId('send').disabled = true;
-        message.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
+        updateChatPlaceholder();
         const empty = document.createElement('li');
         empty.className = 'scene-empty';
         empty.textContent = 'No NPCs nearby.';
@@ -1219,22 +1232,19 @@
         if (currentChatMode === 'NARRATOR') {
             recipient.textContent = recipient.title = 'The Narrator';
             recipient.classList.remove('is-nobody');
-            message.placeholder = 'Say something to The Narrator...';
         } else if (currentChatMode === 'INJECTION_LOG') {
             recipient.textContent = recipient.title = 'Context Log';
             recipient.classList.remove('is-nobody');
-            message.placeholder = 'Log a context note...';
         } else if (currentAudience === 'everyone') {
             recipient.textContent = recipient.title = 'Everyone';
             recipient.classList.remove('is-nobody');
-            message.placeholder = 'Say something to everyone nearby...';
         } else if (narratorChat) {
             return syncNarratorChat();
         } else {
             recipient.textContent = recipient.title = 'Nobody';
             recipient.classList.add('is-nobody');
-            message.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
         }
+        updateChatPlaceholder();
         syncControls();
     }
 
@@ -1247,12 +1257,9 @@
         recipient.textContent = recipient.title = answering || 'Nobody';
         recipient.classList.toggle('is-nobody', !answering);
         const available = narratorTab.available();
-        message.placeholder = answering ? 'Say something to ' + answering + '...' : available === false ?
-            'Nobody nearby can hear you. Look at an NPC and open the chat again.' : narratorTab.empty() ?
-            'Nobody nearby can hear you. Create a narrator under Edit Narrators, then Make Active.' :
-            'Nobody nearby can hear you. Press Talk on a narrator to speak to it.';
         // A server without the narrator keeps the plain no-target state.
         if (available === false && byId('show-npcs').getAttribute('aria-pressed') !== 'true') showDescription(false);
+        updateChatPlaceholder();
         syncControls();
     }
 
@@ -1265,13 +1272,14 @@
                 recentContext: data.hudCorners.recentContext
             };
             hudLayout.hidden = false;
-            restoreDetailsState(['hud-layout']);
+            setDetailsOpen(hudLayout, false);
             hudError.hidden = true;
             for (const select of corners) {
                 select.value = String(hudPair[select.id]);
                 select.disabled = false;
             }
         } else if (hasLayout && corners.every(select => can(select.id))) {
+            setDetailsOpen(hudLayout, false);
             requestHud();
         }
         hideItemNpc();
@@ -1330,14 +1338,15 @@
         const activateSlot = wheel.querySelector('[data-slot=npcActivate]');
         if (activateSlot) activateSlot.hidden = !wheelReady || primarySlot !== 'npcActivate';
         wheel.querySelector('[data-slot=talk]').hidden = !wheelReady || primarySlot !== 'talk';
+        // Keep all 6 core main-ring slots visible (disabled with aria-disabled="true" when unavailable) so the ring never collapses.
         const interactSlot = wheel.querySelector('[data-slot=interact]');
         if (interactSlot) interactSlot.hidden = !wheelReady;
-        wheel.querySelector('[data-slot=profile]').hidden = !wheelReady || (!can('profileRefresh') && !can('settings'));
-        wheel.querySelector('[data-slot=npcBackgroundLife]').hidden = !wheelReady || !can('backgroundLife');
+        wheel.querySelector('[data-slot=profile]').hidden = !wheelReady;
+        wheel.querySelector('[data-slot=npcBackgroundLife]').hidden = !wheelReady;
         const diarySlot = wheel.querySelector('[data-slot=npcDiary]');
-        if (diarySlot) diarySlot.hidden = !wheelReady || !can('npcDiary');
+        if (diarySlot) diarySlot.hidden = !wheelReady;
         const otherSlot = wheel.querySelector('[data-slot=other]');
-        if (otherSlot) otherSlot.hidden = !wheelReady || !(can('npcUpdate') || can('npcWait') || can('npcFollow') || can('npcDeactivate') || exchangeAvailable);
+        if (otherSlot) otherSlot.hidden = !wheelReady;
         byId('shortcuts').replaceChildren();
         const headerActions = master.querySelector('.menu-header-actions');
         headerActions.querySelectorAll('.menu-gear').forEach(node => node.remove());
@@ -1358,39 +1367,49 @@
             button.onclick = onClick;
             return button;
         };
-        // Clean 12-tile Master Menu grid: Chat, Interact, Create Character, Item NPC, Diaries,
-        // Background Life, Custom Location, Utilities, Server Home, Plugins, Recent Context, Info HUD.
-        if (available) {
-            byId('shortcuts').append(makeTile(
-                'synth-chat-button', 'Chat', 'Open the chat to talk with ' + (npc?.name || 'this NPC'),
-                'M3 4h18v13H9l-6 4z M7 9h10 M7 12h6',
-                () => {
-                    if (session !== data || master.hidden || destination || disconnected || pendingClose || !can('chat')) return;
-                    enterWheelSlot('talk');
-                }
-            ));
-            const interactBtn = makeTile(
-                'interact-button', 'Interact', 'Choose an interaction with ' + (npc?.name || 'what you are looking at'),
-                'M7 12V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7q0 6-6 6h-2q-3 0-5-4l-3-5q0-3 4 0z',
-                () => {
-                    if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
-                    openInteract();
-                }
-            );
-            interactBtn.disabled = !interactAvailable;
-            byId('shortcuts').append(interactBtn);
-        } else if (!npc) {
-            byId('shortcuts').append(makeTile(
-                'nobody-chat-button', 'Chat',
-                can('chat') ? 'Open SYNTH Chat to type a line' : 'Open SYNTH Chat',
-                'M3 4h18v13H9l-6 4z M7 9h10 M7 12h6',
-                () => {
-                    if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+        // Fixed 12-tile Master Menu grid: always render Chat and Interact (disabled when unavailable).
+        const canChatTile = (available && can('chat')) || (!npc);
+        const chatHelp = available
+            ? 'Open the chat to talk with ' + (npc?.name || 'this NPC')
+            : !npc
+                ? (can('chat') ? 'Open SYNTH Chat to type a line' : 'Open SYNTH Chat')
+                : npc.dead
+                    ? 'Not available for dead characters.'
+                    : 'Activate ' + (npc.name || 'this NPC') + ' first.';
+        const chatBtn = makeTile(
+            'synth-chat-button', 'Chat', chatHelp,
+            'M3 4h18v13H9l-6 4z M7 9h10 M7 12h6',
+            () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                if (available && can('chat')) enterWheelSlot('talk');
+                else if (!npc) {
                     if (can('chat')) enterWheelSlot('talk');
                     else showNobodyChat();
                 }
-            ));
-        }
+            }
+        );
+        chatBtn.disabled = !canChatTile;
+        byId('shortcuts').append(chatBtn);
+
+        const interactHelp = !npc
+            ? 'Look at an active NPC to interact.'
+            : npc.dead
+                ? 'Not available for dead characters.'
+                : !npc.active
+                    ? 'Activate ' + npc.name + ' first.'
+                    : !interactAvailable
+                        ? 'Interact is not ready for ' + npc.name + ' yet.'
+                        : 'Choose an interaction with ' + npc.name;
+        const interactBtn = makeTile(
+            'interact-button', 'Interact', interactHelp,
+            'M7 12V5a1.5 1.5 0 0 1 3 0v6-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7q0 6-6 6h-2q-3 0-5-4l-3-5q0-3 4 0z',
+            () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose || !available) return;
+                openInteract();
+            }
+        );
+        interactBtn.disabled = !available || !interactAvailable;
+        byId('shortcuts').append(interactBtn);
         if (can('settings')) {
             const settingsBtn = document.createElement('button');
             settingsBtn.type = 'button';
@@ -1473,7 +1492,7 @@
             path.setAttribute('d', 'M2 12h5l3-8 4 16 3-8h5');
             icon.append(path);
             button.append(icon, 'Background Life');
-            button.dataset.help = 'Read recent history for enrolled NPCs';
+            button.dataset.help = 'See Background Life NPCs, where they are and what they are doing.';
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
                 master.hidden = true;
@@ -1484,8 +1503,8 @@
         for (const [action, id, label, help, icon] of [
             ['placeUtilities', 'custom-location-button', 'Custom Location', "Name, rename or clear the place you're standing in.",
                 'M12 22s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z M12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z'],
-            ['voiceUtilities', 'utilities-button', 'Utilities', 'Import game voices or stop an import.',
-                'M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M8 15v6'],
+            ['voiceUtilities', 'utilities-button', 'Utilities', 'Initialize SYNTH, send locations, build map tiles, and export voices.',
+                'M20 4l-4 4-2-2 4-4a6 6 0 0 0-8 7L2 17l4 4 8-8a6 6 0 0 0 6-9z'],
             ['browserHome', 'browser-home-button', 'Server Home', 'Open the SYNTH server home page.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
             ['serverPlayer', 'player-button', 'Player', 'Open your character, voice, dialogue and diary on the server page.',
@@ -1787,6 +1806,13 @@
         if (!byId('utilities-footer').contains(event.target)) showUtilitiesHelp(event.target);
     });
     utilities.addEventListener('focusout', () => showUtilitiesHelp(null));
+
+    byId('utilities-footer')?.addEventListener('keydown', event => {
+        if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
+        event.preventDefault();
+        const footer = byId('utilities-footer');
+        footer.scrollTop += (event.key === 'PageDown' ? 1 : -1) * Math.max(20, footer.clientHeight - 10);
+    });
 
     function showUtilities(placeOnly) {
         utilities.classList.toggle('place-only', placeOnly);
@@ -2137,8 +2163,14 @@
         if (!wheelNpc || wheelNpc.dead) return true;
         if (name === 'npcActivate') return primarySlot !== 'npcActivate' || !session || !can('npcActivate');
         if (!wheelNpc.active) return true;
+        if (name === 'talk') return !session || !can('chat');
         if (name === 'interact') return !interactAvailable;
         if (name === 'exchange') return !exchangeAvailable;
+        if (name === 'profile') return !session || (!can('profileRefresh') && !can('settings'));
+        if (name === 'npcBackgroundLife') return !session || !can('backgroundLife');
+        if (name === 'other') {
+            return !session || !(can('npcUpdate') || can('npcWait') || can('npcFollow') || can('npcDeactivate') || exchangeAvailable);
+        }
         if (name === 'npcDeactivate') return !session || !can('npcDeactivate');
         if (name === 'npcDiary' || name === 'npcUpdate' || name === 'npcWait' || name === 'npcFollow') {
             return !session || !can(name);
@@ -2250,9 +2282,13 @@
         const unavailable = {
             npcActivate: 'Activate is unavailable for ' + name + '.',
             npcDeactivate: 'Deactivate is unavailable for ' + name + '.',
+            talk: 'Chat is unavailable for ' + name + '.',
             interact: 'Interact is not ready for ' + name + ' yet.',
             exchange: 'Exchange is unavailable for ' + name + '.',
             npcDiary: 'Write Diary is unavailable for ' + name + '.',
+            other: 'No additional actions are available for ' + name + '.',
+            npcBackgroundLife: 'Background Life is unavailable for ' + name + '.',
+            profile: 'Profile is unavailable for ' + name + '.',
             npcUpdate: 'Update NPC is unavailable for ' + name + '.',
             npcFollow: 'Follow Me is unavailable. Turn on Companion Orders in SYNTH Settings.',
             npcWait: 'Wait Here is unavailable for ' + name + '.'
@@ -2523,23 +2559,74 @@
     // Who the next line addresses: the Talk NPC, the NPC the chat opened on, or in Auto whoever native picks.
     const hypnosisName = () => directRow === 0 ? 'the NPC' : (directRow && sceneRows[directRow - 1]?.name) || session.name;
 
+    const chatTargetLabel = () => directRow === 0 ? '' : ((directRow && sceneRows[directRow - 1]?.name) || session?.name || '');
+
+    function updateChatPlaceholder() {
+        const directorChip = byId('chat-director-chip');
+        if (directorChip) directorChip.hidden = hypnosisArmed || smartWaitArmed || currentChatMode !== 'DIRECTOR';
+        const activeObj = selectedObject > 0 ? objectChoices.find(item => item.oid === selectedObject) : null;
+        const targetName = chatTargetLabel();
+        const hasNpcListener = sceneRows.length > 0 || Boolean(session?.name);
+        if (hypnosisArmed) {
+            message.placeholder = 'Describe who ' + hypnosisName() + ' becomes.';
+        } else if (smartWaitArmed) {
+            message.placeholder = 'Describe what you do while waiting...';
+        } else if (activeObj) {
+            message.placeholder = 'Say something to ' + activeObj.name + '...';
+        } else if (nobodyChat || (!hasNpcListener && !isUntargetedSendMode() && !narratorChat)) {
+            message.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
+        } else if (!sceneRows.length && currentChatMode === 'NARRATOR') {
+            message.placeholder = 'Say something to The Narrator...';
+        } else if (!sceneRows.length && currentChatMode === 'INJECTION_LOG') {
+            message.placeholder = 'Log a context note...';
+        } else if (!sceneRows.length && currentAudience === 'everyone') {
+            message.placeholder = 'Say something to everyone nearby...';
+        } else if (!sceneRows.length && narratorChat) {
+            const answering = narratorTab.answering();
+            const available = narratorTab.available();
+            message.placeholder = answering ? 'Say something to ' + answering + '...' : available === false ?
+                'Nobody nearby can hear you. Look at an NPC and open the chat again.' : narratorTab.empty() ?
+                'Nobody nearby can hear you. Create a narrator under Edit Narrators, then Make Active.' :
+                'Nobody nearby can hear you. Press Talk on a narrator to speak to it.';
+        } else if (oneShotSpeech === 'WHISPER') {
+            message.placeholder = 'Whisper something to ' + (targetName || 'the NPCs') + '...';
+        } else if (oneShotSpeech === 'CLOSE') {
+            message.placeholder = 'Say something close to ' + (targetName || 'the NPCs') + '...';
+        } else if (oneShotSpeech === 'SHOUT') {
+            message.placeholder = 'Shout something to ' + (targetName || 'the NPCs') + '...';
+        } else if (currentChatMode === 'CHEATMODE') {
+            message.placeholder = 'Cheat Mode: say what ' + (targetName || 'the NPC') + ' feels, says or does. Enter sends.';
+        } else if (targetName) {
+            message.placeholder = 'Say something to ' + targetName + '...';
+        } else {
+            message.placeholder = 'Say something...';
+        }
+    }
+
     function setHypnosisArmed(armed) {
         const status = byId('send-status');
-        if (hypnosisArmed && status.textContent.startsWith('Hypnosis: ')) status.textContent = '';
-        hypnosisArmed = armed && Boolean(hypnosis?.offered) && Boolean(session);
+        if (hypnosisArmed && (status.textContent.startsWith('Hypnosis: ') || status.textContent.startsWith('Press Enter again to hypnotise '))) {
+            status.textContent = '';
+        }
+        hypnosisConfirmText = '';
+        hypnosisArmed = armed && selectedObject === 0 && Boolean(hypnosis?.offered) && Boolean(session);
         if (hypnosisArmed) smartWaitArmed = false;
-        message.placeholder = hypnosisArmed ? 'Describe who ' + hypnosisName() + ' becomes.'
-            : smartWaitArmed ? 'Describe what you do while waiting...' : 'Say something...';
+        const modeSelect = byId('chat-mode');
+        if (!hypnosisArmed && modeSelect && modeSelect.value === 'hypnosis') {
+            modeSelect.value = smartWaitArmed ? 'smart-wait' : (currentChatMode || 'STANDARD');
+            markChip(modeSelect);
+        }
+        updateChatPlaceholder();
         if (hypnosisArmed) status.textContent = 'Hypnosis: describe who ' + hypnosisName() + ' becomes.';
     }
 
     function setSmartWaitArmed(armed) {
         const status = byId('send-status');
         if (smartWaitArmed && status.textContent.startsWith('Smart Wait: ')) status.textContent = '';
+        hypnosisConfirmText = '';
         smartWaitArmed = Boolean(armed) && Boolean(session);
         if (smartWaitArmed) hypnosisArmed = false;
-        message.placeholder = smartWaitArmed ? 'Describe what you do while waiting...'
-            : hypnosisArmed ? 'Describe who ' + hypnosisName() + ' becomes.' : 'Say something...';
+        updateChatPlaceholder();
         if (smartWaitArmed) status.textContent = 'Smart Wait: describe what you do while waiting, then wait in game.';
     }
 
@@ -2642,6 +2729,8 @@
         if (!btn) return;
         const offered = Boolean(session?.spectatorOffered || chatSpectatorOffered);
         btn.hidden = !offered;
+        const helpTip = byId('chat-spectator-help');
+        if (helpTip) helpTip.hidden = !offered;
         if (!offered) return;
         byId('vanilla-section').hidden = false;
         btn.setAttribute('aria-checked', String(spectatorOn));
@@ -2703,6 +2792,7 @@
         delivery.onchange = () => {
             oneShotSpeech = delivery.value in speech ? delivery.value : 'STANDARD';
             markChip(delivery);
+            updateChatPlaceholder();
         };
         // Flat Mode dropdown (no <optgroup>): Talk, Narrator, Director, Event Inject, Inject & Chat,
         // Cheat Mode, Auto Chat, Hypnosis, Smart Wait.
@@ -2768,17 +2858,25 @@
         const vanilla = byId('chat-vanilla-dialogue');
         const showVanilla = typeof data.vanillaDialogue === 'boolean';
         vanilla.hidden = !showVanilla;
+        const vanillaHelp = byId('chat-vanilla-help');
+        if (vanillaHelp) vanillaHelp.hidden = !showVanilla;
         byId('vanilla-section').hidden = !showVanilla && !(session?.spectatorOffered || chatSpectatorOffered);
         vanilla.onclick = null;
+        if (showVanilla) captions.classList.toggle('hide-vanilla', !data.vanillaDialogue);
         if (!vanilla.hidden) {
             vanilla.setAttribute('aria-checked', String(data.vanillaDialogue));
             const chip = document.createElement('span');
             chip.className = 'chat-state-chip ' + (data.vanillaDialogue ? 'is-on' : 'is-off');
             chip.textContent = data.vanillaDialogue ? 'On' : 'Off';
             vanilla.replaceChildren('Vanilla Dialogue ', chip);
-            vanilla.onclick = () => setControl('vanillaDialogue', !data.vanillaDialogue);
+            vanilla.onclick = () => {
+                const nextVal = !data.vanillaDialogue;
+                captions.classList.toggle('hide-vanilla', !nextVal);
+                setControl('vanillaDialogue', nextVal);
+            };
         }
         renderSpectatorButton();
+        updateChatPlaceholder();
         const status = busy ? 'Saving...' : typeof data.status === 'string' ? data.status : '';
         if (byId('chat-halt').classList.contains('armed')) haltCovered = status;
         else byId('controls-status').textContent = status;
@@ -2818,7 +2916,6 @@
         chat.hidden = false;
         applyChatPosition(readPref('synth_chat_position', 'center'), false);
         restoreDetailsState(['advanced-model-details', 'audience-section', 'vanilla-section', 'advanced-actions-details', 'advanced-vision-details']);
-        setVisionMenuOpen(false, false);
         if (byId('chat-shortcut-assistant')) {
             byId('chat-shortcut-assistant').hidden = !(session?.assistantOffered || chatAssistantOffered);
         }
@@ -2846,15 +2943,13 @@
         const vision = ['stored', 'missing'].includes(data.vision) ? data.vision : 'unknown';
         const visionText = vision === 'stored' ? 'Snapshot stored for this location. Capture again to refresh it.'
             : vision === 'missing' ? 'No snapshot stored for this location.' : 'Snapshot status unknown for this location.';
-        byId('vision-dot').className = 'vision-dot is-' + vision;
-        byId('vision-status').textContent = visionText;
-        byId('vision-dot').parentElement.title = 'PipVision. ' + visionText;
         const storeLabel = vision === 'stored' ? 'Refresh Snapshot' : 'Capture Snapshot';
-        byId('vision-store').textContent = storeLabel;
-        if (byId('chat-vision-dot')) byId('chat-vision-dot').className = 'vision-dot is-' + vision;
-        if (byId('chat-vision-store-label')) byId('chat-vision-store-label').textContent = storeLabel;
-        if (byId('chat-vision-toggle')) byId('chat-vision-toggle').title = 'PipVision · ' + visionText;
-        if (byId('chat-vision-wrap')) byId('chat-vision-wrap').hidden = !can('chatAdvanced');
+        if (byId('vision-dot')) {
+            byId('vision-dot').className = 'vision-dot is-' + vision;
+            byId('vision-dot').parentElement.title = 'PipVision. ' + visionText;
+        }
+        if (byId('vision-status')) byId('vision-status').textContent = visionText;
+        if (byId('vision-store')) byId('vision-store').textContent = storeLabel;
         byId('chat-speech').parentElement.hidden = byId('chat-mode').parentElement.hidden = !can('controlSet');
         if (can('chatAdvanced')) byId('chat-controls').hidden = false;
         const savedSceneDrawer = readPref('synth_chat_drawer_scene');
@@ -2881,6 +2976,7 @@
         if (can('standingNoteRead')) readNote();
         byId('context-bar').hidden = false;
         if (!hasNpcTarget && !narratorChat) syncUntargetedChat();
+        else updateChatPlaceholder();
         syncControls();
     }
 
@@ -2991,11 +3087,12 @@
         toggle.setAttribute('aria-expanded', String(open));
     }
 
-    function chatLine(speaker, text, kind) {
+    function chatLine(speaker, text, kind, vanilla = false) {
         const line = document.createElement('p');
         const name = document.createElement('strong');
         name.textContent = speaker;
-        if (kind === 'player') line.className = 'player';
+        if (kind === 'player') line.classList.add('player');
+        if (vanilla) line.classList.add('vanilla');
         line.append(name, text);
         return line;
     }
@@ -3248,7 +3345,8 @@
         }
         const room = Math.max(0, 100 - liveCount);
         const earlier = (room ? lines.slice(-room) : []).map(row => {
-            const line = chatLine((row.vanilla ? '[Vanilla] ' : '') + row.speaker, row.text, 'npc');
+            const line = chatLine((row.vanilla ? '[Vanilla] ' : '') + row.speaker, row.text,
+                row.kind === 'player' ? 'player' : 'npc', row.vanilla === true);
             line.classList.add('earlier');
             // Spoken lines can be deleted from the saved history; vanilla dialogue cannot.
             if (!row.vanilla && can('lineDelete')) {
@@ -3329,6 +3427,7 @@
         if (!pendingGroup) groupFocus = null;
         byId('group-end').hidden = !memberCount;
         if (memberCount !== names.length) byId('group-hint').textContent = 'Some members are unavailable. End group or choose Talk.';
+        updateChatPlaceholder();
         syncControls();
         byId('chat-target-list').querySelectorAll('.scene-row').forEach(row => {
             const id = Number(row.dataset.rid);
@@ -3419,6 +3518,7 @@
             } else row.append(avatar, label, metres, button);
             list.append(row);
         }
+        updateChatPlaceholder();
         syncControls();
         if (['profile', 'lifeProfile'].includes(destination) && can('profileRefresh')) {
             list.querySelector('[data-rid="1"] .scene-profile').click();
@@ -3433,11 +3533,12 @@
         list.replaceChildren();
         const activeObj = selectedObject > 0 ? objectChoices.find(item => item.oid === selectedObject) : null;
         if (activeObj) {
+            if (hypnosisArmed || hypnosisConfirmText) setHypnosisArmed(false);
             nobodyChat = false;
             const recipient = byId('recipient');
             recipient.textContent = recipient.title = activeObj.name;
             recipient.classList.remove('is-nobody');
-            message.placeholder = 'Say something to ' + activeObj.name + '...';
+            updateChatPlaceholder();
             byId('composer').hidden = false;
         } else if (!sceneRows.length && !chat.hidden) {
             if (session?.type === 'chatSetTarget') syncUntargetedChat();
@@ -3806,6 +3907,7 @@
             delivery.value = 'STANDARD';
             markChip(delivery);
         }
+        updateChatPlaceholder();
     }
 
     function send(selected = 0, suggestionText = '') {
@@ -3832,13 +3934,20 @@
             return command('smartWait', {text: waitText}, pendingSend);
         }
 
-        // Native Hypnosis mode (plain instruction -> native bridge action 'hypnosis', zero slash strings).
+        // Native Hypnosis mode: first Enter arms the instruction; a second Enter on the same text sends it.
         if (hypnosisArmed && !selected) {
             const line = cleanHypnosisInstruction(rawInput);
             if (line.problem) {
+                hypnosisConfirmText = '';
                 byId('send-status').textContent = line.problem;
                 return;
             }
+            if (hypnosisConfirmText !== line.text) {
+                hypnosisConfirmText = line.text;
+                byId('send-status').textContent = 'Press Enter again to hypnotise ' + hypnosisName() + '.';
+                return;
+            }
+            hypnosisConfirmText = '';
             message.disabled = true;
             byId('send').hidden = true;
             byId('query').hidden = false;
@@ -4073,7 +4182,15 @@
             byId('context-status').textContent = '';
             clearSuggestions();
             syncSuggestions();
-            updateCaptions([], chatLine(data.speaker, data.text, data.kind));
+            const isVanilla = data.vanilla === true;
+            const speakerLabel = (isVanilla ? '[Vanilla] ' : '') + data.speaker;
+            const line = chatLine(speakerLabel, data.text, data.kind, isVanilla);
+            if (!isVanilla && can('lineDelete') && data.kind !== 'system') {
+                line.dataset.speaker = data.speaker;
+                line.dataset.text = data.text;
+                line.append(lineDeleteButton(line));
+            }
+            updateCaptions([], line);
             break;
         }
         case 'chatSendResult':
@@ -4684,63 +4801,6 @@
             command('masterMenu');
         };
     }
-    const visionWrap = byId('chat-vision-wrap');
-    const visionToggle = byId('chat-vision-toggle');
-    const visionMenu = byId('chat-vision-menu');
-    function setVisionMenuOpen(open, returnFocus = false) {
-        if (!visionMenu || !visionToggle) return;
-        const show = Boolean(open) && !visionToggle.disabled && !visionWrap?.hidden;
-        visionMenu.hidden = !show;
-        visionToggle.setAttribute('aria-expanded', String(show));
-        if (show) {
-            window.synthDropdown?.close(false);
-            cancelMood();
-            visionMenu.querySelector('.chat-vision-item:not(:disabled)')?.focus();
-        } else if (returnFocus && !visionToggle.disabled && !visionWrap?.hidden) {
-            visionToggle.focus();
-        }
-    }
-    if (visionToggle && visionMenu) {
-        visionToggle.onclick = event => {
-            event.stopPropagation();
-            setVisionMenuOpen(visionMenu.hidden, false);
-        };
-        visionToggle.addEventListener('keydown', event => {
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault();
-                if (visionMenu.hidden) setVisionMenuOpen(true, false);
-            }
-        });
-        visionMenu.querySelectorAll('[data-vision-kind]').forEach(button => {
-            button.onclick = () => {
-                if (button.disabled || pendingSend || !dialog.hidden) return;
-                const kind = button.dataset.visionKind;
-                const label = button.querySelector('strong')?.textContent || button.textContent.trim();
-                setVisionMenuOpen(false, false);
-                requestClose(() => command('chatAdvanced', {kind}), label);
-            };
-        });
-        visionMenu.addEventListener('keydown', event => {
-            if (visionMenu.hidden) return;
-            const items = Array.from(visionMenu.querySelectorAll('.chat-vision-item:not(:disabled)'));
-            if (!items.length) return;
-            const at = items.indexOf(document.activeElement);
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
-                event.preventDefault();
-                const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-                    : (at + items.length + (event.key === 'ArrowDown' ? 1 : -1)) % items.length;
-                items[next].focus();
-            } else if (event.key === 'Tab') {
-                setVisionMenuOpen(false, false);
-            }
-        });
-        document.addEventListener('click', event => {
-            if (!visionMenu.hidden && visionWrap && !visionWrap.contains(event.target)) {
-                setVisionMenuOpen(false, false);
-            }
-        });
-    }
-
     byId('hide-scene').onclick = () => {
         showScene(false, true);
         byId('chat-scene-toggle').focus();
@@ -4763,6 +4823,9 @@
         discardRoleplay.hidden = true;
         byId('profile-problem').textContent = roleplayDirty() ? 'Unsaved roleplay edits.' : '';
     };
+    dialog.addEventListener('click', event => {
+        if (event.target === dialog) byId('profile-close').click();
+    });
     byId('profile-close').onclick = () => {
         if (!roleplayDirty()) return writing ? requestClose() : closeProfile();
         discardRoleplay.textContent = writing ? 'Discard Draft And Close Chat' : 'Discard Draft And Go Back';
@@ -4847,6 +4910,14 @@
     byId('query').onclick = () => {
         if (pendingSend) command('query', {}, pendingSend);
     };
+    message.addEventListener('input', () => {
+        if (hypnosisConfirmText) {
+            hypnosisConfirmText = '';
+            if (byId('send-status').textContent.startsWith('Press Enter again to hypnotise ')) {
+                byId('send-status').textContent = '';
+            }
+        }
+    });
     message.onkeydown = event => {
         if (!event.isComposing && event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
@@ -4929,7 +5000,8 @@
             const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
                 index + (event.key === 'ArrowDown' ? 1 : -1);
             buttons[Math.max(0, Math.min(next, buttons.length - 1))].focus();
-        } else if (!wheel.hidden && ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
+        } else if (!wheel.hidden && event.target?.classList?.contains('npc-slot') &&
+            ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
             event.preventDefault();
             if (!choices.length) return;
             const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
@@ -4938,13 +5010,24 @@
                 : (current + step + choices.length) % choices.length;
             selectWheelSlot(choices[next]);
             choices[next].focus();
+        } else if (!wheel.hidden && event.target?.closest?.('#npc-switches') &&
+            ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
+            const at = switchButtons.indexOf(event.target);
+            if (at >= 0) {
+                event.preventDefault();
+                const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1
+                    : event.key === 'ArrowUp' ? -4 : 4;
+                const next = at + delta;
+                if (next >= 0 && next < switchButtons.length && !switchButtons[next].disabled) {
+                    switchButtons[next].focus();
+                }
+            }
         } else if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             if (event.repeat) return;
             if (disconnected || pendingClose) close();
             else if (!chat.hidden && savedRequest) cancel.click();
             else if (!chat.hidden && !dialog.hidden) byId('profile-close').click();
-            else if (!chat.hidden && visionMenu && !visionMenu.hidden) setVisionMenuOpen(false, true);
             else if (!chat.hidden && !editor.hidden && !controlsBusy) byId('mood-cancel').click();
             else if (!chat.hidden && !drawer.hidden && !byId('narrator-tab').hidden && !byId('narrator-panel').hidden) byId('narrator-close').click();
             else if (!wheel.hidden && inOther) {
