@@ -1219,7 +1219,7 @@ void pump_runtime_impl(bool& dub_checked) {
         const auto& ext = active_cfg->extended;
         synth::adapters::commonlib::FlatOrderAction::configure_seat(
             ext.seat_search_radius, ext.seat_max_height_delta, ext.seat_duration_game_hours,
-            ext.seat_allow_owned, ext.seat_ground_fallback);
+            ext.seat_allow_owned);
     }
     synth::adapters::commonlib::FlatOrderAction::tick(now);
     synth::adapters::commonlib::FlatConversationApproach::tick(now);

@@ -2877,14 +2877,14 @@ void test_p5_prisma_settings_extended_and_server_proxy() {
     CHECK(setExtDoc.find("revision")->as_string() == "2");
     CHECK(setExtDoc.find("extended")->find("AutoActivate.Synths")->as_double() == 1.0);
 
-    // 3. Cross-table hotkey conflict: bind core Hotkeys.TalkToNPC to scan 35 (H), then reject Hotkeys.Interact = 35.
+    // 3. Cross-table hotkey conflict: bind core Hotkeys.TalkToNPC to scan 35 (H), then reject Hotkeys.ConfigureNpc = 35.
     const auto bindCoreRaw = settings.dispatch(
         R"({"schema":1,"opening":"7","generation":"2","request":2,"revision":"2","op":"set","setting":"Hotkeys.TalkToNPC","value":35})",
         store, live, true);
     CHECK(json::parse(bindCoreRaw).find("outcome")->as_string() == "ok");
 
     const auto conflictRaw = settings.dispatch(
-        R"({"schema":1,"opening":"7","generation":"2","request":3,"revision":"3","op":"setExt","setting":"Hotkeys.Interact","value":35})",
+        R"({"schema":1,"opening":"7","generation":"2","request":3,"revision":"3","op":"setExt","setting":"Hotkeys.ConfigureNpc","value":35})",
         store, live, true);
     const auto conflictDoc = json::parse(conflictRaw);
     CHECK(conflictDoc.find("outcome")->as_string() == "error");
@@ -5364,14 +5364,13 @@ void test_p10_client_native_p0() {
         CHECK(defaults.extended.activate_ghouls == 0);
         CHECK(defaults.extended.activate_synths == 0);
         CHECK(defaults.extended.activate_super_mutants == 0);
-        CHECK(defaults.extended.activate_robots == 0);
+        CHECK(defaults.extended.activate_robots == 2);
         CHECK(defaults.extended.activate_creatures_mode == 2);
         CHECK(defaults.extended.activate_guards == 0);
         CHECK(defaults.extended.seat_search_radius == 1500);
         CHECK(defaults.extended.seat_max_height_delta == 256);
         CHECK(std::fabs(defaults.extended.seat_duration_game_hours - 6.0) < 1e-6);
         CHECK(defaults.extended.seat_allow_owned);
-        CHECK(defaults.extended.seat_ground_fallback);
         CHECK(std::fabs(defaults.extended.voice_max_recording_seconds - 15.0) < 1e-6);
 
         config::Config cfg;
@@ -5395,7 +5394,6 @@ void test_p10_client_native_p0() {
             "MaxHeightDelta=350\n"
             "DurationGameHours=4.5\n"
             "AllowOwned=false\n"
-            "GroundFallback=false\n"
             "[PipVision]\n"
             "Gestures=false\n"
             "[Voice]\n"
@@ -5414,7 +5412,6 @@ void test_p10_client_native_p0() {
         CHECK(cfg.extended.seat_max_height_delta == 350);
         CHECK(std::fabs(cfg.extended.seat_duration_game_hours - 4.5) < 1e-6);
         CHECK(!cfg.extended.seat_allow_owned);
-        CHECK(!cfg.extended.seat_ground_fallback);
         CHECK(!cfg.extended.pip_vision_gestures);
         CHECK(std::fabs(cfg.extended.voice_max_recording_seconds - 12.5) < 1e-6);
 
@@ -5504,27 +5501,23 @@ void test_p10_client_native_p0() {
         CHECK(ui::is_recent_context_enabled());
     }
 
-    // 5. Seat.GroundFallback wired into SeatOrderWatch.
+    // 5. SeatOrderWatch keeps seated orders without a wall-clock cap while preserving walk/no-progress retries.
     {
         using namespace synth::runtime;
         const auto t0 = SeatOrderWatch::Clock::now();
-        SeatLimits with_ground;
-        with_ground.max_attempts = 1;
-        with_ground.ground_fallback = true;
-        SeatOrderWatch w1{with_ground};
-        w1.begin(t0);
-        w1.target(SeatKind::furniture, 0x100, 100.0F, t0);
-        CHECK(w1.next_kind() == SeatKind::ground);
-        w1.target(SeatKind::ground, 0, 0.0F, t0);
-        CHECK(w1.next_kind() == SeatKind::wait);
-
-        SeatLimits no_ground;
-        no_ground.max_attempts = 1;
-        no_ground.ground_fallback = false;
-        SeatOrderWatch w2{no_ground};
-        w2.begin(t0);
-        w2.target(SeatKind::furniture, 0x100, 100.0F, t0);
-        CHECK(w2.next_kind() == SeatKind::wait);
+        SeatOrderWatch w;
+        SeatReason reason{};
+        w.begin(t0);
+        w.target(SeatKind::furniture, 0x100, 300.0F, t0);
+        // No-progress still triggers retry during walk.
+        SeatSample walking{false, true, false, 1, 300.0F};
+        CHECK(w.check(walking, t0 + std::chrono::seconds{6}, reason) == SeatStep::retry);
+        CHECK(reason == SeatReason::no_progress);
+        // Once seated, no 5-minute wall-clock cap ends the order (in-game clock owns DurationGameHours).
+        SeatSample seated{false, true, true, 1, 0.0F};
+        CHECK(w.check(seated, t0 + std::chrono::seconds{7}, reason) == SeatStep::keep);
+        CHECK(reason == SeatReason::seated);
+        CHECK(w.check(seated, t0 + std::chrono::minutes{60}, reason) == SeatStep::keep);
     }
 }
 

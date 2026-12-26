@@ -44,7 +44,6 @@ class FlatOrderAction final {
     inline static float seat_max_height_delta_{256.0F};
     inline static double seat_duration_game_hours_{6.0};
     inline static bool seat_allow_owned_{true};
-    inline static bool seat_ground_fallback_{true};
     // Fallout4.esm furniture keywords: chair, bar stool and couch sit animations; sleep furniture is never a seat.
     static constexpr std::array<std::uint32_t,3> kSeatKeywords{0x030BB2,0x074EC7,0x10013D};
     static constexpr std::uint32_t kSleepKeyword=0x021B18;
@@ -585,12 +584,11 @@ public:
     }
     // Configure [Seat] search/duration preferences from SYNTH_mcm.ini on the game thread.
     static void configure_seat(std::uint32_t search_radius, std::uint32_t max_height_delta,
-                               double duration_game_hours, bool allow_owned, bool ground_fallback) noexcept {
+                               double duration_game_hours, bool allow_owned) noexcept {
         seat_search_radius_ = static_cast<float>(std::clamp(search_radius, 100U, 8100U));
         seat_max_height_delta_ = static_cast<float>(std::clamp(max_height_delta, 50U, 1000U));
         seat_duration_game_hours_ = std::clamp(duration_game_hours, 0.5, 72.0);
         seat_allow_owned_ = allow_owned;
-        seat_ground_fallback_ = ground_fallback;
     }
 
     // Release any active SYNTH companion order (Follow, Follow Actor, Sit, Pace) on actor_form_id.
@@ -829,9 +827,7 @@ public:
         slot->seat=0;slot->target=leader?leader->GetFormID():0;slot->dirty=true;slot->applied=false;slot->command=request.action_id;
         slot->pace=0;slot->pace_change=false; // Every new order and every release starts at the default pace.
         if (seat) {
-            runtime::SeatLimits limits{};
-            limits.ground_fallback = seat_ground_fallback_;
-            slot->watch=runtime::SeatOrderWatch{limits};slot->watch.begin(steady);
+            slot->watch=runtime::SeatOrderWatch{};slot->watch.begin(steady);
             slot->watch.target(runtime::SeatKind::furniture,seat->GetFormID(),static_cast<float>(distance(actor,*seat)),steady);
             slot->seat=seat->GetFormID();
             slot->seat_started_ticks=game_time_ticks();

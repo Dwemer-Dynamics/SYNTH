@@ -337,7 +337,7 @@ int main() {
                 CHECK(!targeting::child_activation_allowed(child, ChildActivationMode::manual, true));
                 CHECK(targeting::child_activation_allowed(child, ChildActivationMode::manual, false));
                 CHECK(!targeting::child_activation_allowed(child, ChildActivationMode::off, true));
-                CHECK(!targeting::child_activation_allowed(child, ChildActivationMode::off, false));
+                CHECK(targeting::child_activation_allowed(child, ChildActivationMode::off, false));
             }
         }
         CHECK(targeting::dialogue_actor_available(actor_with_state("alive", "normal")));

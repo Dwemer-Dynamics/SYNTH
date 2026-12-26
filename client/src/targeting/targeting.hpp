@@ -63,8 +63,7 @@ namespace synth::targeting {
                                                    bool automatic) noexcept {
     if (!is_child_actor(actor)) return true;
     if (mode == config::ChildActivationMode::automatic) return true;
-    if (mode == config::ChildActivationMode::manual) return !automatic;
-    return false;
+    return !automatic;
 }
 
 // Keep automatic activation conservative while allowing Fallout's conversational actor classes.

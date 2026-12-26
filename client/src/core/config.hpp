@@ -104,7 +104,7 @@ struct ExtendedMcmConfig {
     std::uint8_t activate_ghouls{0};
     std::uint8_t activate_synths{0};
     std::uint8_t activate_super_mutants{0};
-    std::uint8_t activate_robots{0};
+    std::uint8_t activate_robots{2};
     std::uint8_t activate_creatures_mode{2};
     std::uint8_t activate_guards{0};
     bool activate_named_only{false};
@@ -113,7 +113,6 @@ struct ExtendedMcmConfig {
     std::uint32_t seat_max_height_delta{256};
     double seat_duration_game_hours{6.0};
     bool seat_allow_owned{true};
-    bool seat_ground_fallback{true};
     bool pip_vision_gestures{true};
     double voice_max_recording_seconds{15.0};
 };
@@ -1048,8 +1047,6 @@ inline void apply_extended_setting(Config& config, std::string_view section, std
             if (const auto v = as_double(0.5, 72.0)) config.extended.seat_duration_game_hours = *v;
         } else if (key == "AllowOwned") {
             if (const auto v = as_bool()) config.extended.seat_allow_owned = *v;
-        } else if (key == "GroundFallback") {
-            if (const auto v = as_bool()) config.extended.seat_ground_fallback = *v;
         }
     } else if (section == "PipVision" && key == "Gestures") {
         if (const auto v = as_bool()) config.extended.pip_vision_gestures = *v;

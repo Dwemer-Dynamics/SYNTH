@@ -15,10 +15,9 @@
 namespace synth::runtime {
 
 struct SeatLimits final {
-    std::chrono::seconds order_duration{300}, no_progress{5}, max_walk{30}, sit_down{5}, unreachable_for{600};
+    std::chrono::seconds no_progress{5}, max_walk{30}, sit_down{5}, unreachable_for{600};
     float arrived_distance{128.0F}, progress_step{64.0F};
     std::uint32_t max_attempts{3};
-    bool ground_fallback{true};
 };
 
 enum class SeatKind : unsigned char { furniture, ground, wait };
@@ -40,7 +39,7 @@ public:
     using Clock = std::chrono::steady_clock;
     explicit SeatOrderWatch(SeatLimits limits = {}) : limits_{limits} {}
 
-    void begin(Clock::time_point now) {
+    void begin(Clock::time_point) {
         kind_ = SeatKind::furniture;
         seat_ = 0;
         seated_ = false;
@@ -48,7 +47,6 @@ public:
         attempts_ = 0;
         tried_.clear();
         arrived_.reset();
-        order_start_ = now;
         started_ = true;
     }
 
@@ -68,9 +66,9 @@ public:
 
     [[nodiscard]] SeatStep check(const SeatSample& sample, Clock::time_point now, SeatReason& reason) {
         reason = SeatReason::none;
-        if (!started_ || now - order_start_ >= limits_.order_duration) { reason = SeatReason::duration; return SeatStep::finish; }
+        if (!started_) { reason = SeatReason::duration; return SeatStep::finish; }
         if (sample.player_left) { reason = SeatReason::player_left; return SeatStep::finish; }
-        // A waiting or already seated NPC needs no further watch; its package seats it again after a short stand.
+        // A waiting or already seated NPC needs no further watch; duration is tracked on the in-game clock.
         if (kind_ == SeatKind::wait || seated_) return SeatStep::keep;
         if (!sample.seat_present) { reason = SeatReason::seat_gone; return SeatStep::retry; }
         if (sample.seated_on_seat) { seated_ = true; reason = SeatReason::seated; return SeatStep::keep; }
@@ -102,10 +100,10 @@ public:
         return skip;
     }
 
-    // After max_attempts seats the NPC takes the ground fallback when enabled, otherwise waits there.
+    // After max_attempts seats the NPC takes the ground fallback, then waits there.
     [[nodiscard]] SeatKind next_kind() const noexcept {
         if (attempts_ < limits_.max_attempts) return SeatKind::furniture;
-        return (!limits_.ground_fallback || ground_tried_) ? SeatKind::wait : SeatKind::ground;
+        return ground_tried_ ? SeatKind::wait : SeatKind::ground;
     }
     [[nodiscard]] SeatKind kind() const noexcept { return kind_; }
     [[nodiscard]] std::uint32_t attempts() const noexcept { return attempts_; }
@@ -116,7 +114,7 @@ private:
     std::uint32_t seat_{}, attempts_{};
     bool seated_{}, ground_tried_{}, started_{};
     float best_distance_{};
-    Clock::time_point order_start_{}, attempt_start_{}, last_progress_{};
+    Clock::time_point attempt_start_{}, last_progress_{};
     std::optional<Clock::time_point> arrived_;
     std::vector<std::uint32_t> tried_;
     std::unordered_map<std::uint32_t, Clock::time_point> unreachable_;

@@ -1336,11 +1336,7 @@ public:
             if (!permit_deactivated && is_deactivated(key)) return false;
             if (on_cooldown(key, now)) return false;
             if (!automatic) return true;
-            if (!targeting::extended_activation_allowed(actor, configuration_.activation, configuration_.extended, true)) {
-                return false;
-            }
-            if (configuration_.activation.include_creatures || configuration_.extended.activate_creatures_mode == 0) return true;
-            return targeting::automatic_actor_class_supported(actor.race(), false);
+            return targeting::extended_activation_allowed(actor, configuration_.activation, configuration_.extended, true);
         };
         const auto eligible = [&](const core::ActorSnapshot& actor) { return eligible_base(actor, false); };
         const auto direct_eligible = [&](const core::ActorSnapshot& actor) {
