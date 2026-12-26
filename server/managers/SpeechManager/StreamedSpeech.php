@@ -160,7 +160,16 @@ final class StreamedSpeech
             $slotIndex = self::findAwaitingSlot($utteranceId, $cacheKey);
         }
 
-        $pending = PendingSpeech::start($entry, $root);
+        try {
+            $pending = PendingSpeech::start($entry, $root);
+        } catch (\SYNTHProtocolCancelled $error) {
+            throw $error;
+        } catch (\Throwable $error) {
+            if (class_exists(\Logger::class)) {
+                \Logger::warn('[TTS] Async speech start failed, falling back to dispatch: ' . get_class($error));
+            }
+            $pending = null;
+        }
         if ($pending === null) {
             self::releaseSlotForFallback($utteranceId, $cacheKey);
             return false;
@@ -232,7 +241,7 @@ final class StreamedSpeech
                     }
                 });
             }
-            self::drainReadyHeadSlots();
+            self::drainReadyHeadSlots(true);
         }
     }
 
@@ -380,7 +389,9 @@ final class StreamedSpeech
     {
         $limit = $beforeIndex ?? count(self::$slots);
         for ($i = 0; $i < $limit; $i++) {
-            if (self::$slots[$i]['cache_key'] === $cacheKey) {
+            $slot = self::$slots[$i];
+            if ($slot['cache_key'] === $cacheKey
+                && ($slot['pending'] instanceof PendingSpeech || $slot['shared_with_key'] !== null)) {
                 return true;
             }
         }
@@ -413,11 +424,14 @@ final class StreamedSpeech
         self::drainReadyHeadSlots();
     }
 
-    private static function drainReadyHeadSlots(): void
+    private static function drainReadyHeadSlots(bool $includeAwaiting = false): void
     {
         while (self::$slots !== []) {
             $head = self::$slots[0];
             if ($head['awaiting_start']) {
+                if (!$includeAwaiting) {
+                    break;
+                }
                 array_shift(self::$slots);
                 self::emitSlotLine($head['line']);
                 continue;

@@ -41,6 +41,8 @@ final class PendingSpeech
 
     private ?CurlMultiHandle $multi = null;
     private ?CurlHandle $handle = null;
+    /** @var resource|null Shared cloud voice binding lock kept alive across the in-flight transfer. */
+    private $cloudPin = null;
 
     private string $body = '';
     private int $receivedBytes = 0;
@@ -659,98 +661,128 @@ final class PendingSpeech
 
                 if ($driver === 'cartesia') {
                     $pin = \Synth\Managers\TtsStudio\CloudVoiceClone::speechPin('cartesia');
-                    $config = getCartesiaActiveConfig();
-                    $apiKey = trim(strval($config['api_key'] ?? ''));
-                    if ($apiKey === '') {
-                        return null;
-                    }
-                    $cartesiaVoiceId = getOrCreateCartesiaVoice($voice);
-                    if ($cartesiaVoiceId === false || $cartesiaVoiceId === '') {
-                        return null;
-                    }
-                    $language = strval($inputs['PATCH_OVERRIDE_TTS_LANGUAGE'] ?? $inputs['TTS']['CARTESIA']['language'] ?? 'en');
-                    $request = synth_cartesia_generation_request(
-                        $text,
-                        strval($cartesiaVoiceId),
-                        $mood,
-                        is_array($inputs['TTS']['CARTESIA'] ?? null) ? $inputs['TTS']['CARTESIA'] : [],
-                        $language
-                    );
-                    $encoded = json_encode($request['body'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-                    if (!is_string($encoded)) {
-                        return null;
-                    }
-                    $authHeader = $request['modern'] ? "Authorization: Bearer {$apiKey}" : "X-API-Key: {$apiKey}";
-                    unset($pin);
+                    $releasePin = static function () use (&$pin): void {
+                        if (is_resource($pin)) {
+                            fclose($pin);
+                        }
+                        $pin = null;
+                    };
+                    try {
+                        $config = getCartesiaActiveConfig();
+                        $apiKey = trim(strval($config['api_key'] ?? ''));
+                        if ($apiKey === '') {
+                            $releasePin();
+                            return null;
+                        }
+                        $cartesiaVoiceId = getOrCreateCartesiaVoice($voice);
+                        if ($cartesiaVoiceId === false || $cartesiaVoiceId === '') {
+                            $releasePin();
+                            return null;
+                        }
+                        $language = strval($inputs['PATCH_OVERRIDE_TTS_LANGUAGE'] ?? $inputs['TTS']['CARTESIA']['language'] ?? 'en');
+                        $request = synth_cartesia_generation_request(
+                            $text,
+                            strval($cartesiaVoiceId),
+                            $mood,
+                            is_array($inputs['TTS']['CARTESIA'] ?? null) ? $inputs['TTS']['CARTESIA'] : [],
+                            $language
+                        );
+                        $encoded = json_encode($request['body'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                        if (!is_string($encoded)) {
+                            $releasePin();
+                            return null;
+                        }
+                        $authHeader = $request['modern'] ? "Authorization: Bearer {$apiKey}" : "X-API-Key: {$apiKey}";
 
-                    return [
-                        'url' => 'https://api.cartesia.ai/tts/bytes',
-                        'method' => 'POST',
-                        'headers' => [
-                            $authHeader,
-                            "Cartesia-Version: {$request['api_version']}",
-                            'Content-Type: application/json',
-                        ],
-                        'body' => $encoded,
-                        'timeout_ms' => 30000,
-                        'follow_location' => false,
-                        'response_mode' => 'wav',
-                    ];
+                        return [
+                            'url' => 'https://api.cartesia.ai/tts/bytes',
+                            'method' => 'POST',
+                            'headers' => [
+                                $authHeader,
+                                "Cartesia-Version: {$request['api_version']}",
+                                'Content-Type: application/json',
+                            ],
+                            'body' => $encoded,
+                            'timeout_ms' => 30000,
+                            'follow_location' => false,
+                            'response_mode' => 'wav',
+                            'cloud_pin' => $pin,
+                        ];
+                    } catch (Throwable $error) {
+                        $releasePin();
+                        throw $error;
+                    }
                 }
 
                 if ($driver === 'inworld') {
                     $pin = \Synth\Managers\TtsStudio\CloudVoiceClone::speechPin('inworld');
-                    $config = getInworldActiveConfig();
-                    $apiCredential = trim(strval($config['api_key'] ?? ''));
-                    if ($apiCredential === '') {
-                        return null;
-                    }
-                    $inworldVoiceId = getOrCreateInworldVoice($voice);
-                    if ($inworldVoiceId === false || $inworldVoiceId === '') {
-                        return null;
-                    }
-                    [$workspace, $suffix] = array_pad(explode('__', strval($inworldVoiceId), 2), 2, '');
-                    if ($workspace === '' || $suffix === '' || preg_match('/[\x00-\x20\/\x7f]/', strval($inworldVoiceId))) {
-                        return null;
-                    }
-                    if (!inworldVoiceIdMatchesWorkspace($inworldVoiceId, $config['workspace'])) {
-                        return null;
-                    }
-                    $preparedText = self::prepareInworldText($text, $inputs);
-                    $modelId = strval($inputs['TTS']['INWORLD']['model_id'] ?? 'inworld-tts-1');
-                    $speed = max(0.5, min(1.5, floatval($inputs['TTS']['INWORLD']['speed'] ?? 1.0)));
-                    $temperature = max(0.0, min(2.0, floatval($inputs['TTS']['INWORLD']['temperature'] ?? 1.0)));
-                    $rawLang = $inputs['PATCH_OVERRIDE_TTS_LANGUAGE'] ?? ($inputs['TTS']['INWORLD']['language'] ?? 'en-US');
-                    $language = mapLanguageToInworld($rawLang);
-                    $encoded = json_encode([
-                        'text' => $preparedText,
-                        'voiceId' => $inworldVoiceId,
-                        'modelId' => $modelId,
-                        'language' => $language,
-                        'audioConfig' => [
-                            'audioEncoding' => 'LINEAR16',
-                            'sampleRateHertz' => 22050,
-                            'speakingRate' => $speed,
-                        ],
-                        'temperature' => $temperature,
-                    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-                    if (!is_string($encoded)) {
-                        return null;
-                    }
-                    unset($pin);
+                    $releasePin = static function () use (&$pin): void {
+                        if (is_resource($pin)) {
+                            fclose($pin);
+                        }
+                        $pin = null;
+                    };
+                    try {
+                        $config = getInworldActiveConfig();
+                        $apiCredential = trim(strval($config['api_key'] ?? ''));
+                        if ($apiCredential === '') {
+                            $releasePin();
+                            return null;
+                        }
+                        $inworldVoiceId = getOrCreateInworldVoice($voice);
+                        if ($inworldVoiceId === false || $inworldVoiceId === '') {
+                            $releasePin();
+                            return null;
+                        }
+                        [$workspace, $suffix] = array_pad(explode('__', strval($inworldVoiceId), 2), 2, '');
+                        if ($workspace === '' || $suffix === '' || preg_match('/[\x00-\x20\/\x7f]/', strval($inworldVoiceId))) {
+                            $releasePin();
+                            return null;
+                        }
+                        if (!inworldVoiceIdMatchesWorkspace($inworldVoiceId, $config['workspace'])) {
+                            $releasePin();
+                            return null;
+                        }
+                        $preparedText = self::prepareInworldText($text, $inputs);
+                        $modelId = strval($inputs['TTS']['INWORLD']['model_id'] ?? 'inworld-tts-1');
+                        $speed = max(0.5, min(1.5, floatval($inputs['TTS']['INWORLD']['speed'] ?? 1.0)));
+                        $temperature = max(0.0, min(2.0, floatval($inputs['TTS']['INWORLD']['temperature'] ?? 1.0)));
+                        $rawLang = $inputs['PATCH_OVERRIDE_TTS_LANGUAGE'] ?? ($inputs['TTS']['INWORLD']['language'] ?? 'en-US');
+                        $language = mapLanguageToInworld($rawLang);
+                        $encoded = json_encode([
+                            'text' => $preparedText,
+                            'voiceId' => $inworldVoiceId,
+                            'modelId' => $modelId,
+                            'language' => $language,
+                            'audioConfig' => [
+                                'audioEncoding' => 'LINEAR16',
+                                'sampleRateHertz' => 22050,
+                                'speakingRate' => $speed,
+                            ],
+                            'temperature' => $temperature,
+                        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                        if (!is_string($encoded)) {
+                            $releasePin();
+                            return null;
+                        }
 
-                    return [
-                        'url' => 'https://api.inworld.ai/tts/v1/voice:stream',
-                        'method' => 'POST',
-                        'headers' => [
-                            "Authorization: Basic {$apiCredential}",
-                            'Content-Type: application/json',
-                        ],
-                        'body' => $encoded,
-                        'timeout_ms' => 120000,
-                        'follow_location' => false,
-                        'response_mode' => 'inworld_sse',
-                    ];
+                        return [
+                            'url' => 'https://api.inworld.ai/tts/v1/voice:stream',
+                            'method' => 'POST',
+                            'headers' => [
+                                "Authorization: Basic {$apiCredential}",
+                                'Content-Type: application/json',
+                            ],
+                            'body' => $encoded,
+                            'timeout_ms' => 120000,
+                            'follow_location' => false,
+                            'response_mode' => 'inworld_sse',
+                            'cloud_pin' => $pin,
+                        ];
+                    } catch (Throwable $error) {
+                        $releasePin();
+                        throw $error;
+                    }
                 }
 
                 return null;
@@ -759,16 +791,19 @@ final class PendingSpeech
     }
 
     /**
-     * @param array{url:string, method:string, headers:list<string>, body:string, timeout_ms:int, follow_location:bool, response_mode:string} $spec
+     * @param array{url:string, method:string, headers:list<string>, body:string, timeout_ms:int, follow_location:bool, response_mode:string, cloud_pin?:mixed} $spec
      */
     private function openTransfer(array $spec): bool
     {
+        $this->closeTransferHandles();
+        $this->cloudPin = is_resource($spec['cloud_pin'] ?? null) ? $spec['cloud_pin'] : null;
+
         $scheme = strtolower(strval(parse_url($spec['url'], PHP_URL_SCHEME) ?? ''));
         if (!in_array($scheme, ['http', 'https'], true)) {
+            $this->closeTransferHandles();
             return false;
         }
 
-        $this->closeTransferHandles();
         $this->body = '';
         $this->receivedBytes = 0;
         $this->statusCode = 0;
@@ -789,6 +824,7 @@ final class PendingSpeech
             if ($multi instanceof CurlMultiHandle) {
                 curl_multi_close($multi);
             }
+            $this->closeTransferHandles();
             return false;
         }
 
@@ -796,11 +832,12 @@ final class PendingSpeech
         $this->multi = $multi;
 
         $timeoutMs = max(1000, min(120000, $spec['timeout_ms']));
+        $headers = array_merge($spec['headers'], ['Expect:']);
         curl_setopt_array($handle, [
             CURLOPT_URL => $spec['url'],
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $spec['body'],
-            CURLOPT_HTTPHEADER => $spec['headers'],
+            CURLOPT_HTTPHEADER => $headers,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_FOLLOWLOCATION => $spec['follow_location'],
@@ -1052,6 +1089,10 @@ final class PendingSpeech
             curl_multi_close($this->multi);
             $this->multi = null;
         }
+        if (is_resource($this->cloudPin)) {
+            fclose($this->cloudPin);
+        }
+        $this->cloudPin = null;
     }
 
     private function releaseLock(): void

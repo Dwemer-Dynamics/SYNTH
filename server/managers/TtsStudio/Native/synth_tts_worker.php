@@ -74,26 +74,44 @@ function synth_tts_execute_job_in_process($db, int $jobId, string $root): string
     };
 
     try {
-        $ran = synth_tts_run_job(
-            $db,
-            $jobId,
-            $root,
-            static fn(array $entry): bool|array => synth_tts_generate_job_audio($entry, $root)
-        );
-    } catch (SYNTHProtocolCancelled) {
-        // An expired attempt or old owner cannot publish; durable state decides whether recovery is allowed.
-        $settleMessage();
-        return 'cancelled';
-    } catch (Throwable) {
-        error_log('[SYNTH TTS] Durable speech attempt did not complete');
+        try {
+            $ran = synth_tts_run_job(
+                $db,
+                $jobId,
+                $root,
+                static fn(array $entry): bool|array => synth_tts_generate_job_audio($entry, $root)
+            );
+        } catch (SYNTHProtocolCancelled) {
+            // An expired attempt or old owner cannot publish; durable state decides whether recovery is allowed.
+            $settleMessage();
+            return 'cancelled';
+        } catch (Throwable) {
+            error_log('[SYNTH TTS] Durable speech attempt did not complete');
+            $settleMessage();
+            $wakePlugin();
+            return 'failed';
+        }
+
         $settleMessage();
         $wakePlugin();
-        return 'failed';
+        return $ran ? 'completed' : 'skipped';
+    } finally {
+        foreach ([
+            'DEBUG_DATA',
+            'CARTESIA_LAST_ERROR_MESSAGE',
+            'INWORLD_LAST_ERROR_MESSAGE',
+            'CARTESIA_REMOTE_VOICES_CACHE',
+            'INWORLD_REMOTE_VOICES_CACHE',
+            'SYNTH_NPC_TTS_VOICE_RESOLVED_FOR',
+            'SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE',
+            'SYNTH_ACTIVE_TTS_PLAN',
+            'SYNTH_TTS_JOB_LEASE',
+            'TRACK',
+            'TEMP',
+        ] as $ephemeralKey) {
+            \Synth\Bootstrap::forget($ephemeralKey);
+        }
     }
-
-    $settleMessage();
-    $wakePlugin();
-    return $ran ? 'completed' : 'skipped';
 }
 
 // A failed status query reads as a missing row, as the legacy fetchOne did, so the caller keeps its failed-status

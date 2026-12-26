@@ -61,11 +61,15 @@ final class TtsProviderRegistry
     }
 
     /**
-     * True when no custom or mocked callable has replaced the native driver in SYNTH_TTS_DRIVERS.
+     * True when no custom or mocked callable or provider override has replaced the native driver.
      */
     public static function isNativeCallable(string $key): bool
     {
         if (!self::has($key)) {
+            return false;
+        }
+        $expectedClass = __NAMESPACE__ . '\\Drivers\\' . self::PROVIDER_DRIVERS[$key];
+        if (isset(self::$providers[$key]) && get_class(self::$providers[$key]) !== $expectedClass) {
             return false;
         }
         $drivers = \Synth\Bootstrap::config('SYNTH_TTS_DRIVERS');

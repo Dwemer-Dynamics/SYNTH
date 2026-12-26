@@ -7,7 +7,10 @@ namespace Synth\Tests\Speech;
 use PHPUnit\Framework\TestCase;
 use Synth\Bootstrap;
 use Synth\Core\DbManager\Dao\MediaObjectDao;
+use Synth\Core\DbManager\Dao\WorkerJobDao;
+use Synth\Drivers\Tts\Drivers\PocketTtsDriver;
 use Synth\Drivers\Tts\SpeechStorage;
+use Synth\Drivers\Tts\TtsProviderInterface;
 use Synth\Drivers\Tts\TtsProviderRegistry;
 use Synth\Managers\SpeechManager\PendingSpeech;
 use Synth\Managers\SpeechManager\StreamedSpeech;
@@ -130,6 +133,7 @@ final class PendingSpeechTest extends TestCase
             StreamedSpeech::endTurn();
         }
         MediaObjectDao::inject(null);
+        WorkerJobDao::inject(null);
         $this->stopMockServer();
 
         foreach (self::MANAGED_KEYS as $key) {
@@ -259,6 +263,26 @@ final class PendingSpeechTest extends TestCase
         self::assertFalse(StreamedSpeech::startAsync($entry, $this->tempRoot));
         StreamedSpeech::endTurn();
 
+        // 2b. Registering a custom TtsProviderInterface override via register() also disables bypass.
+        try {
+            TtsProviderRegistry::register(new class implements TtsProviderInterface {
+                public function key(): string
+                {
+                    return 'pockettts';
+                }
+
+                public function synthesize($textString, $mood, $stringforhash)
+                {
+                    return 'soundcache/custom-override.wav';
+                }
+            });
+            self::assertFalse(TtsProviderRegistry::isNativeCallable('pockettts'));
+            self::assertFalse(PendingSpeech::canStartPlan($entry['tts_plan']));
+        } finally {
+            TtsProviderRegistry::register(new PocketTtsDriver());
+        }
+        self::assertTrue(TtsProviderRegistry::isNativeCallable('pockettts'));
+
         // 3. Unsupported driver (e.g. 11labs) is rejected cleanly.
         $unsupportedPlan = $entry['tts_plan'];
         $unsupportedPlan['inputs']['TTSFUNCTION'] = '11labs';
@@ -321,33 +345,166 @@ final class PendingSpeechTest extends TestCase
     {
         $this->startMockTtsServer();
 
-        // Line 1 is slower (240ms) than Line 2 (50ms), so Line 2 finishes HTTP first.
-        // StreamedSpeech must still emit Line 1 before Line 2 in strict dialogue order.
-        $entry1 = $this->makePocketTtsEntry('First sentence slower.', 'utt-order-1', $this->baseUrl . '/v1/audio/speech?delay_ms=240');
-        $entry2 = $this->makePocketTtsEntry('Second sentence faster.', 'utt-order-2', $this->baseUrl . '/v1/audio/speech?delay_ms=50');
+        // Use serverRoot so response.php's synth_emit_json_response_envelope reads the same status/media files.
+        $serverRoot = dirname(__DIR__, 2);
+        $nonce = bin2hex(random_bytes(6));
 
+        // 3 lines with MAX_IN_FLIGHT = 2: slow L1 (260ms), fast L2 (40ms), fast L3 (40ms).
+        // L3 arriving while L1 & L2 are in-flight must NOT prematurely emit L3 as status="pending".
+        $entry1 = $this->makePocketTtsEntry("First sentence slower {$nonce}.", 'utt-order-1', $this->baseUrl . '/v1/audio/speech?delay_ms=260', root: $serverRoot, speechRole: 'narrator', speaker: 'The Narrator');
+        $entry2 = $this->makePocketTtsEntry("Second sentence faster {$nonce}.", 'utt-order-2', $this->baseUrl . '/v1/audio/speech?delay_ms=40', root: $serverRoot, speechRole: 'narrator', speaker: 'The Narrator');
+        $entry3 = $this->makePocketTtsEntry("Third sentence also fast {$nonce}.", 'utt-order-3', $this->baseUrl . '/v1/audio/speech?delay_ms=40', root: $serverRoot, speechRole: 'narrator', speaker: 'The Narrator');
+
+        $entries = [$entry1, $entry2, $entry3];
+        $createdMediaIds = [];
+
+        Bootstrap::set('SYNTH_RESPONSE_FORMAT', 'json');
+        Bootstrap::set('SYNTH_RESPONSE_STREAMING', true);
+        Bootstrap::set('SYNTH_JSON_RESPONSE_LINES', []);
+        Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_STARTED', false);
+        Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_SEQUENCE', 0);
+        Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', '');
+        Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', false);
+
+        ob_start();
         StreamedSpeech::beginTurn();
         try {
-            self::assertTrue(StreamedSpeech::startAsync($entry1, $this->tempRoot));
-            self::assertTrue(StreamedSpeech::startAsync($entry2, $this->tempRoot));
-            self::assertTrue(StreamedSpeech::hasPendingSlots());
+            foreach ($entries as $entry) {
+                $line = [
+                    'schema' => 'synth.response.line.v1',
+                    'speaker' => $entry['speaker'],
+                    'action' => 'say',
+                    'speech_role' => 'narrator',
+                    'text' => $entry['text'],
+                    'subtitle' => $entry['text'],
+                    'text_only' => false,
+                    'tts_cache_key' => $entry['cache_key'],
+                    'utterance_id' => $entry['utterance_id'],
+                    'metadata' => ['utterance_id' => $entry['utterance_id']],
+                ];
+                self::assertTrue(StreamedSpeech::holdLine($line));
+                self::assertTrue(StreamedSpeech::startAsync($entry, $serverRoot));
+            }
 
-            // Flush waits for both in order while polling Line 2 concurrently.
             $ticks = 0;
             StreamedSpeech::flush(static function () use (&$ticks): void {
                 $ticks++;
             });
             self::assertFalse(StreamedSpeech::hasPendingSlots());
             self::assertGreaterThan(0, $ticks);
-
-            foreach ([$entry1, $entry2] as $entry) {
-                $status = SpeechStorage::readStatus($entry['cache_key'], $this->tempRoot);
-                self::assertSame('ready', $status['status']);
-                self::assertIsArray($status['media'] ?? null);
-                self::assertFileExists($this->tempRoot . '/soundcache/' . $entry['cache_key'] . '.wav');
-            }
         } finally {
             StreamedSpeech::endTurn();
+            ob_end_clean();
+            foreach ($entries as $entry) {
+                $status = SpeechStorage::readStatus($entry['cache_key'], $serverRoot);
+                if (is_string($status['media']['media_id'] ?? null)) {
+                    $createdMediaIds[] = $status['media']['media_id'];
+                }
+                @unlink($serverRoot . '/soundcache/' . $entry['cache_key'] . '.wav');
+                @unlink($serverRoot . '/data/tmp/npc_tts_status/' . $entry['cache_key'] . '.json');
+                @unlink($serverRoot . '/data/tmp/npc_tts_jobs/' . $entry['cache_key'] . '.media-lock');
+            }
+            foreach (array_unique($createdMediaIds) as $mediaId) {
+                $sha = substr($mediaId, 6);
+                @unlink($serverRoot . '/soundcache/media/' . $sha);
+                @unlink($serverRoot . '/soundcache/media/' . $sha . '.json');
+            }
+        }
+
+        $wireBody = strval(Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? '');
+        $wireLines = array_values(array_filter(
+            array_map(static fn(string $raw): ?array => json_decode($raw, true), preg_split('/\R/', trim($wireBody)) ?: []),
+            static fn(?array $decoded): bool => is_array($decoded) && ($decoded['type'] ?? '') === 'dialogue'
+        ));
+
+        self::assertCount(3, $wireLines, 'Expected all 3 dialogue lines emitted on the NDJSON wire');
+        $emittedUtterances = [];
+        foreach ($wireLines as $wireLine) {
+            $speech = $wireLine['payload']['speech'] ?? null;
+            self::assertIsArray($speech);
+            self::assertSame('ready', $speech['status'] ?? null, 'Every emitted line must have status="ready", never premature "pending"');
+            self::assertIsArray($speech['media'] ?? null, 'Every ready line must carry published media metadata');
+            self::assertSame('synth.media.v1', $speech['media']['schema'] ?? null);
+            $emittedUtterances[] = $speech['utterance_id'] ?? null;
+        }
+        self::assertSame(['utt-order-1', 'utt-order-2', 'utt-order-3'], $emittedUtterances);
+    }
+
+    public function testStartAsyncFallsBackCleanlyOnNonCancellationThrowable(): void
+    {
+        $entry = $this->makePocketTtsEntry('Tampered plan fallback test.', 'utt-tampered-1', 'http://127.0.0.1:8086/v1/audio/speech');
+        // Tamper with the plan's speaker/seed hash so synth_validate_tts_plan() throws RuntimeException inside PendingSpeech::start().
+        $entry['tts_plan']['cache_seed'] = 'synth.tts.v6' . "\n" . str_repeat('0', 64);
+        $entry['cache_seed'] = $entry['tts_plan']['cache_seed'];
+        $entry['cache_key'] = md5($entry['cache_seed']);
+
+        Bootstrap::set('SYNTH_RESPONSE_FORMAT', 'json');
+        Bootstrap::set('SYNTH_RESPONSE_STREAMING', true);
+        Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_STARTED', false);
+        Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_SEQUENCE', 0);
+        Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', '');
+        Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', false);
+
+        ob_start();
+        StreamedSpeech::beginTurn();
+        try {
+            $line = [
+                'schema' => 'synth.response.line.v1',
+                'speaker' => 'The Narrator',
+                'action' => 'say',
+                'speech_role' => 'narrator',
+                'text' => $entry['text'],
+                'subtitle' => $entry['text'],
+                'text_only' => false,
+                'tts_cache_key' => $entry['cache_key'],
+                'utterance_id' => $entry['utterance_id'],
+                'metadata' => ['utterance_id' => $entry['utterance_id']],
+            ];
+            self::assertTrue(StreamedSpeech::holdLine($line));
+            self::assertFalse(StreamedSpeech::startAsync($entry, $this->tempRoot), 'Non-cancellation setup Throwable must fall back cleanly');
+            self::assertFalse(StreamedSpeech::hasPendingSlots(), 'Held slot must be released on fallback');
+        } finally {
+            StreamedSpeech::endTurn();
+            ob_end_clean();
+        }
+    }
+
+    public function testExecuteJobInProcessCleansUpEphemeralBootstrapKeys(): void
+    {
+        $serverRoot = dirname(__DIR__, 2);
+        require_once $serverRoot . '/managers/TtsStudio/Native/synth_tts_worker.php';
+
+        WorkerJobDao::inject(new class extends WorkerJobDao {
+            public function __construct() {}
+
+            public function ttsJobWithEvent(int $jobId): ?array
+            {
+                return null;
+            }
+        });
+
+        $ephemeralKeys = [
+            'DEBUG_DATA',
+            'CARTESIA_LAST_ERROR_MESSAGE',
+            'INWORLD_LAST_ERROR_MESSAGE',
+            'CARTESIA_REMOTE_VOICES_CACHE',
+            'INWORLD_REMOTE_VOICES_CACHE',
+            'SYNTH_NPC_TTS_VOICE_RESOLVED_FOR',
+            'SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE',
+            'SYNTH_ACTIVE_TTS_PLAN',
+            'SYNTH_TTS_JOB_LEASE',
+            'TRACK',
+            'TEMP',
+        ];
+        foreach ($ephemeralKeys as $key) {
+            Bootstrap::set($key, 'stale-per-job-value');
+        }
+
+        $outcome = synth_tts_execute_job_in_process(Bootstrap::db(), 99999, $this->tempRoot);
+        self::assertSame('skipped', $outcome);
+
+        foreach ($ephemeralKeys as $key) {
+            self::assertFalse(Bootstrap::exists($key), "Expected ephemeral Bootstrap key '{$key}' to be cleared after in-process job execution");
         }
     }
 
@@ -360,14 +517,18 @@ final class PendingSpeechTest extends TestCase
         string $endpoint,
         string $primaryVoice = 'nick_valentine',
         string $fallbackVoice = '',
-        bool $audioCpp = true
+        bool $audioCpp = true,
+        ?string $root = null,
+        string $speechRole = 'npc',
+        string $speaker = 'Nick Valentine'
     ): array {
+        $storageRoot = $root ?? $this->tempRoot;
         $inputs = [
             'TTSFUNCTION' => 'pockettts',
             'TTS_FUNCTION' => 'pockettts',
-            'SYNTH_NAME' => 'Nick Valentine',
-            'SYNTH_SPEECH_ROLE' => 'npc',
-            'SYNTH_CORE_CURRENT_NPC_DATA' => ['npc_name' => 'Nick Valentine', 'voiceid' => $primaryVoice],
+            'SYNTH_NAME' => $speaker,
+            'SYNTH_SPEECH_ROLE' => $speechRole,
+            'SYNTH_CORE_CURRENT_NPC_DATA' => ['npc_name' => $speaker, 'voiceid' => $primaryVoice],
             'PATCH_OVERRIDE_VOICE' => $primaryVoice,
             'TTS_NPC_ORIGINAL_VOICE' => $primaryVoice,
             'TTS_NPC_FALLBACK_VOICE' => $fallbackVoice,
@@ -388,7 +549,7 @@ final class PendingSpeechTest extends TestCase
 
         Bootstrap::set('TTSFUNCTION', 'pockettts');
         Bootstrap::set('TTS', $inputs['TTS']);
-        Bootstrap::set('SYNTH_NAME', 'Nick Valentine');
+        Bootstrap::set('SYNTH_NAME', $speaker);
         Bootstrap::set('PATCH_OVERRIDE_VOICE', $primaryVoice);
         Bootstrap::set('TTS_FFMPEG_FILTERS', []);
         Bootstrap::forget('HOOKS');
@@ -396,8 +557,8 @@ final class PendingSpeechTest extends TestCase
         TtsProviderRegistry::load('pockettts');
 
         $plan = synth_capture_tts_plan(
-            $this->tempRoot,
-            'Nick Valentine',
+            $storageRoot,
+            $speaker,
             $text,
             'default',
             $text,
@@ -407,8 +568,8 @@ final class PendingSpeechTest extends TestCase
         $cacheKey = md5($cacheSeed);
 
         return [
-            'speaker' => 'Nick Valentine',
-            'speaker_identity' => ['display_name' => 'Nick Valentine'],
+            'speaker' => $speaker,
+            'speaker_identity' => ['display_name' => $speaker],
             'speaker_identity_id' => null,
             'text' => $text,
             'mood' => 'default',
