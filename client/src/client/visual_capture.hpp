@@ -13,6 +13,10 @@
 #include "targeting/targeting.hpp"
 #include "core/task_lanes.hpp"
 
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+#include <REX/REX.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -146,7 +150,11 @@ public:
             !isolated.current)) return false;
         // Admission is game-thread-only; a worker only releases this lifetime counter.
         if (visual_tasks_.load(std::memory_order_acquire) != 0) {
-            if (!player_portrait && !background_portrait) notify_("SYNTH PipVision capture is still processing");
+            if (background_mode(interaction_mode)) {
+                log_background(interaction_mode, "refused", "another capture is active");
+            } else if (!player_portrait && !background_portrait) {
+                notify_("SYNTH PipVision capture is still processing");
+            }
             return false;
         }
         std::optional<protocol_native::Identity> subject;
@@ -166,22 +174,45 @@ public:
                 return false;
             }
         } else if (interaction_mode == "place_describe") {
-            if (!client_.place_vision_ready()) return false;
+            if (!client_.place_vision_ready()) {
+                log_background(interaction_mode, "refused", "place_vision grant not negotiated (check VISION_BACKGROUND_PLACES on server)");
+                return false;
+            }
         } else if (interaction_mode == "npc_describe") {
-            if (!client_.npc_vision_ready()) return false;
+            if (!client_.npc_vision_ready()) {
+                log_background(interaction_mode, "refused", "npc_vision grant not negotiated (check VISION_BACKGROUND_NPCS on server)");
+                return false;
+            }
             subject = std::forward<Pointed>(pointed)(*snapshot);
-            if (!subject) return false;
+            if (!subject) {
+                log_background(interaction_mode, "refused", "no eligible subject");
+                return false;
+            }
         } else if (interaction_mode == "npc_view") {
-            if (!client_.npc_view_ready()) return false;
+            if (!client_.npc_view_ready()) {
+                log_background(interaction_mode, "refused", "npc_view grant not negotiated");
+                return false;
+            }
             subject = std::forward<Pointed>(pointed)(*snapshot);
-            if (!subject) return false;
+            if (!subject) {
+                log_background(interaction_mode, "refused", "no eligible subject");
+                return false;
+            }
         } else if (interaction_mode != "store_only") {
             return false;
         }
 
+        const bool is_background_capture = background_mode(interaction_mode);
+        const std::string background_mode_name = is_background_capture ? interaction_mode : std::string{};
         auto frozen = freeze(std::move(snapshot), std::move(interaction_mode), std::move(subject),
                              background_portrait ? read_window : nullptr, isolated.image);
         if (!frozen) return false;
+        if (background_mode(frozen->interaction_mode)) {
+            const auto target_label = frozen->subject && !frozen->subject->display_name.empty()
+                ? frozen->subject->display_name
+                : (frozen->world ? frozen->world->location : std::string{"unknown"});
+            log_background(frozen->interaction_mode, "triggered", target_label);
+        }
         if (isolated.image && (!isolated.current() || !client_.isolated_portrait_ready())) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
@@ -216,12 +247,19 @@ public:
                                       ? "SYNTH PipVision scene described"
                                       : "SYNTH PipVision scene captured");
                 } catch (const std::exception& error) {
-                    if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled())
+                    if (background_mode(frozen.interaction_mode)) {
+                        log_background(frozen.interaction_mode, "error", error.what());
+                    } else if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) {
                         notify_(std::string{"SYNTH PipVision: "} + error.what());
+                    }
                 }
             })));
         if (accepted != tasks::SubmitResult::accepted) {
-            notify_("SYNTH PipVision queue is full");
+            if (background_look) {
+                log_background(background_mode_name, "refused", "network queue full");
+            } else {
+                notify_("SYNTH PipVision queue is full");
+            }
             return false;
         }
         // Background captures leave external asks alone.
@@ -269,6 +307,15 @@ private:
     // A capture that shows no notice on success and asks for no reaction.
     [[nodiscard]] static bool background_mode(std::string_view mode) noexcept {
         return mode == "place_describe" || mode == "npc_describe" || mode == "npc_view";
+    }
+
+    // Concise diagnostic log for background vision lifecycle (compiled out in engine-free unit test builds).
+    static void log_background([[maybe_unused]] std::string_view mode,
+                               [[maybe_unused]] std::string_view event,
+                               [[maybe_unused]] std::string_view detail) {
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+        REX::INFO("SYNTH PipVision background [{}] {}: {}", mode, event, detail);
+#endif
     }
 
     // Everything one capture's worker needs, copied and frozen on the game thread.
@@ -352,7 +399,12 @@ private:
                                                std::optional<protocol_native::Identity> subject,
                                                media_capture::WindowReader read_window = nullptr,
                                                std::shared_ptr<const media_capture::CapturedImage> isolated = {}) {
-        if (subject && interaction_mode != "player_portrait" && !observations_.enrich_selected_actor(snapshot, *subject)) return std::nullopt;
+        if (subject && interaction_mode != "player_portrait" && !observations_.enrich_selected_actor(snapshot, *subject)) {
+            if (background_mode(interaction_mode)) {
+                log_background(interaction_mode, "refused", "freeze/enrichment failed");
+            }
+            return std::nullopt;
+        }
         std::vector<protocol_native::Identity> nearby;
         const auto hearing_distance = snapshot->world() && snapshot->world()->interior
             ? configuration_.activation.interior_hearing_distance
@@ -413,14 +465,22 @@ private:
         if (stopped()) return std::nullopt;
         const auto upload = client_.upload_media(media, std::move(body), stopped, isolated);
         if (!upload.delivered() || upload.response.status < 200 || upload.response.status >= 300) {
-            if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision image upload failed");
+            if (background_mode(frozen.interaction_mode)) {
+                log_background(frozen.interaction_mode, "failed", "media upload status=" + std::to_string(upload.response.status));
+            } else if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) {
+                notify_("SYNTH PipVision image upload failed");
+            }
             return std::nullopt;
         }
         context_turn = client_.begin_context_turn();
         if (stopped()) return std::nullopt;
         const auto context_outcome = context_.publish(frozen.snapshot, frozen.subject, cancellation);
         if (context_outcome.status != RequestStatus::complete) {
-            if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision capture context failed: " + context_outcome.detail);
+            if (background_mode(frozen.interaction_mode)) {
+                log_background(frozen.interaction_mode, "failed", "context publish: " + context_outcome.detail);
+            } else if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) {
+                notify_("SYNTH PipVision capture context failed: " + context_outcome.detail);
+            }
             return std::nullopt;
         }
         // Release the dialogue turn lock before background vision/portrait HTTP calls so slow ITT
@@ -434,8 +494,16 @@ private:
             frozen.interaction_mode, frozen.perspective, media, frozen.world, frozen.subject, frozen.nearby,
             stopped, context_outcome.context_binding, action_id, background_portrait && !frozen.isolated, isolated);
         if (outcome.status != RequestStatus::complete) {
-            if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision failed: " + outcome.detail);
+            if (background_mode(frozen.interaction_mode)) {
+                log_background(frozen.interaction_mode, "refused", outcome.code.empty() ? outcome.detail : outcome.code + ": " + outcome.detail);
+            } else if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) {
+                notify_("SYNTH PipVision failed: " + outcome.detail);
+            }
             return std::nullopt;
+        }
+        if (background_mode(frozen.interaction_mode)) {
+            log_background(frozen.interaction_mode, outcome.code.empty() ? "stored" : "skipped",
+                outcome.code.empty() ? outcome.capture_id : outcome.code);
         }
         if (frozen.interaction_mode == "npc_view" && (outcome.code == "view_fresh" || outcome.code == "view_limit"))
             view_refusal_.store(outcome.code == "view_fresh" ? ViewRefusal::fresh : ViewRefusal::limit);

@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -45,6 +46,34 @@ public:
     // At most this many NPCs are remembered as tried in one session; a longer session simply stops trying.
     static constexpr std::size_t MAX_TRIED = 512;
 
+    // Diagnostic reason why a background NPC capture is or is not due at `now` (pure STL, engine-free).
+    enum class Status : unsigned char {
+        due,
+        not_flat_or_no_scene,
+        in_combat,
+        moving,
+        settling,
+        limit_reached,
+        no_candidate,
+        spacing_cooldown,
+        candidate_stale,
+    };
+
+    [[nodiscard]] static constexpr std::string_view status_name(Status value) noexcept {
+        switch (value) {
+        case Status::due: return "due";
+        case Status::not_flat_or_no_scene: return "not_flat_or_no_scene";
+        case Status::in_combat: return "in_combat";
+        case Status::moving: return "moving";
+        case Status::settling: return "settling";
+        case Status::limit_reached: return "limit_reached";
+        case Status::no_candidate: return "no_candidate";
+        case Status::spacing_cooldown: return "spacing_cooldown";
+        case Status::candidate_stale: return "candidate_stale";
+        }
+        return "unknown";
+    }
+
     // The init's NPCs that already have a look; they are never due. Replaces the previous init's list.
     void seed(const std::vector<std::string>& keys) {
         known_.clear();
@@ -67,8 +96,14 @@ public:
     void observe(const core::RuntimeSnapshot& snapshot, Clock::time_point now) {
         candidate_.reset();
         const auto& world = snapshot.world();
-        if (snapshot.variant() != core::RuntimeVariant::flat || !world || !world->scene || snapshot.player().in_combat()) {
+        if (snapshot.variant() != core::RuntimeVariant::flat || !world || !world->scene) {
             scene_.reset();
+            observe_status_ = Status::not_flat_or_no_scene;
+            return;
+        }
+        if (snapshot.player().in_combat()) {
+            scene_.reset();
+            observe_status_ = Status::in_combat;
             return;
         }
         const auto& position = snapshot.player_pose().position();
@@ -76,9 +111,17 @@ public:
             scene_ = world->scene;
             stood_ = position;
             since_ = now;
+            observe_status_ = Status::moving;
             return;
         }
-        if (now - since_ < SETTLE || tried_.size() >= MAX_TRIED) return;
+        if (now - since_ < SETTLE) {
+            observe_status_ = Status::settling;
+            return;
+        }
+        if (tried_.size() >= MAX_TRIED) {
+            observe_status_ = Status::limit_reached;
+            return;
+        }
         double nearest = RANGE;
         for (const auto& actor : snapshot.actors()) {
             const auto away = visible_distance(snapshot, actor);
@@ -89,11 +132,25 @@ public:
             candidate_ = Candidate{actor.form_id(), std::move(id)};
         }
         seen_ = now;
+        observe_status_ = candidate_ ? Status::due : Status::no_candidate;
+    }
+
+    // Exact diagnostic state at `now`.
+    [[nodiscard]] Status status(Clock::time_point now) const noexcept {
+        if (!candidate_) return observe_status_;
+        if (now < next_) return Status::spacing_cooldown;
+        if (now - seen_ > CANDIDATE_AGE) return Status::candidate_stale;
+        return Status::due;
+    }
+
+    // Server key of the currently selected NPC candidate, or empty when none.
+    [[nodiscard]] std::string_view candidate_key() const noexcept {
+        return candidate_ ? std::string_view{candidate_->key} : std::string_view{};
     }
 
     // The form id of the NPC to picture now. The caller then calls chosen() or blocked().
     [[nodiscard]] std::optional<std::uint32_t> due(Clock::time_point now) const {
-        if (!candidate_ || now < next_ || now - seen_ > CANDIDATE_AGE) return std::nullopt;
+        if (status(now) != Status::due) return std::nullopt;
         return candidate_->form_id;
     }
 
@@ -161,6 +218,7 @@ private:
     std::unordered_set<std::string> known_;
     std::unordered_set<std::string> tried_;
     std::unordered_set<std::string> replied_;
+    Status observe_status_{Status::not_flat_or_no_scene};
 };
 
 }  // namespace synth::client
