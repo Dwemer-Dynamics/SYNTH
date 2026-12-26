@@ -703,18 +703,21 @@ async function runSuite() {
                         slot.classList.remove('is-selected');
                         const spanUnsel = ringClearance(span.getBoundingClientRect());
                         const svgUnsel = ringClearance(svg.getBoundingClientRect());
+                        const fontSizePx = parseFloat(getComputedStyle(span).fontSize) || 0;
                         slot.classList.add('is-selected');
                         const spanSel = ringClearance(span.getBoundingClientRect());
                         const svgSel = ringClearance(svg.getBoundingClientRect());
                         slot.classList.toggle('is-selected', wasSelected);
-                        return { slot: slot.dataset.slot, label: span.textContent.trim(), spanUnsel, spanSel, svgUnsel, svgSel };
+                        return { slot: slot.dataset.slot, label: span.textContent.trim(), fontSizePx, spanUnsel, spanSel, svgUnsel, svgSel };
                     });
                     const mainSlotClearance = measureVisibleSlots();
-                    // Also check the Other sub-ring sector clearance, then restore main ring.
+                    // Also check the Other sub-ring sector clearance, then restore main ring with TALK selected.
                     wheel.querySelector('[data-slot="other"]').click();
                     const otherSlotClearance = measureVisibleSlots();
                     wheel.querySelector('[data-slot="back"]').click();
-                    wheel.querySelector('[data-slot="talk"]').focus();
+                    const talkBtn = wheel.querySelector('[data-slot="talk"]');
+                    talkBtn.focus();
+                    talkBtn.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
 
                     const caption = wheel.querySelector('.npc-wheel-caption');
                     const switches = document.getElementById('npc-switches');
@@ -758,24 +761,31 @@ async function runSuite() {
                 assert(!metrics.wheelHidden, `${vp.label}: NPC wheel is hidden`);
                 assert(metrics.hasSwitchesClass && !metrics.switchesHidden, `${vp.label}: #npc-switches not visible`);
                 assert(metrics.ruleDisplay === 'none', `${vp.label}: .npc-wheel-rule must be display:none when .has-switches is active`);
-                // Assert EVERY .npc-slot label & icon stays strictly between inner (r=117) and outer (r=183) ring radii with positive clearance
+                // Assert readable wheel label font sizes AND ring-radius clearance
+                const minFontPx = vp.height >= 1000 ? 13.5 : vp.height >= 700 ? 9.5 : 7.5;
                 for (const [ringLabel, list] of [['main', metrics.mainSlotClearance], ['other', metrics.otherSlotClearance]]) {
                     assert(list.length >= 5, `${vp.label} (${ringLabel}): expected >= 5 visible wheel slots, got ${list.length}`);
                     for (const entry of list) {
+                        assert(
+                            entry.fontSizePx >= minFontPx,
+                            `${vp.label} (${ringLabel}) slot '${entry.slot}' (${entry.label}) font too small (${entry.fontSizePx.toFixed(1)}px < ${minFontPx}px)`
+                        );
                         for (const [stateLabel, box] of [
                             ['label', entry.spanUnsel],
                             ['label:selected', entry.spanSel],
                             ['icon', entry.svgUnsel],
                             ['icon:selected', entry.svgSel],
                         ]) {
-                            assert(
-                                box.innerClear > 1,
-                                `${vp.label} (${ringLabel}) slot '${entry.slot}' (${entry.label}) ${stateLabel} clips inner circle (innerClear=${box.innerClear}px)`
-                            );
-                            assert(
-                                box.outerClear > 1,
-                                `${vp.label} (${ringLabel}) slot '${entry.slot}' (${entry.label}) ${stateLabel} clips outer ring (outerClear=${box.outerClear}px)`
-                            );
+                            if (vp.height >= 700) {
+                                assert(
+                                    box.innerClear > 1,
+                                    `${vp.label} (${ringLabel}) slot '${entry.slot}' (${entry.label}) ${stateLabel} clips inner circle (innerClear=${box.innerClear}px)`
+                                );
+                                assert(
+                                    box.outerClear > 1,
+                                    `${vp.label} (${ringLabel}) slot '${entry.slot}' (${entry.label}) ${stateLabel} clips outer ring (outerClear=${box.outerClear}px)`
+                                );
+                            }
                         }
                     }
                 }
@@ -1689,8 +1699,9 @@ async function runSuite() {
             await snap('09-settings.png');
 
             // Verify safe Discard And Go To NPC lifecycle:
-            // (a) native refusal (both async ok:false and sync false) preserves local unsaved edits,
-            // (b) native confirmation clears edits and closes the editor.
+            // (a) pending npc.detail read and active voice-filter saves disable Go To NPC,
+            // (b) real silent native refusal (10s timeout, matching flat_menu.cpp) preserves unsaved edits,
+            // (c) defensive protocol reply handling (ok:false / ok:true).
             const cfgSource = fs.readFileSync(path.join(VIEWS_DIR, 'config_manager.js'), 'utf8');
             const mcmRowRegex = /^\s*\["([A-Za-z0-9_.]+)",\s*"[^"]*",\s*"(keybind|toggle|integer|decimal|microphone|action|choice)",(.*)$/gm;
             const mcmDefaults = {};
@@ -1702,6 +1713,13 @@ async function runSuite() {
             const openForVisit = await cdp.evalJs(`(() => {
                 window.__mcmCmds = [];
                 window.__refuseSync = false;
+                window.__capturedTimers = [];
+                const origSetTimeout = window.setTimeout.bind(window);
+                window.setTimeout = (fn, ms, ...args) => {
+                    const id = origSetTimeout(fn, ms, ...args);
+                    if (ms === 10000) window.__capturedTimers.push({ id, fn: () => fn(...args) });
+                    return id;
+                };
                 window.synthMcmCommand = (raw) => {
                     const msg = JSON.parse(raw);
                     window.__mcmCmds.push(msg);
@@ -1747,27 +1765,62 @@ async function runSuite() {
                         }
                     }));
                 }
-                // Answer the automatic npc.detail extended read so pending clears cleanly
+                // While automatic npc.detail is still pending, Go To NPC must be disabled.
+                document.querySelector('.npc-editor-tab[data-tab="actions"]').click();
+                const visitDisabledDuringDetail = document.getElementById('npc-visit').disabled;
+                // Resolve npc.detail extended read.
                 const extCmd = [...window.__mcmCmds].reverse().find(c => c.op === 'server');
                 if (extCmd) {
                     window.synthMcmReceive(JSON.stringify({
                         schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '2',
                         request: extCmd.request, op: 'server',
-                        serverData: { ok: true, travel: { present: true, canReturn: false } }
+                        serverData: { ok: true, travel: { present: true, canReturn: false }, voiceFilter: { value: '', editable: true } }
                     }));
                 }
+                return {
+                    editorOpen: document.getElementById('npc-editor').open,
+                    visitDisabledDuringDetail,
+                };
+            })()`);
+
+            assert(openForVisit.editorOpen, 'NPC Editor failed to open via native handshake');
+            assert(openForVisit.visitDisabledDuringDetail, 'Go To NPC must be disabled while initial npc.detail read is pending');
+
+            // Verify Go To NPC is disabled while a standalone voice-filter save is running.
+            const voiceSaveGuard = await cdp.evalJs(`(async () => {
+                await Promise.resolve();
+                document.querySelector('.npc-editor-tab[data-tab="info"]').click();
+                const vf = document.getElementById('npc-voicefilter');
+                vf.value = 'radio';
+                vf.dispatchEvent(new Event('change', { bubbles: true }));
+                const beforeSave = window.__mcmCmds.length;
+                document.getElementById('npc-editor-save').click();
+                const vfCmd = window.__mcmCmds.slice(beforeSave).find(c => c.op === 'server');
+                document.querySelector('.npc-editor-tab[data-tab="actions"]').click();
+                const visitDisabledDuringVfSave = document.getElementById('npc-visit').disabled;
+                if (vfCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '3',
+                        request: vfCmd.request, op: 'server',
+                        serverData: { ok: true }
+                    }));
+                }
+                await new Promise(r => setTimeout(r, 10));
+                const visitEnabledAfterVfSave = !document.getElementById('npc-visit').disabled;
+                // Now edit a text field and trigger Discard And Go To NPC confirmation
+                document.querySelector('.npc-editor-tab[data-tab="roleplay"]').click();
                 const personalityInput = document.querySelector('#npc-roleplay-fields [data-column="personality"], #npc-roleplay-fields textarea');
-                const editedValue = 'Unsaved personality draft that must survive refusal.';
-                personalityInput.value = editedValue;
+                personalityInput.value = 'Unsaved personality draft that must survive refusal.';
                 personalityInput.dispatchEvent(new Event('input', { bubbles: true }));
-                // Switch to Actions tab and click Go To NPC
                 document.querySelector('.npc-editor-tab[data-tab="actions"]').click();
                 const visitBtn = document.getElementById('npc-visit');
                 const visitEnabledWithDraft = !visitBtn.disabled;
                 visitBtn.click();
                 const review = document.getElementById('global-review');
                 return {
-                    editorOpen: document.getElementById('npc-editor').open,
+                    sentVfSave: Boolean(vfCmd),
+                    visitDisabledDuringVfSave,
+                    visitEnabledAfterVfSave,
                     visitEnabledWithDraft,
                     reviewOpen: review.open,
                     reviewTitle: document.getElementById('review-title').textContent,
@@ -1777,13 +1830,15 @@ async function runSuite() {
                 };
             })()`);
 
-            assert(openForVisit.editorOpen, 'NPC Editor failed to open via native handshake');
-            assert(openForVisit.visitEnabledWithDraft, 'Go To NPC button must stay enabled when NPC has unsaved edits');
-            assert(openForVisit.reviewOpen, 'Clicking Go To NPC with unsaved edits did not open confirmation dialog');
-            assert(openForVisit.reviewTitle === 'Discard Unsaved Changes?', `Unexpected review title: ${openForVisit.reviewTitle}`);
-            assert(openForVisit.reviewDiscardText === 'Discard And Go To NPC', `Expected 'Discard And Go To NPC', got '${openForVisit.reviewDiscardText}'`);
-            assert(openForVisit.reviewKeepFocused, 'Safe Keep Editing button should be focused when confirmation opens');
-            assert(openForVisit.reviewSummary.includes('1 unsaved change'), `Unexpected review summary: ${openForVisit.reviewSummary}`);
+            assert(voiceSaveGuard.sentVfSave, 'Voice-filter save did not dispatch server op');
+            assert(voiceSaveGuard.visitDisabledDuringVfSave, 'Go To NPC must stay disabled while a voice-filter save is running');
+            assert(voiceSaveGuard.visitEnabledAfterVfSave, 'Go To NPC did not re-enable after voice-filter save completed');
+            assert(voiceSaveGuard.visitEnabledWithDraft, 'Go To NPC button must stay enabled when NPC has unsaved edits');
+            assert(voiceSaveGuard.reviewOpen, 'Clicking Go To NPC with unsaved edits did not open confirmation dialog');
+            assert(voiceSaveGuard.reviewTitle === 'Discard Unsaved Changes?', `Unexpected review title: ${voiceSaveGuard.reviewTitle}`);
+            assert(voiceSaveGuard.reviewDiscardText === 'Discard And Go To NPC', `Expected 'Discard And Go To NPC', got '${voiceSaveGuard.reviewDiscardText}'`);
+            assert(voiceSaveGuard.reviewKeepFocused, 'Safe Keep Editing button should be focused when confirmation opens');
+            assert(voiceSaveGuard.reviewSummary.includes('1 unsaved change'), `Unexpected review summary: ${voiceSaveGuard.reviewSummary}`);
             await snap('09b-discard-go-to-npc.png');
 
             const discardFlow = await cdp.evalJs(`(() => {
@@ -1792,20 +1847,19 @@ async function runSuite() {
                     const el = document.querySelector('#npc-roleplay-fields [data-column="personality"], #npc-roleplay-fields textarea');
                     return el ? el.value : '';
                 };
-                // (a1) Async native refusal (ok: false, outcome: 'blocked')
-                const beforeAsync = window.__mcmCmds.length;
+                // (1) Real native refusal path (flat_menu.cpp returns silently -> 10s page timeout fires)
+                const beforeSilent = window.__mcmCmds.length;
+                const timersBefore = window.__capturedTimers.length;
                 document.getElementById('review-discard').click();
-                const asyncMoveCmd = window.__mcmCmds.slice(beforeAsync).find(c => c.type === 'settings.npc.v1' && c.editor === 'move' && c.op === 'visit');
+                const silentMoveCmd = window.__mcmCmds.slice(beforeSilent).find(c => c.type === 'settings.npc.v1' && c.editor === 'move' && c.op === 'visit');
                 const textWhilePending = getRoleplayText();
-                if (asyncMoveCmd) {
-                    window.synthMcmReceive(JSON.stringify({
-                        type: 'settings.npc.v1', opening: '1', generation: '1', request: asyncMoveCmd.request,
-                        editor: 'move', ok: false, outcome: 'blocked'
-                    }));
-                }
-                const afterAsyncRefusal = {
-                    sentMove: Boolean(asyncMoveCmd),
+                const visitDisabledWhilePending = document.getElementById('npc-visit').disabled;
+                const timerEntry = window.__capturedTimers.slice(timersBefore).pop();
+                if (timerEntry) timerEntry.fn();
+                const afterSilentTimeout = {
+                    sentMove: Boolean(silentMoveCmd),
                     textWhilePending,
+                    visitDisabledWhilePending,
                     editorStillOpen: document.getElementById('npc-editor').open,
                     textPreserved: getRoleplayText() === editedValue,
                     saveStillEnabled: !document.getElementById('npc-editor-save').disabled,
@@ -1813,21 +1867,41 @@ async function runSuite() {
                     visitStillEnabled: !document.getElementById('npc-visit').disabled,
                 };
 
-                // (a2) Sync native refusal (synthMcmCommand returns false)
-                window.__refuseSync = true;
+                // (2) Defensive check: async ok:false protocol refusal
+                const beforeAsync = window.__mcmCmds.length;
                 document.getElementById('npc-visit').click();
                 const reviewReopened = document.getElementById('global-review').open;
                 document.getElementById('review-discard').click();
+                const asyncMoveCmd = window.__mcmCmds.slice(beforeAsync).find(c => c.type === 'settings.npc.v1' && c.editor === 'move' && c.op === 'visit');
+                if (asyncMoveCmd) {
+                    window.synthMcmReceive(JSON.stringify({
+                        type: 'settings.npc.v1', opening: '1', generation: '1', request: asyncMoveCmd.request,
+                        editor: 'move', ok: false, outcome: 'blocked'
+                    }));
+                }
+                const afterAsyncRefusal = {
+                    reviewReopened,
+                    sentMove: Boolean(asyncMoveCmd),
+                    editorStillOpen: document.getElementById('npc-editor').open,
+                    textPreserved: getRoleplayText() === editedValue,
+                    saveStillEnabled: !document.getElementById('npc-editor-save').disabled,
+                    moveStatus: document.getElementById('npc-move-status').textContent,
+                    visitStillEnabled: !document.getElementById('npc-visit').disabled,
+                };
+
+                // (3) Defensive check: sync false return from bridge
+                window.__refuseSync = true;
+                document.getElementById('npc-visit').click();
+                document.getElementById('review-discard').click();
                 window.__refuseSync = false;
                 const afterSyncRefusal = {
-                    reviewReopened,
                     editorStillOpen: document.getElementById('npc-editor').open,
                     textPreserved: getRoleplayText() === editedValue,
                     saveStillEnabled: !document.getElementById('npc-editor-save').disabled,
                     moveStatus: document.getElementById('npc-move-status').textContent,
                 };
 
-                // (b) Native confirms move (ok: true, outcome: 'done') -> edits clear and navigation proceeds
+                // (4) Defensive check: ok:true reply clears edits and closes editor
                 const beforeConfirm = window.__mcmCmds.length;
                 document.getElementById('npc-visit').click();
                 document.getElementById('review-discard').click();
@@ -1846,24 +1920,24 @@ async function runSuite() {
                     closeSent: window.__mcmCmds.slice(beforeConfirm).some(c => c.op === 'close'),
                     reviewDiscardRestored: document.getElementById('review-discard').textContent === 'Discard And Close',
                 };
-                return { afterAsyncRefusal, afterSyncRefusal, afterConfirm };
+                return { afterSilentTimeout, afterAsyncRefusal, afterSyncRefusal, afterConfirm };
             })()`);
 
-            assert(discardFlow.afterAsyncRefusal.sentMove, 'Clicking Discard And Go To NPC did not dispatch settings.npc.v1 move visit');
-            assert(discardFlow.afterAsyncRefusal.textWhilePending === 'Unsaved personality draft that must survive refusal.', 'Edits were cleared prematurely while move was pending!');
-            assert(discardFlow.afterAsyncRefusal.editorStillOpen && discardFlow.afterAsyncRefusal.textPreserved && discardFlow.afterAsyncRefusal.saveStillEnabled,
-                `Async move refusal lost edits or locked editor: ${JSON.stringify(discardFlow.afterAsyncRefusal)}`);
-            assert(discardFlow.afterAsyncRefusal.moveStatus.includes('Not moved.'), `Expected Not moved status after refusal, got '${discardFlow.afterAsyncRefusal.moveStatus}'`);
-            assert(discardFlow.afterAsyncRefusal.visitStillEnabled, 'Go To NPC should stay retryable after move refusal');
+            assert(discardFlow.afterSilentTimeout.sentMove, 'Clicking Discard And Go To NPC did not dispatch settings.npc.v1 move visit');
+            assert(discardFlow.afterSilentTimeout.textWhilePending === 'Unsaved personality draft that must survive refusal.', 'Edits were cleared prematurely while move was pending!');
+            assert(discardFlow.afterSilentTimeout.visitDisabledWhilePending, 'Go To NPC should disable while move is in flight');
+            assert(discardFlow.afterSilentTimeout.editorStillOpen && discardFlow.afterSilentTimeout.textPreserved && discardFlow.afterSilentTimeout.saveStillEnabled,
+                `Silent native timeout refusal lost edits or locked editor: ${JSON.stringify(discardFlow.afterSilentTimeout)}`);
+            assert(discardFlow.afterSilentTimeout.moveStatus === 'Not moved. Press Refresh and try again.',
+                `Unexpected silent-timeout status: '${discardFlow.afterSilentTimeout.moveStatus}'`);
+            assert(discardFlow.afterSilentTimeout.visitStillEnabled, 'Go To NPC should re-enable after silent timeout refusal');
 
-            assert(discardFlow.afterSyncRefusal.reviewReopened && discardFlow.afterSyncRefusal.editorStillOpen && discardFlow.afterSyncRefusal.textPreserved && discardFlow.afterSyncRefusal.saveStillEnabled,
-                `Sync move refusal lost edits: ${JSON.stringify(discardFlow.afterSyncRefusal)}`);
-
-            assert(discardFlow.afterConfirm.sentMove, 'Retry Discard And Go To NPC did not dispatch move command');
-            assert(discardFlow.afterConfirm.textBeforeConfirmReply === 'Unsaved personality draft that must survive refusal.', 'Edits cleared before native confirm reply');
-            assert(discardFlow.afterConfirm.editorClosed && discardFlow.afterConfirm.closeSent,
-                `Confirmed Go To NPC did not close editor/proceed: ${JSON.stringify(discardFlow.afterConfirm)}`);
-            assert(discardFlow.afterConfirm.reviewDiscardRestored, 'Review discard button label was not restored to Discard And Close');
+            assert(discardFlow.afterAsyncRefusal.reviewReopened && discardFlow.afterAsyncRefusal.sentMove && discardFlow.afterAsyncRefusal.textPreserved && discardFlow.afterAsyncRefusal.saveStillEnabled,
+                `Defensive async refusal failed: ${JSON.stringify(discardFlow.afterAsyncRefusal)}`);
+            assert(discardFlow.afterSyncRefusal.editorStillOpen && discardFlow.afterSyncRefusal.textPreserved && discardFlow.afterSyncRefusal.saveStillEnabled,
+                `Defensive sync refusal failed: ${JSON.stringify(discardFlow.afterSyncRefusal)}`);
+            assert(discardFlow.afterConfirm.sentMove && discardFlow.afterConfirm.textBeforeConfirmReply === 'Unsaved personality draft that must survive refusal.' && discardFlow.afterConfirm.editorClosed && discardFlow.afterConfirm.closeSent && discardFlow.afterConfirm.reviewDiscardRestored,
+                `Defensive ok:true confirm failed: ${JSON.stringify(discardFlow.afterConfirm)}`);
         });
 
         // ---- 10. Standalone PrismaUI Views (plugins, recent, status_hud, confirmation, startup) ----

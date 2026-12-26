@@ -2545,7 +2545,8 @@
     let npcEditorReady = false, npcOpenPending = false, npcEditRequest = 0, npcEditTimer;
     // target: the listed NPC; work: the unanswered command; blocked: a save outcome that needs a fresh read.
     const npcEdit = { target: '', web: '', snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose: null,
-        draft: new Map(), inputs: new Map(), extended: null, voiceFilterDraft: null, moveBusy: false, moveNote: '', moveKind: '' };
+        draft: new Map(), inputs: new Map(), extended: null, voiceFilterDraft: null, voiceFilterSaving: false,
+        extendedLoading: false, moveBusy: false, moveNote: '', moveKind: '' };
 
     // Build the field controls once. Text inputs keep their caret; renders only change values and states.
     if (npcEditor) {
@@ -2646,7 +2647,7 @@
     function updateNpcActions() {
         const invalid = [...npcEdit.draft.keys()].some(column => npcFieldProblem(column, npcEdit.draft.get(column)));
         const hasChanges = npcHasAnyDraft();
-        npcEditorSave.disabled = !npcEdit.snapshot || !hasChanges || invalid || !!npcEdit.work || !!npcEdit.blocked;
+        npcEditorSave.disabled = !npcEdit.snapshot || !hasChanges || invalid || !!npcEdit.work || !!npcEdit.blocked || npcEdit.voiceFilterSaving;
         // Save belongs to Roleplay and Details only.
         npcEditorSave.hidden = !['roleplay', 'info'].includes(npcEdit.tab);
         const travel = npcEdit.extended?.travel;
@@ -2662,10 +2663,10 @@
             moveStatus.textContent = npcEdit.moveNote || (!present && travel ? 'This NPC is not currently loaded in the game world.' : '');
             moveStatus.className = 'npc-editor-note' + (npcEdit.moveKind ? ' ' + npcEdit.moveKind : '');
         }
-        byId('npc-editor-refresh').disabled = !!npcEdit.work || npcEdit.moveBusy;
-        byId('npc-editor-web').hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work;
+        byId('npc-editor-refresh').disabled = !!npcEdit.work || npcEdit.moveBusy || npcEdit.voiceFilterSaving;
+        byId('npc-editor-web').hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work || npcEdit.voiceFilterSaving;
         const delWeb = byId('history-delete-web');
-        if (delWeb) delWeb.hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work;
+        if (delWeb) delWeb.hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work || npcEdit.voiceFilterSaving;
     }
 
     function renderNpcPortrait(npc) {
@@ -2699,7 +2700,7 @@
         select.id = 'npc-voicefilter';
         select.dataset.column = 'c:voicefilter';
         select.setAttribute('aria-label', 'Voice Filter');
-        select.disabled = !npcEdit.snapshot || !vf.editable || !!npcEdit.work;
+        select.disabled = !npcEdit.snapshot || !vf.editable || !!npcEdit.work || npcEdit.voiceFilterSaving;
         const opts = Array.isArray(vf.options) && vf.options.length ? vf.options : DEFAULT_VOICE_FILTERS;
         for (const opt of opts) select.add(new Option(opt.label, opt.value));
         if (currentVal && ![...select.options].some(o => o.value === currentVal)) {
@@ -2716,6 +2717,8 @@
 
     function loadNpcExtended(npcId, historyOffset = 0) {
         if (!npcId || !npcEditor.open) return;
+        npcEdit.extendedLoading = true;
+        updateNpcActions();
         serverRequest({ op: 'npc.detail', npc_id: npcId, history_offset: historyOffset }).then(data => {
             if (!npcEditor.open || npcEdit.snapshot?.id !== npcId || !data || data.ok !== true) return;
             npcEdit.extended = data;
@@ -2734,6 +2737,9 @@
             renderNpcEditor();
         }).catch(() => {
             // Extended details are optional; native readback remains fully functional.
+        }).finally(() => {
+            npcEdit.extendedLoading = false;
+            updateNpcActions();
         });
     }
 
@@ -2816,6 +2822,8 @@
     function persistNpcVoiceFilter() {
         if (!npcHasVoiceFilterEdit() || !npcEdit.snapshot) return Promise.resolve(false);
         const nextFilter = npcEdit.voiceFilterDraft;
+        npcEdit.voiceFilterSaving = true;
+        updateNpcActions();
         return serverRequest({ op: 'npc.save_extended', npc_id: npcEdit.snapshot.id, voicefilter: nextFilter }).then(res => {
             if (res && res.ok === true) {
                 if (npcEdit.extended?.voiceFilter) npcEdit.extended.voiceFilter.value = nextFilter;
@@ -2823,11 +2831,14 @@
                 return true;
             }
             throw new Error(res?.error || res?.message || 'Voice filter could not be saved.');
+        }).finally(() => {
+            npcEdit.voiceFilterSaving = false;
+            updateNpcActions();
         });
     }
 
     function saveNpcEditor() {
-        if (npcEditorSave.disabled) return;
+        if (npcEditorSave.disabled || npcEdit.voiceFilterSaving) return;
         if (!npcEdit.draft.size && npcHasVoiceFilterEdit()) {
             npcStatus('Saving voice filter...');
             npcEditorSave.disabled = true;
@@ -2923,7 +2934,8 @@
         if (!npcEditorAvailable() || npcEditor.open || !confirmed || expired || retired || pending) return false;
         clearTimeout(npcEditTimer);
         Object.assign(npcEdit, { target, web, snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose,
-            extended: null, voiceFilterDraft: null, moveBusy: false, moveNote: '', moveKind: '' });
+            extended: null, voiceFilterDraft: null, voiceFilterSaving: false, extendedLoading: false,
+            moveBusy: false, moveNote: '', moveKind: '' });
         npcEdit.draft.clear();
         resetNpcTabs();
         resetNpcHistory();
@@ -2945,6 +2957,8 @@
         npcEdit.work = npcEdit.snapshot = npcEdit.onClose = null;
         npcEdit.draft.clear();
         npcEdit.voiceFilterDraft = null;
+        npcEdit.voiceFilterSaving = false;
+        npcEdit.extendedLoading = false;
         if (review?.open && npcEditor?.open) review.close();
         if (npcEditor?.open) npcEditor.close();
     }
@@ -3048,7 +3062,8 @@
 
     // A tab request may start only after a good NPC read and while nothing else is running.
     function npcCanAsk() {
-        return npcEditor.open && !!npcEdit.snapshot && !npcEdit.work && !npcEdit.blocked;
+        return npcEditor.open && !!npcEdit.snapshot && !npcEdit.work && !npcEdit.blocked &&
+            !npcEdit.voiceFilterSaving && !npcEdit.extendedLoading;
     }
 
     // Load the shown tab's data the first time it is shown, or after a failure was cleared by a read.
