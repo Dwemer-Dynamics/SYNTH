@@ -688,10 +688,12 @@ namespace game_rpc_detail {
                               NpcTravel::Action::VISIT, expected ? expected->as_uint64() : 0, 0, {}};
 }
 
-// A character.spawn request (protocol v2 $defs/params/character.spawn): exactly the eight keys, for this session.
+// A character.spawn request (protocol v2 $defs/params/character.spawn): the eight required keys plus optional
+// `location`, `destination` and `background`, for this session.
 [[nodiscard]] inline std::optional<CharacterPlacement::Request> character_spawn_request(const json::Value& params, std::string_view session) {
-    if (!params.is_object() || params.as_object().size() != 8 ||
-        !only_keys(params, {"playthrough_id", "session_id", "request_id", "creation_key", "name", "allow_new", "character", "items"}))
+    if (!params.is_object() || params.as_object().size() < 8 || params.as_object().size() > 11 ||
+        !only_keys(params, {"playthrough_id", "session_id", "request_id", "creation_key", "name", "allow_new", "character", "items",
+                            "location", "destination", "background"}))
         return std::nullopt;
     const auto text = [&params](const char* key, std::size_t most) -> const std::string* {
         const auto* value = params.find(key);
@@ -699,9 +701,13 @@ namespace game_rpc_detail {
                                                                                                                 : nullptr;
     };
     const auto local = [](std::string_view hex) -> std::optional<std::uint32_t> {
+        if (hex.size() != 6) return std::nullopt;
+        for (const char c : hex) {
+            if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'))) return std::nullopt;
+        }
         std::uint32_t value{};
         const auto [end, error] = std::from_chars(hex.data(), hex.data() + hex.size(), value, 16);
-        if (hex.size() != 6 || error != std::errc{} || end != hex.data() + hex.size() || !value) return std::nullopt;
+        if (error != std::errc{} || end != hex.data() + hex.size() || !value) return std::nullopt;
         return value;
     };
     const auto* playthrough = text("playthrough_id", 128);
@@ -731,7 +737,8 @@ namespace game_rpc_detail {
         protection == "protected" ? CharacterPlacement::Protection::PROTECTED
         : protection == "essential" ? CharacterPlacement::Protection::ESSENTIAL : CharacterPlacement::Protection::NORMAL,
         disposition == "friendly" ? CharacterPlacement::Disposition::FRIENDLY
-        : disposition == "hostile" ? CharacterPlacement::Disposition::HOSTILE : CharacterPlacement::Disposition::NEUTRAL, {}};
+        : disposition == "hostile" ? CharacterPlacement::Disposition::HOSTILE : CharacterPlacement::Disposition::NEUTRAL, {},
+        std::nullopt, std::nullopt, false};
     for (const auto& row : items->as_array()) {
         if (!row.is_object() || row.as_object().size() != 3) return std::nullopt;
         const auto* id = row.find("id");
@@ -743,6 +750,37 @@ namespace game_rpc_detail {
             std::ranges::any_of(result.items, [&](const CharacterPlacement::Item& seen) { return seen.local == *item; }))
             return std::nullopt;
         result.items.push_back({*item, static_cast<std::uint32_t>(count->as_uint64()), equip->as_bool()});
+    }
+    const auto parse_location = [&](const char* field, std::optional<CharacterPlacement::LocationTarget>& out) -> bool {
+        const auto* value = params.find(field);
+        if (!value || value->is_null()) {
+            out = std::nullopt;
+            return true;
+        }
+        if (value->is_string()) {
+            const auto& slug = value->as_string();
+            if (slug.empty() || slug.size() > 64) return false;
+            for (const char c : slug) {
+                if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+            }
+            out = CharacterPlacement::LocationTarget{{}, 0, slug};
+            return true;
+        }
+        if (!value->is_object() || value->as_object().size() != 2 || !only_keys(*value, {"plugin", "baseid"})) return false;
+        const auto* plugin = value->find("plugin");
+        const auto* baseid = value->find("baseid");
+        if (!plugin || !plugin->is_string() || !valid_plugin(plugin->as_string()) || !baseid || !baseid->is_string()) return false;
+        const auto& hex = baseid->as_string();
+        if (hex.size() != 8 || !hex.starts_with("00")) return false;
+        const auto parsed = local(std::string_view{hex}.substr(2));
+        if (!parsed) return false;
+        out = CharacterPlacement::LocationTarget{plugin->as_string(), *parsed, {}};
+        return true;
+    };
+    if (!parse_location("location", result.location) || !parse_location("destination", result.destination)) return std::nullopt;
+    if (const auto* background = params.find("background")) {
+        if (!background->is_bool()) return std::nullopt;
+        result.background = background->as_bool();
     }
     return result;
 }

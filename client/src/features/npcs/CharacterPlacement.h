@@ -42,19 +42,33 @@ namespace synth {
             bool          equip = false;
         };
 
+        // Start location or travel destination: either a plugin-local BGSLocation FormID or a curated Commonwealth slug.
+        struct LocationTarget {
+            std::string   plugin;
+            std::uint32_t localFormId = 0;
+            std::string   slug;
+
+            [[nodiscard]] bool isFormRef() const noexcept { return !plugin.empty() && localFormId != 0 && slug.empty(); }
+            [[nodiscard]] bool isSlug() const noexcept { return plugin.empty() && localFormId == 0 && !slug.empty(); }
+            [[nodiscard]] bool operator==(const LocationTarget&) const = default;
+        };
+
         // One placement the server asked for.
         struct Request {
-            std::string        playthroughId;
-            std::string        requestId;
-            std::string        creationKey;
-            std::string        name;
-            bool               allowNew = false;
-            std::uint32_t      face = 0;  // Fallout4.esm local form ID of the appearance donor
-            bool               female = false;
-            bool               ghoul = false;
-            Protection         protection = Protection::NORMAL;
-            Disposition        disposition = Disposition::NEUTRAL;
-            std::vector<Item>  items;
+            std::string                   playthroughId;
+            std::string                   requestId;
+            std::string                   creationKey;
+            std::string                   name;
+            bool                          allowNew = false;
+            std::uint32_t                 face = 0;  // Fallout4.esm local form ID of the appearance donor
+            bool                          female = false;
+            bool                          ghoul = false;
+            Protection                    protection = Protection::NORMAL;
+            Disposition                   disposition = Disposition::NEUTRAL;
+            std::vector<Item>             items;
+            std::optional<LocationTarget> location;
+            std::optional<LocationTarget> destination;
+            bool                          background = false;
         };
 
         // What the game thread answered: an actor this key already placed in this load, the ticket of the running script,

@@ -77,7 +77,7 @@
         },
         "params": {
           "type": "object",
-          "maxProperties": 9
+          "maxProperties": 11
         },
         "deadline_ms": {
           "type": "integer",
@@ -721,6 +721,34 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 128
+    },
+    "creator_location": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "plugin",
+            "baseid"
+          ],
+          "properties": {
+            "plugin": {
+              "$ref": "#/$defs/origin_plugin"
+            },
+            "baseid": {
+              "type": "string",
+              "pattern": "^00(?!000000)[0-9A-F]{6}$"
+            }
+          }
+        },
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{1,64}$"
+        }
+      ]
     },
     "inventory_item": {
       "type": "object",
@@ -1705,6 +1733,15 @@
                 }
               }
             }
+          },
+          "location": {
+            "$ref": "#/$defs/creator_location"
+          },
+          "destination": {
+            "$ref": "#/$defs/creator_location"
+          },
+          "background": {
+            "type": "boolean"
           }
         }
       },

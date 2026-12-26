@@ -18,12 +18,17 @@ declare(strict_types=1);
 namespace Synth\Managers\CharacterManager;
 
 use Closure;
+use Doctrine\DBAL\Connection;
 use DomainException;
 use InvalidArgumentException;
 use RuntimeException;
+use Synth\Core\DbManager\Database;
+use Synth\Core\Doctrine\EntityManagerFactory;
 use Synth\Core\Entities\System\AiQuest;
+use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\CharacterCreation;
 use Synth\Core\Entities\System\CharacterGenerateJob;
+use Synth\Managers\BglManager\BglRoster;
 use Synth\Managers\GameRpc\AdvertisedMethods;
 use Synth\Managers\GameRpc\GameCallFailedException;
 use Synth\Managers\GameRpc\GameNotConnectedException;
@@ -43,7 +48,15 @@ final class CharacterCreator
     public const PURPOSE = 'character_creator_generation';
     public const MAX_ITEMS = 64;
     private const UUID = '/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D';
+    private const LOCATION_BASEID = '/^00(?!000000)[0-9A-F]{6}$/D';
     private const CAPS = '00000F';
+    /** Additional Fallout 4 BGSLocation names for curated slugs whose label differs from the location record name. */
+    private const LOCATION_NAME_ALIASES = [
+        'diamond_city' => ['Diamond City Market', 'Diamond City'],
+        'red_rocket' => ['Red Rocket Truck Stop', 'Red Rocket'],
+        'hangmans_alley' => ['Hangmans Alley', "Hangman's Alley"],
+        'sunshine_tidings' => ['Sunshine Tidings Co-op', 'Sunshine Tidings Co-Op'],
+    ];
     private const DISPOSITIONS = ['neutral', 'friendly', 'hostile'];
     private const PROTECTIONS = ['normal', 'protected', 'essential'];
     /** Curated Commonwealth settlements and landmarks available for Start Location and Travel To. */
@@ -271,15 +284,18 @@ final class CharacterCreator
         if ($location === '') {
             $location = null;
         }
-        if ($location !== null && (!is_string($location) || !isset($locations[$location]))) {
+        if ($location !== null && (!is_string($location) || (!isset($locations[$location]) && preg_match(self::LOCATION_BASEID, $location) !== 1))) {
             throw new DomainException('Choose a valid Commonwealth start location.');
         }
         $destination = $recipe['destination'] ?? null;
         if ($destination === '') {
             $destination = null;
         }
-        if ($destination !== null && (!is_string($destination) || !isset($locations[$destination]))) {
+        if ($destination !== null && (!is_string($destination) || (!isset($locations[$destination]) && preg_match(self::LOCATION_BASEID, $destination) !== 1))) {
             throw new DomainException('Choose a valid Commonwealth travel destination.');
+        }
+        if (array_key_exists('background', $recipe) && !is_bool($recipe['background'])) {
+            throw new DomainException('Check the Background Life option.');
         }
         $background = (bool) ($recipe['background'] ?? false);
         $items = [];
@@ -385,9 +401,25 @@ final class CharacterCreator
             throw new DomainException('This game cannot place created characters yet.');
         }
         [$race, $sex] = $catalog['faces'][$recipe['face']];
-        $params = $load + ['request_id' => $requestId, 'creation_key' => self::uuid(), 'name' => $state['name'], 'allow_new' => true,
-            'character' => ['face' => $recipe['face'], 'race' => strtolower($race), 'sex' => strtolower($sex),
-                'protection' => $recipe['protection'], 'disposition' => $recipe['disposition']], 'items' => $recipe['items']];
+        $location = self::resolveSpawnLocation($recipe['location']);
+        $destination = self::resolveSpawnLocation($recipe['destination']);
+        $params = $load + [
+            'request_id' => $requestId,
+            'creation_key' => self::uuid(),
+            'name' => $state['name'],
+            'allow_new' => true,
+            'character' => [
+                'face' => $recipe['face'],
+                'race' => strtolower($race),
+                'sex' => strtolower($sex),
+                'protection' => $recipe['protection'],
+                'disposition' => $recipe['disposition'],
+            ],
+            'items' => $recipe['items'],
+            'location' => $location,
+            'destination' => $destination,
+            'background' => $recipe['background'],
+        ];
         // Checked before anything is reserved, so a request the game would refuse never locks the character.
         if (GameRpcMethods::cleanParams(GameRpcMethods::CHARACTER_SPAWN, $params) === null) {
             throw new DomainException('This character cannot be placed. Check its name and items.');
@@ -424,9 +456,114 @@ final class CharacterCreator
         if (!is_string($answer['rid'] ?? null) || preg_match('/^0x[0-9A-F]{8}$/D', $answer['rid']) !== 1 || !CharacterCreation::bind($placement['creation_key'], $answer['rid'], $load['session_id'])) {
             throw new DomainException('Placement was not confirmed. Retry this same character.');
         }
+        if (!$state['confirmed']) {
+            self::applyBackgroundLife($id, $load, $answer['rid'], $state['name'], $recipe['background']);
+        }
 
         return ['complete' => ($answer['complete'] ?? false) === true, 'repeated' => ($answer['repeated'] ?? false) === true]
             + $this->state($id, $load);
+    }
+
+    /**
+     * Resolves a saved recipe location or destination into the character.spawn wire value:
+     * - a 24-bit Fallout4.esm baseid (`00XXXXXX`) must exist in core_location and maps to {plugin, baseid};
+     * - a curated Commonwealth slug resolves to {plugin, baseid} when core_location knows it, or stays as the
+     *   validated slug string so the game client can resolve it against loaded Fallout4.esm BGSLocation records.
+     *
+     * @return array{plugin: string, baseid: string}|string|null
+     */
+    private static function resolveSpawnLocation(?string $value): array|string|null
+    {
+        if ($value === null) {
+            return null;
+        }
+        $db = self::connection();
+        if (preg_match(self::LOCATION_BASEID, $value) === 1) {
+            $found = $db->fetchOne(
+                "SELECT baseid FROM public.core_location
+                 WHERE kind = 'game' AND lower(plugin) = 'fallout4.esm' AND baseid = ? LIMIT 1",
+                [hexdec($value)]
+            );
+            if ($found === false || $found === null) {
+                throw new DomainException('Location unavailable. Choose another marker.');
+            }
+
+            return ['plugin' => 'Fallout4.esm', 'baseid' => sprintf('00%06X', (int) $found)];
+        }
+        $candidates = self::LOCATION_NAME_ALIASES[$value] ?? [self::COMMONWEALTH_LOCATIONS[$value] ?? $value];
+        foreach ($candidates as $candidate) {
+            $found = $db->fetchOne(
+                "SELECT baseid FROM public.core_location
+                 WHERE kind = 'game' AND lower(plugin) = 'fallout4.esm' AND lower(btrim(name)) = lower(btrim(?))
+                 ORDER BY location_id LIMIT 1",
+                [$candidate]
+            );
+            if ($found !== false && $found !== null) {
+                return ['plugin' => 'Fallout4.esm', 'baseid' => sprintf('00%06X', (int) $found)];
+            }
+        }
+
+        return $value;
+    }
+
+    /**
+     * Persists the created character's Background Life setting on first spawn confirmation and enrolls it on the
+     * playthrough's Background Life roster only when Background Life is enabled globally (BGL_ENABLED).
+     *
+     * @param array{playthrough_id: string, session_id: string} $load
+     */
+    private static function applyBackgroundLife(int $characterId, array $load, string $rid, string $name, bool $background): void
+    {
+        $db = self::connection();
+        $raw = $db->fetchOne('SELECT metadata FROM public.core_npc WHERE id = ?', [$characterId]);
+        $metadata = is_string($raw) ? json_decode($raw, true) : (is_array($raw) ? $raw : []);
+        if (!is_array($metadata)) {
+            $metadata = [];
+        }
+        if (!isset($metadata['settings']) || !is_array($metadata['settings'])) {
+            $metadata['settings'] = [];
+        }
+        $metadata['settings']['bgl.enabled'] = $background;
+        $db->executeStatement(
+            'UPDATE public.core_npc SET metadata = CAST(? AS jsonb) WHERE id = ?',
+            [json_encode($metadata, JSON_THROW_ON_ERROR), $characterId]
+        );
+        if (!$background || !BglRoster::enabled()) {
+            return;
+        }
+        $trimmed = mb_substr(trim($name), 0, 128, 'UTF-8');
+        if ($trimmed === '') {
+            return;
+        }
+        $gamets = BglEnrollment::newestGamets(null, $load['session_id'], $load['playthrough_id']) ?? 0;
+        BglEnrollment::enroll(
+            null,
+            $load['playthrough_id'],
+            $rid,
+            'SYNTH.esp',
+            $trimmed,
+            'manual',
+            $gamets,
+            BglRoster::rosterMax(),
+            false,
+            null
+        );
+    }
+
+    /** Returns the active DBAL connection whether booted via Database::boot() or runtime_bootstrap. */
+    private static function connection(): Connection
+    {
+        try {
+            return Database::getEntityManager()->getConnection();
+        } catch (\LogicException) {
+            $db = \Synth\Bootstrap::db();
+            if (!is_object($db)) {
+                throw new RuntimeException('No database session is available for CharacterCreator.');
+            }
+            require_once dirname(__DIR__, 2) . '/core/dbmanager/EntityManagerFactory.php';
+
+            return EntityManagerFactory::forSharedSession($db)->getConnection();
+        }
     }
 
     /**
