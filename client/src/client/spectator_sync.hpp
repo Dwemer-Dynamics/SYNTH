@@ -81,9 +81,47 @@ public:
         failures_ = 0;
         busy_until_ = {};
         generation_ = generation;
-        grant_ = grant && grant->revision > 0 && !session_.is_cancelled() ? std::move(grant) : std::nullopt;
+        const auto next_grant = grant && grant->revision > 0 && !session_.is_cancelled()
+            ? std::move(grant) : std::nullopt;
+        const bool withdraw_recent = !next_grant || !grant_ ||
+            next_grant->epoch != grant_->epoch || next_grant->revision != applied_;
+        if (withdraw_recent) {
+            for (const auto& epoch : recent_epochs_) epoch.source->cancel();
+            recent_epochs_.clear();
+        }
+        grant_ = next_grant;
         applied_ = grant_ ? grant_->revision : 0;
         next_sync_ = Clock::now();
+    }
+
+    // Bind a displayed Recent Context line to the right withdrawal lifetime:
+    // - Unmarked/normal lines (nullopt spectator_revision) keep base_owner directly and survive all Spectator transitions.
+    // - Spectator-marked lines bind to a child of base_owner tracked by admitted revision, withdrawn on the exact
+    //   game-thread barrier frame whenever applied_ advances (odd OR even) or on Spectator revocation/epoch change.
+    [[nodiscard]] core::CancellationToken recent_token(const core::CancellationToken& base_owner,
+                                                       std::optional<std::uint64_t> spectator_revision) {
+        if (!spectator_revision || base_owner.is_cancelled()) return base_owner;
+        std::scoped_lock lock{mutex_};
+        if (session_.is_cancelled() || base_owner.generation() != session_.generation() ||
+            !grant_ || *spectator_revision < applied_) {
+            return core::CancellationToken{};
+        }
+        std::erase_if(recent_epochs_, [](const Reply& epoch) {
+            return epoch.source->is_cancelled() || !epoch.source->has_observers();
+        });
+        for (const auto& epoch : recent_epochs_) {
+            if (epoch.admitted == *spectator_revision && epoch.source->token().child_of(base_owner)) {
+                return epoch.source->token();
+            }
+        }
+        auto source = std::make_shared<core::CancellationSource>(base_owner);
+        const auto token = source->token();
+        if (recent_epochs_.size() >= 64) {
+            recent_epochs_.front().source->cancel();
+            recent_epochs_.pop_front();
+        }
+        recent_epochs_.push_back({std::move(source), *spectator_revision});
+        return token;
     }
 
     // The observer holds a token until delivery finishes. A refused or swept child stays cancelled
@@ -125,6 +163,11 @@ public:
             applied_ = *fetched_;
             for (const auto& reply : replies_)
                 if (reply.admitted < applied_) reply.source->cancel();
+            for (const auto& epoch : recent_epochs_)
+                if (epoch.admitted < applied_) epoch.source->cancel();
+            std::erase_if(recent_epochs_, [](const Reply& epoch) {
+                return epoch.source->is_cancelled() || !epoch.source->has_observers();
+            });
             next_sync_ = now;
         }
         fetched_.reset();
@@ -206,6 +249,7 @@ private:
     unsigned failures_{};
     Clock::time_point next_sync_{};
     std::deque<Reply> replies_;
+    std::deque<Reply> recent_epochs_;
     std::minstd_rand random_{static_cast<std::minstd_rand::result_type>(Clock::now().time_since_epoch().count())};
     std::uniform_int_distribution<int> jitter_{0, 1'000};
 };

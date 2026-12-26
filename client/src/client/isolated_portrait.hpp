@@ -221,15 +221,14 @@ public:
     [[nodiscard]] Id last_observed_generation() const noexcept { return last_observed_generation_; }
 
     bool begin(std::uint32_t reference, std::uint32_t base, std::uint32_t priority = 1) {
+        if (api_) {
+            return false;
+        }
         poll_count_ = 0;
         last_elapsed_ms_ = 0;
         last_request_generation_ = 0;
         last_observed_generation_ = 0;
         started_at_ = Clock::now();
-        if (api_) {
-            last_poll_detail_ = "already_active";
-            return false;
-        }
         if (!reference || !base) {
             last_poll_detail_ = "invalid_ids";
             return false;

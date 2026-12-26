@@ -91,6 +91,7 @@ struct DialogueCaption final {
 
     // Consumed once by the flat game thread on presentation, even if a paused caption resumes later.
     mutable bool recent_npc_pending{};
+    std::optional<std::uint64_t> spectator_revision{};
     mutable bool stumble_observed{};  // Game thread only. A text caption may resume after speech.
     std::weak_ptr<const DialogueCaption> preceding_player{};
     // speech.gesture.v1 (flat): the retained speaker and the idle (plugin and local FormID) it plays once as this line starts.

@@ -20,6 +20,7 @@
 #include "client/object_npcs.hpp"
 #include "client/order_action.hpp"
 #include "client/private_narrator.hpp"
+#include "client/spectator_sync.hpp"
 #include "client/synth_client.hpp"
 #include "features/speech/FillerAdmission.h"
 #include "features/speech/OpenMicRules.h"
@@ -4926,6 +4927,132 @@ void test_p8_recent_context_and_afterglow() {
         panel.bind(0);
     }
 
+    // 1b. SpectatorSync Recent Context isolation & barrier parity:
+    //     - Normal / unmarked lines (Spectator OFF or NPC-to-NPC/narrator) survive ALL Spectator transitions
+    //       (OFF -> ON -> OFF, rev 1 -> 2, rev 2 -> 3, grant revocation).
+    //     - Spectator-marked lines withdraw IMMEDIATELY on the exact game-thread barrier frame for BOTH
+    //       even (ON -> OFF, rev 1 -> 2) and odd (rev 1 -> 3) transitions, without waiting for sync RTT.
+    {
+        constexpr const char* kEpoch = "11111111-2222-3333-4444-555555555555";
+        struct SpectatorWire final : client::IHttpTransport {
+            std::string epoch;
+            std::atomic<std::uint64_t> server_rev{1};
+            std::atomic<int> sync_calls{0};
+            explicit SpectatorWire(std::string ep) : epoch{std::move(ep)} {}
+            client::HttpResult send(const client::HttpRequest& req, const client::Cancelled& cancelled) override {
+                if (cancelled && cancelled()) return {client::TransportFailure::cancelled, {}};
+                if (req.target == "/api/v1/spectator/sync") {
+                    const auto rev = server_rev.load(std::memory_order_acquire);
+                    const auto parsed = json::parse(req.body);
+                    const auto applied = protocol_native::spectator_revision(protocol_native::required(parsed, "applied_revision"));
+                    const auto body = json::write(json::Value{protocol_native::object({
+                        {"schema", "synth.spectator.state.v1"},
+                        {"epoch", epoch},
+                        {"revision", std::to_string(rev)},
+                        {"enabled", (rev % 2) == 1},
+                        {"applied_revision", std::to_string(applied <= rev ? applied : rev)},
+                    })});
+                    sync_calls.fetch_add(1, std::memory_order_release);
+                    return {client::TransportFailure::none, client::HttpResponse{200, "application/json", body}};
+                }
+                return {client::TransportFailure::none, client::HttpResponse{404, "application/json", "{}"}};
+            }
+            void cancel_all() noexcept override {}
+        };
+
+        auto& panel = ChatPanel::get();
+        const auto gen1 = RuntimeGeneration::initial();
+        panel.bind(gen1.value());
+
+        core::CancellationSource session{gen1};
+        core::CancellationSource recent_owner{session.token()};
+        SpectatorWire wire{kEpoch};
+        client::SynthClient sc{wire, {.runtime_session_id = "sess:spec", .runtime_variant = "flat",
+                                      .client_version = "0.1.0", .runtime_version = "1.11.240",
+                                      .capabilities = {"dialogue.text"}, .protocol_version = 2}};
+        tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 8, 2, 4}}, 1};
+        {
+            client::SpectatorSync spectator{{sc, lanes, session.token()}};
+
+            // Unmarked normal line added while Spectator is OFF (rev 0).
+            panel.addRecent(gen1.value(), false, "Piper", "Normal line before Spectator",
+                            spectator.recent_token(recent_owner.token(), std::nullopt));
+
+            // Spectator enabled at rev 1 via init/reconnect grant.
+            spectator.grant(gen1.value(), protocol_native::SpectatorGrant{
+                .epoch = kEpoch, .revision = 1, .enabled = true, .binding = "bind-1"});
+
+            // Add one Spectator-marked line (rev 1) and one unmarked NPC-to-NPC line during Spectator ON.
+            panel.addRecent(gen1.value(), false, "Nick Valentine", "Spectator rev 1 line",
+                            spectator.recent_token(recent_owner.token(), std::uint64_t{1}));
+            panel.addRecent(gen1.value(), false, "Codsworth", "Unmarked NPC-to-NPC line",
+                            spectator.recent_token(recent_owner.token(), std::nullopt));
+            {
+                const auto lines = panel.recent(gen1.value());
+                CHECK(lines[0] && lines[0]->speaker == "Codsworth");
+                CHECK(lines[1] && lines[1]->speaker == "Nick Valentine");
+                CHECK(lines[2] && lines[2]->speaker == "Piper");
+                CHECK(!lines[3]);
+            }
+
+            // Spectator turns OFF on server: rev 1 -> EVEN rev 2.
+            wire.server_rev.store(2, std::memory_order_release);
+            spectator.pump();  // submits sync task for rev 1 -> server replies rev 2
+            const auto deadline_rev2 = std::chrono::steady_clock::now() + 3s;
+            while (std::chrono::steady_clock::now() < deadline_rev2) {
+                spectator.pump();  // Barrier frame applies EVEN rev 2 as soon as sync returns
+                if (spectator.recent_token(recent_owner.token(), std::uint64_t{1}).is_cancelled()) break;
+                std::this_thread::sleep_for(5ms);
+            }
+            CHECK(wire.sync_calls.load(std::memory_order_acquire) >= 1);
+            CHECK(!spectator.acknowledged().has_value());  // Even rev 2 is never acknowledged()
+            {
+                // Rev 1 Spectator line MUST be withdrawn immediately; BOTH unmarked lines MUST survive!
+                const auto lines = panel.recent(gen1.value());
+                CHECK(lines[0] && lines[0]->speaker == "Codsworth");
+                CHECK(lines[1] && lines[1]->speaker == "Piper");
+                CHECK(!lines[2]);
+            }
+            // A late stale rev-1 Spectator line must also be rejected (cancelled token).
+            CHECK(spectator.recent_token(recent_owner.token(), std::uint64_t{1}).is_cancelled());
+
+            // Spectator turns ON again: EVEN rev 2 -> ODD rev 3 via grant.
+            // Prior unmarked normal lines MUST still survive!
+            spectator.grant(gen1.value(), protocol_native::SpectatorGrant{
+                .epoch = kEpoch, .revision = 3, .enabled = true, .binding = "bind-2"});
+            panel.addRecent(gen1.value(), false, "Preston Garvey", "Spectator rev 3 line",
+                            spectator.recent_token(recent_owner.token(), std::uint64_t{3}));
+            {
+                const auto lines = panel.recent(gen1.value());
+                CHECK(lines[0] && lines[0]->speaker == "Preston Garvey");
+                CHECK(lines[1] && lines[1]->speaker == "Codsworth");
+                CHECK(lines[2] && lines[2]->speaker == "Piper");
+                CHECK(!lines[3]);
+            }
+
+            // Wrong generation grant is ignored.
+            spectator.grant(gen1.value() + 99, std::nullopt);
+            CHECK(panel.recent(gen1.value())[0] && panel.recent(gen1.value())[0]->speaker == "Preston Garvey");
+
+            // Spectator revoked via grant(nullopt): rev-3 Spectator line withdrawn, unmarked lines survive.
+            spectator.grant(gen1.value(), std::nullopt);
+            {
+                const auto lines = panel.recent(gen1.value());
+                CHECK(lines[0] && lines[0]->speaker == "Codsworth");
+                CHECK(lines[1] && lines[1]->speaker == "Piper");
+                CHECK(!lines[2]);
+            }
+
+            // Hard halt cancels recent_owner -> withdraws remaining unmarked lines.
+            recent_owner.cancel();
+            CHECK(!panel.recent(gen1.value())[0]);
+
+            session.cancel();
+            lanes.shutdown(tasks::ShutdownMode::cancel_pending);
+        }
+        panel.bind(0);
+    }
+
     // 2. AutoPortraits manual refresh surviving stale abort (retry_without_penalty + was_refresh = true).
     {
         client::AutoPortraits portraits;
@@ -4957,6 +5084,17 @@ void test_p8_recent_context_and_afterglow() {
         CHECK(retried && retried->refresh && retried->actor.form == 0x0001A4DAU);
         portraits.finish_render(retried->key, true, "img-new", t0 + 6s, false, true);
         CHECK(portraits.image_for(marcy_key) == "img-new");
+
+        // Perpetually-stale manual refresh is bounded by MAX_REFRESH_STALE_RETRIES so it cannot starve waiting_.
+        auto t_cap = t0 + 20s;
+        portraits.request_refresh(marcy_key, t_cap);
+        for (int attempt = 0; attempt <= client::AutoPortraits::MAX_REFRESH_STALE_RETRIES; ++attempt) {
+            const auto cand = portraits.next_render_candidate(snap, t_cap + 2s, session.token(), true);
+            CHECK(cand && cand->refresh && cand->actor.form == 0x0001A4DAU);
+            portraits.finish_render(cand->key, false, {}, t_cap + 2s, true, true);
+            t_cap += 6s;
+        }
+        CHECK(!portraits.next_render_candidate(snap, t_cap + 6s, session.token(), true).has_value());
     }
 
 #if defined(_WIN32)

@@ -293,15 +293,7 @@ public:
                       .notify_wake_changed = [this](std::uint16_t port) { on_notify_wake(port); },
                       .rpc_game_changed = [this](const std::string& token) { on_rpc_game(token); },
                       .spectator_changed = [this](std::uint64_t generation, std::optional<protocol_native::SpectatorGrant> grant) {
-                          const std::uint64_t next_rev = (grant && grant->revision > 0) ? grant->revision : 0;
                           spectator_.grant(generation, std::move(grant));
-                          bool withdraw = false;
-                          {
-                              std::scoped_lock lock{recent_owner_mutex_};
-                              if (last_spectator_applied_ != 0 && next_rev != last_spectator_applied_) withdraw = true;
-                              last_spectator_applied_ = next_rev;
-                          }
-                          if (withdraw) rotate_recent_owner(true);
                       },
                       .capabilities_max_changed = [this](std::size_t limit) {
                           ContextPublication::remember_capabilities_max(configuration_.server.base_url, limit);
@@ -894,12 +886,22 @@ public:
             }) == tasks::SubmitResult::accepted;
     }
 
-    // Lifetime token for ChatPanel::addRecent(): bound to the session/Spectator epoch rather than
-    // dialogue_.current_turn() so displayed lines survive across player turns and menu pauses, while
-    // still clearing on session end, hard_halt(), or a Spectator policy revision withdrawal.
-    [[nodiscard]] core::CancellationToken recent_context_token() const noexcept {
-        std::scoped_lock lock{recent_owner_mutex_};
-        return recent_owner_ ? recent_owner_->token() : core::CancellationToken{};
+    // Lifetime token for ChatPanel::addRecent(): unmarked/normal lines bind to the session recent_owner_
+    // (surviving player turns, menu pauses, and Spectator transitions; clearing on session end or hard_halt()).
+    // Spectator-marked lines (spectator_revision present) bind to a SpectatorSync revision child token so they
+    // withdraw immediately on the exact game-thread barrier frame for odd or even revision advances.
+    [[nodiscard]] core::CancellationToken recent_context_token(
+        std::optional<std::uint64_t> spectator_revision = std::nullopt) noexcept {
+        core::CancellationToken base;
+        {
+            std::scoped_lock lock{recent_owner_mutex_};
+            base = recent_owner_ ? recent_owner_->token() : core::CancellationToken{};
+        }
+        try {
+            return spectator_.recent_token(base, spectator_revision);
+        } catch (...) {
+            return core::CancellationToken{};
+        }
     }
 
     // Create Character (menu_creator.hpp): offered while this flat session answers game RPC character.spawn.
@@ -2627,17 +2629,8 @@ public:
         const bool holding = !external_ready() || !speech_.captions_idle();
         runtime.update_conversation_holds(conversation_holds_.frame(holding,runtime.generation()));
         pump_auto_portrait(generation, runtime);
-        // The Spectator barrier: a newer policy revision withdraws stale replies before speech and actions run this frame.
+        // The Spectator barrier: a newer policy revision withdraws stale replies and Spectator recent lines before speech and actions run this frame.
         spectator_.pump();
-        if (const auto ack = spectator_.acknowledged()) {
-            bool withdraw = false;
-            {
-                std::scoped_lock lock{recent_owner_mutex_};
-                if (last_spectator_applied_ != 0 && ack->applied > last_spectator_applied_) withdraw = true;
-                last_spectator_applied_ = ack->applied;
-            }
-            if (withdraw) rotate_recent_owner(true);
-        }
         speech_.pump(generation, runtime, menu_open_.load(std::memory_order_acquire));
         narrator_.pump(generation);
         if (rechat_.pump_prefetched()) return;
@@ -4485,7 +4478,6 @@ private:
     core::CancellationSource cancellation_;
     mutable std::mutex recent_owner_mutex_;
     std::optional<core::CancellationSource> recent_owner_;
-    std::uint64_t last_spectator_applied_{};
     // Game thread only. Only individually addressed, admitted player text and voice turns update this.
     std::optional<NpcEditorTarget> last_addressed_;
     std::atomic_size_t profileWrites_{};

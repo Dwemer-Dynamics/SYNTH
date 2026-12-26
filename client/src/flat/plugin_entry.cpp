@@ -1477,7 +1477,7 @@ void pump_runtime_impl(bool& dub_checked) {
             !caption->cancellation.is_cancelled() && !caption->scene_rejected()) {
             caption->recent_npc_pending = false;
             synth::ChatPanel::get().addRecent(caption->generation, false, caption->speaker, caption->text,
-                                               session->recent_context_token());
+                                               session->recent_context_token(caption->spectator_revision));
         }
         const auto facing_request = playback_frame ? playback_frame->facing : caption ? caption->facing : nullptr;
         if (const auto result = speech_facing.pump(facing_request, *runtime)) {

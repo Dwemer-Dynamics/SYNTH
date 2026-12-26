@@ -35,6 +35,7 @@ public:
     // AutoPortraits queue bounds and cadence.
     static constexpr std::size_t MAX_WAITING = 512;
     static constexpr int MAX_ATTEMPTS = 3;
+    static constexpr int MAX_REFRESH_STALE_RETRIES = 4;
     static constexpr double MAX_DISTANCE = 4096.0;
     static constexpr auto CHECK_INTERVAL = std::chrono::milliseconds{1000};
     static constexpr auto AUTOMATIC_PAUSE = std::chrono::seconds{15};
@@ -138,6 +139,7 @@ public:
             waiting_.clear();
             last_checked_.clear();
             refreshes_.clear();
+            refresh_stale_retries_.clear();
             cancel_locked();
         }
         if (!image_id.empty()) {
@@ -156,6 +158,7 @@ public:
     void request_refresh(const std::string& key, Clock::time_point now = Clock::now()) {
         if (key.empty()) return;
         std::scoped_lock lock{mutex_};
+        refresh_stale_retries_.erase(key);
         if (std::none_of(refreshes_.begin(), refreshes_.end(),
                          [&](const auto& queued) { return queued.first == key; })) {
             refreshes_.emplace_back(key, now + REFRESH_TIMEOUT);
@@ -387,19 +390,28 @@ public:
             next_automatic_ = now + AUTOMATIC_PAUSE;
             images_[key] = image_id.empty() ? std::string{"stored"} : std::move(image_id);
             waiting_.erase(key);
+            refresh_stale_retries_.erase(key);
         } else if (retry_without_penalty) {
             constexpr auto STALE_RETRY_DELAY = std::chrono::seconds{3};
             next_automatic_ = now + STALE_RETRY_DELAY;
             if (auto it = waiting_.find(key); it != waiting_.end()) {
                 it->second.ready_at = now + STALE_RETRY_DELAY;
             }
-            if (was_refresh && std::none_of(refreshes_.begin(), refreshes_.end(),
-                                            [&](const auto& queued) { return queued.first == key; })) {
-                refreshes_.emplace_back(key, now + REFRESH_TIMEOUT);
-                next_check_ = std::max(next_check_, now + STALE_RETRY_DELAY);
+            if (was_refresh) {
+                auto& retries = refresh_stale_retries_[key];
+                if (retries < MAX_REFRESH_STALE_RETRIES &&
+                    std::none_of(refreshes_.begin(), refreshes_.end(),
+                                 [&](const auto& queued) { return queued.first == key; })) {
+                    ++retries;
+                    refreshes_.emplace_back(key, now + REFRESH_TIMEOUT);
+                    next_check_ = std::max(next_check_, now + STALE_RETRY_DELAY);
+                } else if (retries >= MAX_REFRESH_STALE_RETRIES) {
+                    refresh_stale_retries_.erase(key);
+                }
             }
         } else {
             next_automatic_ = now + AUTOMATIC_PAUSE;
+            refresh_stale_retries_.erase(key);
             if (auto it = waiting_.find(key); it != waiting_.end()) {
                 ++it->second.attempts;
                 it->second.ready_at = now + AUTOMATIC_PAUSE;
@@ -459,6 +471,7 @@ private:
     Clock::time_point next_automatic_{};
     Clock::time_point next_check_{};
     std::deque<std::pair<std::string, Clock::time_point>> refreshes_;
+    std::unordered_map<std::string, int> refresh_stale_retries_;
     std::optional<core::CancellationSource> source_;
     std::shared_ptr<Check> check_;
     bool face_changed_{};
