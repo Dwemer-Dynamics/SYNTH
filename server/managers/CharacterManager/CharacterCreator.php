@@ -260,6 +260,9 @@ final class CharacterCreator
             throw new DomainException('Check the face, disposition, protection and items.');
         }
         $outfit = $recipe['outfit'] ?? null;
+        if ($outfit === '') {
+            $outfit = null;
+        }
         if ($outfit !== null && (!is_string($outfit) || !isset($catalog['outfits'][$outfit]))) {
             throw new DomainException('That outfit is not in the catalog.');
         }
@@ -327,6 +330,9 @@ final class CharacterCreator
         }
         $recipe = self::recipe($doc['creation'] ?? null, $catalog);
         $voice = $doc['voiceid'] ?? null;
+        if ($voice === '') {
+            $voice = null;
+        }
         if ($voice !== null && !in_array($voice, $catalog['voices'], true)) {
             throw new DomainException('Choose a voice from the list.');
         }

@@ -176,8 +176,11 @@ public:
                 obj.emplace_back("tileBase", "cache/terrain/" + mapId + "/");
                 obj.emplace_back("tileIndex", "cache/terrain/" + mapId + "/index.json");
                 obj.emplace_back("tileScript", "cache/terrain/" + mapId + "/index.js");
-                // Include up to 64 coarsest cached tiles inline so level 32/16 paint immediately before index.js loads,
-                // staying comfortably within MenuBridgeCodec::life_map's JSON ceiling.
+                if (const auto serverTiles = tileService.server_tile_base(mapId); !serverTiles.empty()) {
+                    obj.emplace_back("serverTileBase", serverTiles);
+                }
+                // Include up to 64 coarsest cached tiles inline (sorted 32 -> 16 -> 8 -> 4) so level 32/16 paint
+                // immediately before index.js loads, staying comfortably within MenuBridgeCodec::life_map's JSON ceiling.
                 const auto coarseTiles = tileService.list_cached_tiles(mapId, 64U);
                 if (!coarseTiles.empty()) {
                     json::Value::Array inlineTiles;

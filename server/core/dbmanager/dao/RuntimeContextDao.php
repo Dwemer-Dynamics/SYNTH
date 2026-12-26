@@ -232,11 +232,11 @@ class RuntimeContextDao
         $recipient = $exchange ? <<<'SQL'
              AND r.capabilities @> '["action.inventory_observation","dialogue.turn_ownership","action.transfer_inventory",
                  "action.give_item_to","action.open_inventory","action.gift_menu_inventory"]'::jsonb
-             AND c.context_payload#>>'{player,form_id}'='0x00000014'
-             AND c.context_payload#>>'{player,origin_plugin}'='Fallout4.esm'
+             AND upper(c.context_payload#>>'{player,form_id}')='0X00000014'
+             AND lower(c.context_payload#>>'{player,origin_plugin}')='fallout4.esm'
              AND c.context_payload#>>'{target,playthrough_id}'=r.playthrough_id
-             AND c.context_payload#>>'{target,form_id}'=?
-             AND c.context_payload#>>'{target,origin_plugin}'=?
+             AND upper(c.context_payload#>>'{target,form_id}')=upper(?)
+             AND lower(c.context_payload#>>'{target,origin_plugin}')=lower(?)
              AND NOT jsonb_exists(c.context_payload->'target','runtime_actor_id')
              AND EXISTS (SELECT 1 FROM public.core_actor_identity npc WHERE npc.id=c.target_identity_id
                  AND npc.game=r.game AND npc.playthrough_id=r.playthrough_id
@@ -274,12 +274,12 @@ class RuntimeContextDao
             if (in_array($request['type'], ['interact.compare.v1', 'interact.give.v1'], true)) {
                 // The native unique ID stays local authority. Require one matching unequipped published base.
                 $recipient .= <<<'SQL'
-                     AND (SELECT count(*) = 1 AND bool_and(i->>'origin_plugin' = ? AND i->>'count' = ?
+                     AND (SELECT count(*) = 1 AND bool_and(lower(i->>'origin_plugin') = lower(?) AND i->>'count' = ?
                          AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','43','44','48'))
                          FROM jsonb_array_elements(c.context_payload->'actor_states') s
                          CROSS JOIN LATERAL jsonb_array_elements(s->'inventory') i
                          WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'
-                         AND i->>'form_id' = ?)
+                         AND upper(i->>'form_id') = upper(?))
                     SQL;
                 array_push($binding, $request['plugin'], (string) $request['quantity'], $request['item']);
             }
@@ -301,7 +301,15 @@ class RuntimeContextDao
                 AND a.playthrough_id=r.playthrough_id AND upper(a.full_form_id)=upper(c.context_payload#>>'{player,form_id}')
                 AND lower(a.origin_plugin)=lower(c.context_payload#>>'{player,origin_plugin}')
              WHERE r.session_id=? AND r.active_generation=? AND r.playthrough_id=? AND r.state='active'
-                AND r.game='fo4' AND $lane AND r.active_turn_id IS NULL
+                AND r.game='fo4' AND $lane
+                AND (r.active_turn_id IS NULL OR (
+                    EXISTS (SELECT 1 FROM public.core_request_execution done
+                        WHERE done.session_id = r.session_id AND done.generation = r.active_generation
+                          AND done.turn_id = r.active_turn_id AND done.state IN ('complete', 'failed', 'cancelled'))
+                    AND NOT EXISTS (SELECT 1 FROM public.core_request_execution live
+                        WHERE live.session_id = r.session_id AND live.generation = r.active_generation
+                          AND live.turn_id = r.active_turn_id AND live.state IN ('claimed', 'streaming'))
+                ))
                 ".($knownProfiles ? "AND jsonb_exists(r.capabilities, 'menu.known_profiles.v2')" : "")."
                 ".($knownCards ? "AND jsonb_exists(r.capabilities, 'menu.known_cards.v3')" : "")."
                 AND r.playthrough_id <> 'unknown' AND r.playthrough_id NOT LIKE 'unbound:%'

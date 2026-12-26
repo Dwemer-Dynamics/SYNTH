@@ -4,6 +4,13 @@
 #include "protocol/json.hpp"
 
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #include "net/winhttp_transport.hpp"
 #if defined(_MSC_VER)
 #pragma comment(lib, "winhttp.lib")
@@ -331,7 +338,14 @@ ExtractSummary extract_world_tiles_to_dir(const DataArchiveIndex& index, std::st
     for (const auto& coord : all_tiles) {
         if (!levels.empty() && std::find(levels.begin(), levels.end(), coord.level) == levels.end()) continue;
         selected.push_back(coord);
-        if (max_tiles > 0 && selected.size() >= max_tiles) break;
+    }
+    std::sort(selected.begin(), selected.end(), [](const TerrainTileCoord& a, const TerrainTileCoord& b) {
+        if (a.level != b.level) return a.level > b.level;
+        if (a.x != b.x) return a.x < b.x;
+        return a.y < b.y;
+    });
+    if (max_tiles > 0 && selected.size() > max_tiles) {
+        selected.resize(max_tiles);
     }
     summary.total_found = selected.size();
 
@@ -379,16 +393,38 @@ ExtractSummary extract_world_tiles_to_dir(const DataArchiveIndex& index, std::st
 
 std::filesystem::path default_data_directory() {
     std::error_code ec;
-    return std::filesystem::current_path(ec) / "Data";
+    const auto cwd_data = std::filesystem::current_path(ec) / "Data";
+    if (!ec && std::filesystem::is_directory(cwd_data, ec)) {
+        return cwd_data;
+    }
+#if defined(_WIN32)
+    std::array<wchar_t, 4096> module_path{};
+    const DWORD length = GetModuleFileNameW(nullptr, module_path.data(), static_cast<DWORD>(module_path.size()));
+    if (length > 0 && length < module_path.size()) {
+        const auto exe_data =
+            std::filesystem::path{std::wstring_view{module_path.data(), length}}.parent_path() / "Data";
+        if (std::filesystem::is_directory(exe_data, ec)) {
+            return exe_data;
+        }
+    }
+#endif
+    return cwd_data;
 }
 
 std::filesystem::path default_terrain_cache_root(const std::filesystem::path& data_dir) {
     const auto f4_views = data_dir / "PrismaUI_F4" / "views" / "SYNTH";
+    const auto legacy_views = data_dir / "PrismaUI" / "views" / "SYNTH";
     std::error_code ec;
+    // Prefer whichever view directory actually holds SYNTH's loaded index.html (PrismaUI_F4 first).
+    if (std::filesystem::is_regular_file(f4_views / "index.html", ec)) {
+        return f4_views / "cache" / "terrain";
+    }
+    if (std::filesystem::is_regular_file(legacy_views / "index.html", ec)) {
+        return legacy_views / "cache" / "terrain";
+    }
     if (std::filesystem::is_directory(f4_views, ec)) {
         return f4_views / "cache" / "terrain";
     }
-    const auto legacy_views = data_dir / "PrismaUI" / "views" / "SYNTH";
     if (std::filesystem::is_directory(legacy_views, ec)) {
         return legacy_views / "cache" / "terrain";
     }
@@ -555,6 +591,14 @@ std::vector<CachedTileInfo> BglMapTileService::list_cached_tiles(std::string_vie
     return scan_cached_tiles_dir(cache_root / identity.map_id, max_tiles);
 }
 
+std::string BglMapTileService::server_tile_base(std::string_view map_id) const {
+    const auto identity = resolve_map_identity(map_id);
+    std::string base = resolve_server_base_url(default_data_directory(), {});
+    if (base.empty()) return {};
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    return base + "/api/v1/bgl/map-tile/" + identity.map_id + "/";
+}
+
 void BglMapTileService::update_progress(const MapTileBuildProgress& next) {
     std::scoped_lock lock{mutex_};
     progress_ = next;
@@ -616,6 +660,11 @@ void BglMapTileService::worker_main(std::string map_id, bool include_level4, std
             }
         }
         if (!filtered.empty()) {
+            std::sort(filtered.begin(), filtered.end(), [](const TerrainTileCoord& a, const TerrainTileCoord& b) {
+                if (a.level != b.level) return a.level > b.level;
+                if (a.x != b.x) return a.x < b.x;
+                return a.y < b.y;
+            });
             st.total += filtered.size();
             plan.emplace_back(w, std::move(filtered));
         }
@@ -679,8 +728,27 @@ void BglMapTileService::worker_main(std::string map_id, bool include_level4, std
             batch.clear();
         };
 
+        const auto flush_index = [&]() {
+            const auto all_cached = scan_cached_tiles_dir(map_dir, 4000U);
+            (void)write_cached_tiles_index(map_dir, all_cached);
+        };
+
+        int active_level = -1;
+        std::size_t ready_since_index = 0U;
+
         for (const auto& coord : coords) {
             if (stop_requested_.load(std::memory_order_acquire)) break;
+
+            // Emit index.json + index.js as soon as each coarse zoom level completes (32 -> 16 -> 8 -> 4)
+            // so the in-game map renders coarse Commonwealth tiles within seconds instead of waiting for level 4.
+            if (active_level != -1 && coord.level != active_level) {
+                flush_batch();
+                if (ready_since_index > 0U) {
+                    flush_index();
+                    ready_since_index = 0U;
+                }
+            }
+            active_level = coord.level;
 
             TextureMip0 albedo;
             std::optional<TextureMip0> normal;
@@ -698,6 +766,7 @@ void BglMapTileService::worker_main(std::string map_id, bool include_level4, std
             if (std::filesystem::is_regular_file(target, ec) && !ec && read_whole_file(target, kMapTileMaxBytes, jpeg)) {
                 ++st.cached;
                 ++st.ready;
+                ++ready_since_index;
             } else {
                 std::uint64_t built_sig{};
                 std::string err;
@@ -705,6 +774,7 @@ void BglMapTileService::worker_main(std::string map_id, bool include_level4, std
                     write_file_atomic(target, jpeg)) {
                     remove_stale_tile_variants(map_dir, coord.level, coord.x, coord.y, filename);
                     ++st.ready;
+                    ++ready_since_index;
                 } else {
                     ++st.missing;
                     jpeg.clear();
@@ -728,6 +798,11 @@ void BglMapTileService::worker_main(std::string map_id, bool include_level4, std
                 }
             }
 
+            if (ready_since_index >= kMapTileIndexFlushStride) {
+                flush_index();
+                ready_since_index = 0U;
+            }
+
             if ((st.done % kMapTileUploadBatch) == 0U || st.done == st.total) {
                 st.message = "Built " + std::to_string(st.done) + " of " + std::to_string(st.total)
                     + " tiles (" + std::to_string(st.uploaded) + " uploaded)...";
@@ -735,8 +810,7 @@ void BglMapTileService::worker_main(std::string map_id, bool include_level4, std
             }
         }
         flush_batch();
-        const auto all_cached = scan_cached_tiles_dir(map_dir, 4000U);
-        (void)write_cached_tiles_index(map_dir, all_cached);
+        flush_index();
     }
 
     st.running = false;

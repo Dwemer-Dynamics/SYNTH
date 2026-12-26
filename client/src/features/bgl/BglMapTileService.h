@@ -26,6 +26,7 @@
 namespace synth::features::bgl {
 
 inline constexpr std::size_t kMapTileUploadBatch = 8U;
+inline constexpr std::size_t kMapTileIndexFlushStride = 64U;
 inline constexpr std::size_t kMapTileMaxBytes = 262144U;
 inline constexpr std::size_t kMapTileUploadMaxBodyBytes = 3145728U;
 
@@ -153,6 +154,10 @@ public:
     // Lists cached tiles for one map id from the local PrismaUI cache folder.
     [[nodiscard]] std::vector<CachedTileInfo> list_cached_tiles(std::string_view map_id,
                                                                 std::size_t max_tiles = 4000U) const;
+
+    // Returns the configured server tile endpoint base URL for a map (e.g. http://127.0.0.1:8110/synth/api/v1/bgl/map-tile/commonwealth/),
+    // or empty if no allowed server URL is configured.
+    [[nodiscard]] std::string server_tile_base(std::string_view map_id) const;
 
 private:
     BglMapTileService() = default;
