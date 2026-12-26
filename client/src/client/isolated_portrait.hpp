@@ -45,9 +45,11 @@ public:
     static constexpr float max_player_bound_radius = 256.0F;
 
     // Plain snapshot of player 3D readiness checked before invoking Afterglow on ref 0x14.
-    // In 1st-person camera, PlayerCharacter::Get3D() resolves to firstPerson3D (arm rig with no head)
-    // and the 3rd-person skeleton may be culled or carry degenerate bounds, causing Afterglow to fail
-    // with "Missing or oversized actor model". Power Armor frames are similarly oversized/obscured.
+    // Note: Afterglow v1.0.0.0 is an offline NIF/BA2 mesh renderer that reads
+    // Meshes/Actors/Character/FaceGenData/FaceGeom/<plugin>/<baseFormID:08X>.nif plus worn armor NIFs
+    // (requiring 0 < bytes <= 4 MiB; otherwise it logs "Missing or oversized actor model").
+    // Live 3D readiness is still required because Afterglow_InspectAppearance inspects actor->Get3D(false)
+    // and attached biped armor nodes before queuing the render worker.
     struct PlayerModelState final {
         bool alive{};
         bool disabled{};
@@ -60,6 +62,30 @@ public:
         float bound_radius{};
     };
 
+    struct PlayerReadiness final {
+        bool ready{};
+        PlayerModelState state{};
+        const char* camera_state{"unknown"};
+        const char* reason{"ok"};
+    };
+
+    [[nodiscard]] static const char* player_unready_reason(const PlayerModelState& state) noexcept {
+        if (!state.alive) return "dead";
+        if (state.disabled) return "disabled";
+        if (state.deleted) return "deleted";
+        if (state.in_combat) return "in_combat";
+        if (state.in_power_armor) return "in_power_armor";
+        if (state.in_first_person) return "in_first_person";
+        if (!state.third_person_3d_loaded) return "third_person_3d_missing";
+        if (!state.active_3d_matches_third_person) return "active_3d_mismatch";
+        if (!std::isfinite(state.bound_radius) ||
+            state.bound_radius < min_player_bound_radius ||
+            state.bound_radius > max_player_bound_radius) {
+            return "invalid_bound_radius";
+        }
+        return "ok";
+    }
+
     [[nodiscard]] static bool player_model_ready(const PlayerModelState& state) noexcept {
         return state.alive && !state.disabled && !state.deleted && !state.in_combat &&
                !state.in_power_armor && !state.in_first_person &&
@@ -69,13 +95,35 @@ public:
                state.bound_radius <= max_player_bound_radius;
     }
 
-    // Game-thread check: true only when the player has a valid, non-culled 3rd-person model outside
-    // 1st-person camera and Power Armor so Afterglow does not fail with "Missing or oversized actor model".
-    [[nodiscard]] static bool player_ready() noexcept {
+    // Game-thread inspection: reports exact live player model state, camera state, and refusal reason.
+    [[nodiscard]] static PlayerReadiness inspect_player() noexcept {
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* camera = RE::PlayerCamera::GetSingleton();
-        if (!player || !camera || !camera->currentState) return false;
+        if (!player) return {false, {}, "none", "player_missing"};
+        if (!camera || !camera->currentState) return {false, {}, "none", "camera_missing"};
+        const char* camera_name = "other";
+        if (camera->pipboyMode) {
+            camera_name = "pipboy";
+        } else if (camera->currentState == camera->cameraStates[RE::CameraStates::kFirstPerson]) {
+            camera_name = "first_person";
+        } else if (camera->currentState == camera->cameraStates[RE::CameraStates::kIronSights]) {
+            camera_name = "iron_sights";
+        } else if (camera->currentState == camera->cameraStates[RE::CameraStates::k3rdPerson]) {
+            camera_name = "third_person";
+        } else if (camera->currentState == camera->cameraStates[RE::CameraStates::kFree]) {
+            camera_name = "free";
+        } else if (camera->currentState == camera->cameraStates[RE::CameraStates::kVATS]) {
+            camera_name = "vats";
+        } else if (camera->currentState == camera->cameraStates[RE::CameraStates::kAutoVanity]) {
+            camera_name = "auto_vanity";
+        } else if (camera->currentState == camera->cameraStates[RE::CameraStates::kFurniture]) {
+            camera_name = "furniture";
+        } else if (camera->currentState == camera->cameraStates[RE::CameraStates::kBleedout]) {
+            camera_name = "bleedout";
+        } else if (camera->currentState == camera->cameraStates[RE::CameraStates::kTween]) {
+            camera_name = "tween";
+        }
         const bool in_first_person =
             camera->pipboyMode ||
             camera->currentState == camera->cameraStates[RE::CameraStates::kFirstPerson] ||
@@ -85,7 +133,7 @@ public:
         const bool third_ok = third_person != nullptr && third_person != player->firstPerson3D.get();
         const bool active_matches = active_3d != nullptr && active_3d == third_person;
         const float radius = third_person ? third_person->worldBound.fRadius : 0.0F;
-        return player_model_ready(PlayerModelState{
+        const PlayerModelState state{
             .alive = !player->IsDead(false),
             .disabled = player->IsDisabled(),
             .deleted = player->IsDeleted(),
@@ -95,10 +143,18 @@ public:
             .third_person_3d_loaded = third_ok,
             .active_3d_matches_third_person = active_matches,
             .bound_radius = radius,
-        });
+        };
+        const bool ok = player_model_ready(state);
+        return {ok, state, camera_name, player_unready_reason(state)};
 #else
-        return true;
+        return {true, {}, "headless", "ok"};
 #endif
+    }
+
+    // Game-thread check: true only when the player has a valid, non-culled 3rd-person model outside
+    // 1st-person camera and Power Armor.
+    [[nodiscard]] static bool player_ready() noexcept {
+        return inspect_player().ready;
     }
 
     IsolatedPortrait() = default;

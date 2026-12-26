@@ -3489,24 +3489,50 @@ public:
         return dialogue_.background_turn();
     }
 
+    static constexpr int max_player_portrait_failures = 3;
+
     // Game thread: checks periodically on the network lane whether the server needs an automatic Afterglow player
     // portrait (missing on load, LooksMenu close, or Web UI "Refresh portrait"). Parks cleanly while the player is
-    // in 1st-person camera or Power Armor so Afterglow never fails with "Missing or oversized actor model".
+    // in 1st-person camera or Power Armor, and applies bounded backoff after consecutive Afterglow failures so
+    // missing baked player FaceGeom (Fallout4.esm/00000007.nif) never hammers Afterglow or the server.
     [[nodiscard]] bool player_portrait_due(core::SnapshotClock::time_point now, const std::string& playthrough_id) {
         if (portraits_.consume_face_changed(now)) {
+            player_portrait_failures_ = 0;
+            player_portrait_backoff_until_ = {};
             player_portrait_needed_.store(true, std::memory_order_release);
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+            REX::INFO("SYNTH PipVision: player appearance changed; re-arming automatic player portrait");
+#endif
         }
         if (playthrough_id.empty() || !isolated_portrait_ready() ||
             auto_portrait_pending_ || auto_isolated_portrait_.active()) return false;
+        if (player_portrait_failures_ >= max_player_portrait_failures || now < player_portrait_backoff_until_) {
+            return false;
+        }
         if (player_portrait_needed_.load(std::memory_order_acquire)) {
-            if (!IsolatedPortrait::player_ready()) return false;
+            const auto readiness = IsolatedPortrait::inspect_player();
+            if (!readiness.ready) {
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                if (player_portrait_last_unready_reason_ != readiness.reason ||
+                    now >= player_portrait_next_unready_log_) {
+                    player_portrait_last_unready_reason_ = readiness.reason;
+                    player_portrait_next_unready_log_ = now + std::chrono::seconds{60};
+                    REX::INFO("SYNTH PipVision: deferring player portrait (reason={} camera={} pa={} radius={:.1f} 3p={} match={})",
+                        readiness.reason, readiness.camera_state, readiness.state.in_power_armor,
+                        readiness.state.bound_radius, readiness.state.third_person_3d_loaded,
+                        readiness.state.active_3d_matches_third_person);
+                }
+#endif
+                return false;
+            }
             if (player_portrait_needed_.exchange(false, std::memory_order_acq_rel)) {
-                player_portrait_next_probe_ = now + std::chrono::seconds{20};
+                player_portrait_last_unready_reason_.clear();
+                player_portrait_next_probe_ = now + std::chrono::seconds{30};
                 return true;
             }
         }
         if (player_portrait_probing_.load(std::memory_order_acquire) || now < player_portrait_next_probe_) return false;
-        player_portrait_next_probe_ = now + std::chrono::seconds{15};
+        player_portrait_next_probe_ = now + std::chrono::seconds{20};
         if (player_portrait_probing_.exchange(true, std::memory_order_acq_rel)) return false;
         const auto token = cancellation_.token();
         const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::seconds{6};
@@ -3519,8 +3545,13 @@ public:
                 if (cancel.is_cancelled() || token.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                 try {
                     const auto stopped = [&] { return cancel.is_cancelled() || terminal_.load(std::memory_order_acquire); };
-                    if (client_.query_player_portrait_needed(playthrough_id, stopped)) {
+                    int status_code = 0;
+                    if (client_.query_player_portrait_needed(playthrough_id, stopped, &status_code)) {
                         player_portrait_needed_.store(true, std::memory_order_release);
+                    } else if (status_code != 0 && status_code != 200) {
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                        REX::WARN("SYNTH PipVision: player portrait status probe returned HTTP {}", status_code);
+#endif
                     }
                 } catch (...) {}
             });
@@ -3528,6 +3559,42 @@ public:
             player_portrait_probing_.store(false, std::memory_order_release);
         }
         return false;
+    }
+
+    // Game thread: record the outcome of a player isolated Afterglow attempt with bounded backoff.
+    void on_player_portrait_result(bool succeeded, std::string_view reason,
+                                   core::SnapshotClock::time_point now = core::SnapshotClock::now()) noexcept {
+        if (succeeded) {
+            player_portrait_failures_ = 0;
+            player_portrait_backoff_until_ = {};
+            player_portrait_next_probe_ = now + std::chrono::seconds{60};
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+            REX::INFO("SYNTH PipVision: player isolated portrait submitted ({})", reason);
+#endif
+            return;
+        }
+        ++player_portrait_failures_;
+        if (player_portrait_failures_ >= max_player_portrait_failures) {
+            player_portrait_backoff_until_ = now + std::chrono::hours{24};
+            player_portrait_next_probe_ = player_portrait_backoff_until_;
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+            REX::WARN("SYNTH PipVision: player isolated portrait failed ({}/{}, reason={}); pausing automatic player "
+                      "portrait retries until LooksMenu/reload (Afterglow v1.0 requires baked FaceGeom "
+                      "Meshes/Actors/Character/FaceGenData/FaceGeom/Fallout4.esm/00000007.nif <= 4 MiB)",
+                player_portrait_failures_, max_player_portrait_failures, reason);
+#endif
+        } else {
+            const auto delay = player_portrait_failures_ == 1
+                ? std::chrono::seconds{60}
+                : std::chrono::seconds{300};
+            player_portrait_backoff_until_ = now + delay;
+            player_portrait_next_probe_ = player_portrait_backoff_until_;
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+            REX::WARN("SYNTH PipVision: player isolated portrait failed ({}/{}, reason={}); backing off {}s",
+                player_portrait_failures_, max_player_portrait_failures, reason,
+                static_cast<long long>(delay.count()));
+#endif
+        }
     }
 
     // Invalidate the cached player portrait (called on LooksMenu close or explicit appearance change).
@@ -3632,48 +3699,118 @@ public:
     }
 
     // Periodic flat snapshots enroll every eligible nearby NPC (e.g. Marcy Long) lacking a portrait,
-    // verify missing status on the server, and start an isolated Afterglow render — never raw screen capture.
-    // Cleanly no-ops when Afterglow.dll is not installed.
+    // verify missing status via lightweight GET /api/v1/edit/npc/portrait/status (no MenuPanels /
+    // context_sequence lockstep, never HTTP 409), and start an isolated Afterglow render — never raw
+    // screen capture. Cleanly logs once if gated off.
     void observe_portraits(const Snapshot& snapshot, core::SnapshotClock::time_point now) {
-        if (!portraits_.enabled() || !IsolatedPortrait::installed() || !snapshot ||
-            !background_camera_idle() || !client_.paired_menu_routes_ready(true) ||
-            !client_.isolated_portrait_ready()) return;
+        if (!portraits_.enabled()) {
+            log_auto_portraits_gate_once("disabled (auto_portraits=false or non-flat runtime)");
+            return;
+        }
+        if (!IsolatedPortrait::installed()) {
+            log_auto_portraits_gate_once("Afterglow.dll not installed");
+            return;
+        }
+        if (!client_.isolated_portrait_ready()) {
+            log_auto_portraits_gate_once("server did not negotiate synth.isolated_render.v1");
+            return;
+        }
+        auto_portraits_gate_logged_.clear();
+        if (!snapshot || !background_camera_idle()) return;
+
         if (auto check = portraits_.observe(*snapshot, now, cancellation_.token())) {
             const auto token = portraits_.token();
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+            REX::INFO("SYNTH AutoPortraits: checking portrait status for {} (ref={:08X} plugin={} waiting={})",
+                check->actor_name.empty() ? check->key : check->actor_name,
+                check->actor.form, check->actor.plugin, portraits_.waiting_count());
+#endif
             const auto submitted = network_.try_submit("network", tasks::TaskClass::background, check->deadline, token,
-                [this, check, token, snapshot](const core::CancellationToken&) {
+                [this, check, token](const core::CancellationToken& cancel) {
+                    const auto stopped = [&] {
+                        return cancel.is_cancelled() || token.is_cancelled() ||
+                               terminal_.load(std::memory_order_acquire) ||
+                               core::SnapshotClock::now() >= check->deadline;
+                    };
+                    if (stopped()) {
+                        check->mark_failed();
+                        return;
+                    }
                     try {
-                        using Panels = MenuPanels<SynthClient::ContextReceipt>;
-                        const auto receipt = menu_portrait_receipt(token);
-                        const auto& actor = check->actor;
-                        if (!Panels::matches(receipt, *snapshot) || !Panels::placed(receipt, actor)) return;
-                        std::optional<bool> missing;
-                        const auto current = [&] {
-                            return core::SnapshotClock::now() < check->deadline && menu_portrait_receipt(token) == receipt;
-                        };
-                        MenuProfileRequest::portrait({receipt->session_id, receipt->playthrough_id, receipt->context_request_id,
-                            receipt->generation, receipt->sequence, check->scene, actor}, {receipt->generation, receipt->sequence}, 1,
-                            current, [&](std::string_view route, std::string body) {
-                                return client_.post_chat_panel(route, std::move(body), receipt, token);
-                            }, &missing);
-                        if (missing && current()) {
-                            if (*missing) check->missing.store(true, std::memory_order_release);
-                            else check->present.store(true, std::memory_order_release);
+                        int http_status = 0;
+                        const auto status = client_.query_npc_portrait_status(
+                            check->playthrough, check->actor.form, check->actor.plugin, stopped, &http_status);
+                        if (stopped()) {
+                            check->mark_failed();
+                            return;
                         }
-                    } catch (const std::exception&) {
-                        // An older server, stale receipt or malformed answer never authorizes an image.
+                        if (!status) {
+                            check->mark_failed();
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                            REX::WARN("SYNTH AutoPortraits: status check failed for {} (ref={:08X} http={})",
+                                check->actor_name.empty() ? check->key : check->actor_name,
+                                check->actor.form, http_status);
+#endif
+                            return;
+                        }
+                        if (status->has_portrait) {
+                            check->mark_present(status->image_id, status->refresh);
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                            REX::INFO("SYNTH AutoPortraits: {} (ref={:08X}) already has portrait (image={} refresh={})",
+                                check->actor_name.empty() ? check->key : check->actor_name,
+                                check->actor.form, status->image_id, status->refresh);
+#endif
+                        } else if (!status->registered) {
+                            check->mark_unregistered();
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                            REX::INFO("SYNTH AutoPortraits: deferring {} (ref={:08X}) — NPC not registered in SYNTH yet",
+                                check->actor_name.empty() ? check->key : check->actor_name,
+                                check->actor.form);
+#endif
+                        } else {
+                            check->mark_missing(status->refresh);
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                            REX::INFO("SYNTH AutoPortraits: {} (ref={:08X}) missing portrait — queued for Afterglow",
+                                check->actor_name.empty() ? check->key : check->actor_name,
+                                check->actor.form);
+#endif
+                        }
+                    } catch (const std::exception& error) {
+                        check->mark_failed();
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                        REX::WARN("SYNTH AutoPortraits: status check exception for {} (ref={:08X}): {}",
+                            check->actor_name.empty() ? check->key : check->actor_name,
+                            check->actor.form, error.what());
+#else
+                        (void)error;
+#endif
                     }
                 });
-            if (submitted != tasks::SubmitResult::accepted) portraits_.cancel();
+            if (submitted != tasks::SubmitResult::accepted) {
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                REX::WARN("SYNTH AutoPortraits: network lane rejected status check for {} (ref={:08X})",
+                    check->actor_name.empty() ? check->key : check->actor_name, check->actor.form);
+#endif
+                portraits_.cancel();
+            }
         }
         if (auto_portrait_pending_ || auto_isolated_portrait_.active() || !isolated_portrait_ready()) return;
         if (const auto candidate = portraits_.next_render_candidate(*snapshot, now, cancellation_.token(), true)) {
+            const auto& label = candidate->actor_name.empty() ? candidate->key : candidate->actor_name;
             if (auto_isolated_portrait_.begin(candidate->actor.form, candidate->actor.base,
                                               candidate->refresh ? 1U : 0U)) {
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                REX::INFO("SYNTH AutoPortraits: starting Afterglow render for {} (ref={:08X} base={:08X} refresh={})",
+                    label, candidate->actor.form, candidate->actor.base, candidate->refresh);
+#endif
                 auto_portrait_pending_ = PendingAutoPortrait{
-                    candidate->key, candidate->actor, snapshot,
+                    candidate->key, label, candidate->actor, snapshot,
                     cancellation_.token().generation().value(), now + std::chrono::seconds{11}, {}};
             } else {
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                REX::WARN("SYNTH AutoPortraits: Afterglow begin() rejected for {} (ref={:08X} base={:08X})",
+                    label, candidate->actor.form, candidate->actor.base);
+#endif
                 portraits_.finish_render(candidate->key, false, {}, now);
             }
         }
@@ -4498,20 +4635,42 @@ private:
     std::mutex hide_subtitle_mutex_;
     core::CancellationToken hide_subtitle_turn_;
     std::atomic_bool ack_flush_queued_{false};
+    void log_auto_portraits_gate_once(std::string_view reason) {
+        if (auto_portraits_gate_logged_ == reason) return;
+        auto_portraits_gate_logged_ = std::string{reason};
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+        REX::INFO("SYNTH AutoPortraits: gated off ({})", reason);
+#endif
+    }
+
     // Game-thread Afterglow pump for automatic NPC portraits (never takes raw window screenshots).
     void pump_auto_portrait(std::uint64_t generation, runtime::IFalloutRuntime& runtime) noexcept {
         if (!auto_portrait_pending_) return;
         const auto now = core::SnapshotClock::now();
-        const auto abort = [&](bool succeeded = false) {
+        const auto abort = [&](bool succeeded = false, const char* reason = "") {
             const auto key = auto_portrait_pending_->key;
+            const auto name = auto_portrait_pending_->actor_name;
+            const auto form = auto_portrait_pending_->actor.form;
             auto_isolated_portrait_.reset();
             auto_portrait_pending_.reset();
             portraits_.finish_render(key, succeeded, {}, now);
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+            if (succeeded) {
+                REX::INFO("SYNTH AutoPortraits: uploaded isolated headshot for {} (ref={:08X})", name, form);
+            } else if (reason && *reason) {
+                REX::WARN("SYNTH AutoPortraits: aborted Afterglow headshot for {} (ref={:08X} reason={})",
+                    name, form, reason);
+            }
+#else
+            (void)name;
+            (void)form;
+            (void)reason;
+#endif
         };
         if (terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire) ||
             halting_.load(std::memory_order_acquire) || menu_open_.load(std::memory_order_acquire) ||
             auto_portrait_pending_->generation != generation || now >= auto_portrait_pending_->deadline) {
-            abort(false);
+            abort(false, now >= auto_portrait_pending_->deadline ? "timeout" : "interrupted");
             return;
         }
         try {
@@ -4520,18 +4679,18 @@ private:
                 const auto state = auto_isolated_portrait_.poll(pixels);
                 if (state == IsolatedPortrait::State::pending) return;
                 if (state != IsolatedPortrait::State::ready) {
-                    abort(false);
+                    abort(false, state == IsolatedPortrait::State::failed ? "afterglow_failed" : "afterglow_stale");
                     return;
                 }
                 auto_portrait_pending_->encoded = encode_isolated_portrait(
                     std::move(pixels), dialogue_.background_turn(), auto_portrait_pending_->deadline);
-                if (!auto_portrait_pending_->encoded.valid()) abort(false);
+                if (!auto_portrait_pending_->encoded.valid()) abort(false, "encode_queue_rejected");
                 return;
             }
             if (auto_portrait_pending_->encoded.wait_for(std::chrono::seconds{0}) != std::future_status::ready) return;
             auto image = auto_portrait_pending_->encoded.get();
             if (!image || !auto_isolated_portrait_.current() || !isolated_portrait_ready()) {
-                abort(false);
+                abort(false, !image ? "encode_empty" : "stale_after_encode");
                 return;
             }
             auto snapshot = runtime.capture_snapshot(now);
@@ -4556,9 +4715,9 @@ private:
                     [](std::string) { return core::CancellationToken{}; },
                     dialogue_.background_turn(), nullptr, std::move(frame));
             }
-            abort(submitted);
+            abort(submitted, submitted ? "" : (subject ? "upload_submit_rejected" : "subject_left_snapshot"));
         } catch (...) {
-            abort(false);
+            abort(false, "exception");
         }
     }
 
@@ -4606,6 +4765,7 @@ private:
     AutoPortraits portraits_;
     struct PendingAutoPortrait final {
         std::string key;
+        std::string actor_name;
         AutoPortraits::Actor actor;
         Snapshot snapshot;
         std::uint64_t generation{};
@@ -4614,6 +4774,7 @@ private:
     };
     IsolatedPortrait auto_isolated_portrait_;
     std::optional<PendingAutoPortrait> auto_portrait_pending_;
+    std::string auto_portraits_gate_logged_;
     bool looks_menu_was_open_{};
     bool line_sent_while_composing_{};
     std::string next_speech_mode_;
@@ -4624,6 +4785,10 @@ private:
     std::atomic_bool player_portrait_probing_{};
     std::atomic_bool player_portrait_needed_{};
     core::SnapshotClock::time_point player_portrait_next_probe_{};
+    int player_portrait_failures_{};
+    core::SnapshotClock::time_point player_portrait_backoff_until_{};
+    std::string player_portrait_last_unready_reason_;
+    core::SnapshotClock::time_point player_portrait_next_unready_log_{};
     // Game thread: whether a game menu (the Pip-Boy included) was open last frame; Use PipVision never captures then.
     std::atomic_bool menu_open_{};
     // Game-thread-only postcombat remark: a child of the turn token, so input and load cancel it too.

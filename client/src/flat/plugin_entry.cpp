@@ -2684,7 +2684,10 @@ void pump_runtime_impl(bool& dub_checked) {
                 if (state == IsolatedPortrait::State::failed && !isolated_portrait.current())
                     state = IsolatedPortrait::State::stale;
                 if (state == IsolatedPortrait::State::stale || (is_player && state == IsolatedPortrait::State::failed)) {
-                    REX::INFO("SYNTH PipVision: discarded {} isolated portrait", is_player ? "player" : "stale");
+                    const char* reason = state == IsolatedPortrait::State::failed ? "afterglow_failed" : "stale";
+                    REX::INFO("SYNTH PipVision: discarded {} isolated portrait (state={})",
+                        is_player ? "player" : "stale", reason);
+                    if (is_player) session->on_player_portrait_result(false, reason, now);
                     drop_pip_vision_capture();
                 } else if (state == IsolatedPortrait::State::ready) {
                     pending.isolated = false;
@@ -2783,10 +2786,18 @@ void pump_runtime_impl(bool& dub_checked) {
                     const auto* base = player->GetNPC();
                     const auto player_ref = player->GetFormID();
                     const auto player_base = base ? base->GetFormID() : 0x00000007U;
+                    const auto readiness = IsolatedPortrait::inspect_player();
                     if (player_ref != 0 && player_base != 0 && isolated_portrait.begin(player_ref, player_base)) {
-                        REX::INFO("SYNTH PipVision: automatic isolated player portrait queued via Afterglow");
+                        REX::INFO("SYNTH PipVision: automatic isolated player portrait queued via Afterglow "
+                                  "(ref={:08X} base={:08X} camera={} radius={:.1f})",
+                            player_ref, player_base, readiness.camera_state, readiness.state.bound_radius);
                         pip_vision_pending = PendingPipVision{"player_portrait", std::nullopt, session.get(),
                             runtime->generation().value(), 0, now + std::chrono::seconds{11}, false, true};
+                    } else {
+                        REX::WARN("SYNTH PipVision: Afterglow begin() rejected player portrait "
+                                  "(ref={:08X} base={:08X} camera={} radius={:.1f} reason={})",
+                            player_ref, player_base, readiness.camera_state, readiness.state.bound_radius, readiness.reason);
+                        session->on_player_portrait_result(false, "afterglow_begin_rejected", now);
                     }
                 }
             }
@@ -2829,7 +2840,10 @@ void pump_runtime_impl(bool& dub_checked) {
                         REX::INFO("SYNTH PipVision: discarded stale encoded player portrait");
                         return false;
                     };
-                    (void)session->submit_player_portrait(std::move(snapshot), std::move(frame));
+                    const bool ok = session->submit_player_portrait(std::move(snapshot), std::move(frame));
+                    session->on_player_portrait_result(ok, ok ? "submitted" : "submit_rejected", now);
+                } else {
+                    session->on_player_portrait_result(false, "encoded_empty", now);
                 }
             } else if (*pip_vision_mode == "npc_describe") {
                 session->capture_npc_look(std::move(snapshot));

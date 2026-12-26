@@ -38,6 +38,9 @@ public:
     static constexpr double MAX_DISTANCE = 4096.0;
     static constexpr auto CHECK_INTERVAL = std::chrono::milliseconds{1000};
     static constexpr auto AUTOMATIC_PAUSE = std::chrono::seconds{15};
+    static constexpr auto NEWCOMER_SETTLE = std::chrono::seconds{5};
+    static constexpr auto RECHECK_INTERVAL = std::chrono::seconds{20};
+    static constexpr auto UNREGISTERED_RECHECK_INTERVAL = std::chrono::seconds{60};
     static constexpr auto pause = AUTOMATIC_PAUSE;
     static constexpr std::size_t BATCH_SIZE = 8;
     static constexpr auto REFRESH_TIMEOUT = std::chrono::seconds{30};
@@ -45,15 +48,46 @@ public:
 
     struct Check final {
         std::string key;
+        std::string actor_name;
         Actor actor;
         core::SceneIdentity scene;
         Clock::time_point deadline;
         std::string playthrough;
-        std::atomic_bool missing{}, present{};
+        std::atomic_bool missing{}, present{}, refresh{}, unregistered{}, failed{};
+        mutable std::mutex result_mutex;
+        std::string image_id;
+
+        void mark_present(std::string id, bool wants_refresh = false) {
+            {
+                std::scoped_lock lock{result_mutex};
+                image_id = std::move(id);
+            }
+            if (wants_refresh) refresh.store(true, std::memory_order_release);
+            present.store(true, std::memory_order_release);
+        }
+
+        void mark_missing(bool wants_refresh = false) noexcept {
+            if (wants_refresh) refresh.store(true, std::memory_order_release);
+            missing.store(true, std::memory_order_release);
+        }
+
+        void mark_unregistered() noexcept {
+            unregistered.store(true, std::memory_order_release);
+        }
+
+        void mark_failed() noexcept {
+            failed.store(true, std::memory_order_release);
+        }
+
+        [[nodiscard]] std::string stored_image_id() const {
+            std::scoped_lock lock{result_mutex};
+            return image_id;
+        }
     };
 
     struct Candidate final {
         std::string key;
+        std::string actor_name;
         Actor actor;
         bool refresh{};
     };
@@ -159,27 +193,45 @@ public:
     // Game thread: enroll every eligible nearby NPC (not just the crosshair target) into the
     // waiting queue, absorb completed server presence checks, and return at most one check job
     // for an unchecked actor so we can verify whether it lacks a portrait on the server.
+    // Does not require MenuPanels/dialogue scene lockstep (CHIM 4 AutoPortraits parity).
     [[nodiscard]] std::shared_ptr<Check> observe(const core::RuntimeSnapshot& snapshot, Clock::time_point now,
                                                  const core::CancellationToken& session) {
         std::scoped_lock lock{mutex_};
         if (!enabled_ || snapshot.player().in_combat() || session.is_cancelled() ||
             snapshot.generation() != session.generation() ||
-            snapshot.variant() != core::RuntimeVariant::flat || !snapshot.world() || !snapshot.world()->scene) {
+            snapshot.variant() != core::RuntimeVariant::flat) {
             return {};
         }
 
         // Absorb completed server check before scheduling another.
         if (check_) {
             if (check_->present.load(std::memory_order_acquire)) {
-                images_[check_->key] = "present";
+                auto id = check_->stored_image_id();
+                images_[check_->key] = id.empty() ? std::string{"present"} : std::move(id);
                 waiting_.erase(check_->key);
+                if (check_->refresh.load(std::memory_order_acquire) &&
+                    std::none_of(refreshes_.begin(), refreshes_.end(),
+                                 [&](const auto& queued) { return queued.first == check_->key; })) {
+                    refreshes_.emplace_back(check_->key, now + REFRESH_TIMEOUT);
+                }
                 cancel_locked();
             } else if (check_->missing.load(std::memory_order_acquire)) {
                 if (auto it = waiting_.find(check_->key); it != waiting_.end()) {
                     it->second.confirmed_missing = true;
                 }
+                if (check_->refresh.load(std::memory_order_acquire) &&
+                    std::none_of(refreshes_.begin(), refreshes_.end(),
+                                 [&](const auto& queued) { return queued.first == check_->key; })) {
+                    refreshes_.emplace_back(check_->key, now + REFRESH_TIMEOUT);
+                }
                 cancel_locked();
-            } else if (now >= check_->deadline) {
+            } else if (check_->unregistered.load(std::memory_order_acquire)) {
+                if (auto it = waiting_.find(check_->key); it != waiting_.end()) {
+                    // Defer unregistered NPCs longer without burning render attempts.
+                    it->second.next_status_check_at = now + UNREGISTERED_RECHECK_INTERVAL;
+                }
+                cancel_locked();
+            } else if (check_->failed.load(std::memory_order_acquire) || now >= check_->deadline) {
                 cancel_locked();
             }
         }
@@ -195,15 +247,18 @@ public:
             auto it = waiting_.find(key);
             if (it == waiting_.end()) {
                 if (waiting_.size() >= MAX_WAITING) continue;
-                waiting_.emplace(key, PendingPortrait{0, now + AUTOMATIC_PAUSE, false, std::move(id)});
+                waiting_.emplace(key, PendingPortrait{0, now + NEWCOMER_SETTLE, false, std::move(id), actor.name()});
             } else {
                 if (it->second.actor != id) {
                     it->second.actor = std::move(id);
                 }
+                if (!actor.name().empty()) {
+                    it->second.actor_name = actor.name();
+                }
             }
         }
 
-        // Only one server missing-check runs at a time.
+        // Only one server status check runs at a time.
         if (check_) return {};
 
         // Pick one nearby actor in waiting_ whose portrait status hasn't been checked with the server yet.
@@ -218,7 +273,7 @@ public:
             const auto it = waiting_.find(key);
             const bool check_due = it != waiting_.end() && !it->second.confirmed_missing &&
                 it->second.attempts < MAX_ATTEMPTS &&
-                (it->second.checked_at == Clock::time_point{} || now >= it->second.checked_at + std::chrono::seconds{20});
+                (it->second.next_status_check_at == Clock::time_point{} || now >= it->second.next_status_check_at);
             if (!check_due) {
                 continue;
             }
@@ -231,13 +286,16 @@ public:
         if (!to_check) return {};
 
         const auto key = actor_key(*to_check);
-        waiting_[key].checked_at = now;
+        waiting_[key].next_status_check_at = now + RECHECK_INTERVAL;
         source_.emplace(session);
         check_ = std::make_shared<Check>();
         check_->key = key;
+        check_->actor_name = to_check->name();
         check_->actor = Actor{to_check->form_id(), to_check->base_form_id(),
                               to_check->origin_plugin(), to_check->base_origin_plugin(), {}};
-        check_->scene = *snapshot.world()->scene;
+        if (snapshot.world() && snapshot.world()->scene) {
+            check_->scene = *snapshot.world()->scene;
+        }
         check_->playthrough = snapshot.player().playthrough_id();
         check_->deadline = now + std::chrono::seconds{8};
         return check_;
@@ -277,8 +335,9 @@ public:
             const auto key = refreshes_.front().first;
             if (const auto* live = find_live(key)) {
                 refreshes_.pop_front();
-                return Candidate{key, Actor{live->form_id(), live->base_form_id(),
-                                            live->origin_plugin(), live->base_origin_plugin(), {}}, true};
+                return Candidate{key, live->name(),
+                                 Actor{live->form_id(), live->base_form_id(),
+                                       live->origin_plugin(), live->base_origin_plugin(), {}}, true};
             }
             return std::nullopt;
         }
@@ -309,8 +368,9 @@ public:
 
         for (const auto& key : batch) {
             if (const auto* live = find_live(key)) {
-                return Candidate{key, Actor{live->form_id(), live->base_form_id(),
-                                            live->origin_plugin(), live->base_origin_plugin(), {}}, false};
+                return Candidate{key, live->name(),
+                                 Actor{live->form_id(), live->base_form_id(),
+                                       live->origin_plugin(), live->base_origin_plugin(), {}}, false};
             }
         }
         return std::nullopt;
@@ -356,7 +416,8 @@ private:
         Clock::time_point ready_at{};
         bool confirmed_missing{};
         Actor actor;
-        Clock::time_point checked_at{};
+        std::string actor_name;
+        Clock::time_point next_status_check_at{};
     };
 
     void cancel_locked() noexcept {
