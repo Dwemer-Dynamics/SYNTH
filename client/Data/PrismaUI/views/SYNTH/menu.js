@@ -1192,7 +1192,7 @@
         if (groupTools) groupTools.hidden = true;
         byId('composer').hidden = false;
         message.disabled = byId('send').disabled = true;
-        message.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
+        updateChatPlaceholder();
         const empty = document.createElement('li');
         empty.className = 'scene-empty';
         empty.textContent = 'No NPCs nearby.';
@@ -1232,22 +1232,19 @@
         if (currentChatMode === 'NARRATOR') {
             recipient.textContent = recipient.title = 'The Narrator';
             recipient.classList.remove('is-nobody');
-            message.placeholder = 'Say something to The Narrator...';
         } else if (currentChatMode === 'INJECTION_LOG') {
             recipient.textContent = recipient.title = 'Context Log';
             recipient.classList.remove('is-nobody');
-            message.placeholder = 'Log a context note...';
         } else if (currentAudience === 'everyone') {
             recipient.textContent = recipient.title = 'Everyone';
             recipient.classList.remove('is-nobody');
-            message.placeholder = 'Say something to everyone nearby...';
         } else if (narratorChat) {
             return syncNarratorChat();
         } else {
             recipient.textContent = recipient.title = 'Nobody';
             recipient.classList.add('is-nobody');
-            message.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
         }
+        updateChatPlaceholder();
         syncControls();
     }
 
@@ -1260,12 +1257,9 @@
         recipient.textContent = recipient.title = answering || 'Nobody';
         recipient.classList.toggle('is-nobody', !answering);
         const available = narratorTab.available();
-        message.placeholder = answering ? 'Say something to ' + answering + '...' : available === false ?
-            'Nobody nearby can hear you. Look at an NPC and open the chat again.' : narratorTab.empty() ?
-            'Nobody nearby can hear you. Create a narrator under Edit Narrators, then Make Active.' :
-            'Nobody nearby can hear you. Press Talk on a narrator to speak to it.';
         // A server without the narrator keeps the plain no-target state.
         if (available === false && byId('show-npcs').getAttribute('aria-pressed') !== 'true') showDescription(false);
+        updateChatPlaceholder();
         syncControls();
     }
 
@@ -2570,13 +2564,30 @@
     function updateChatPlaceholder() {
         const directorChip = byId('chat-director-chip');
         if (directorChip) directorChip.hidden = hypnosisArmed || smartWaitArmed || currentChatMode !== 'DIRECTOR';
+        const activeObj = selectedObject > 0 ? objectChoices.find(item => item.oid === selectedObject) : null;
         const targetName = chatTargetLabel();
+        const hasNpcListener = sceneRows.length > 0 || Boolean(session?.name);
         if (hypnosisArmed) {
             message.placeholder = 'Describe who ' + hypnosisName() + ' becomes.';
         } else if (smartWaitArmed) {
-            message.placeholder = 'Describe what happens while you wait. Enter opens the Wait menu.';
-        } else if (currentChatMode === 'DIRECTOR') {
-            message.placeholder = 'Give the NPCs a Director instruction. Enter sends it; Send sends a normal line.';
+            message.placeholder = 'Describe what you do while waiting...';
+        } else if (activeObj) {
+            message.placeholder = 'Say something to ' + activeObj.name + '...';
+        } else if (nobodyChat || (!hasNpcListener && !isUntargetedSendMode() && !narratorChat)) {
+            message.placeholder = 'Nobody nearby can hear you. Look at an NPC and open the chat again.';
+        } else if (!sceneRows.length && currentChatMode === 'NARRATOR') {
+            message.placeholder = 'Say something to The Narrator...';
+        } else if (!sceneRows.length && currentChatMode === 'INJECTION_LOG') {
+            message.placeholder = 'Log a context note...';
+        } else if (!sceneRows.length && currentAudience === 'everyone') {
+            message.placeholder = 'Say something to everyone nearby...';
+        } else if (!sceneRows.length && narratorChat) {
+            const answering = narratorTab.answering();
+            const available = narratorTab.available();
+            message.placeholder = answering ? 'Say something to ' + answering + '...' : available === false ?
+                'Nobody nearby can hear you. Look at an NPC and open the chat again.' : narratorTab.empty() ?
+                'Nobody nearby can hear you. Create a narrator under Edit Narrators, then Make Active.' :
+                'Nobody nearby can hear you. Press Talk on a narrator to speak to it.';
         } else if (oneShotSpeech === 'WHISPER') {
             message.placeholder = 'Whisper something to ' + (targetName || 'the NPCs') + '...';
         } else if (oneShotSpeech === 'CLOSE') {
@@ -2585,6 +2596,8 @@
             message.placeholder = 'Shout something to ' + (targetName || 'the NPCs') + '...';
         } else if (currentChatMode === 'CHEATMODE') {
             message.placeholder = 'Cheat Mode: say what ' + (targetName || 'the NPC') + ' feels, says or does. Enter sends.';
+        } else if (targetName) {
+            message.placeholder = 'Say something to ' + targetName + '...';
         } else {
             message.placeholder = 'Say something...';
         }
@@ -2609,7 +2622,7 @@
         smartWaitArmed = Boolean(armed) && Boolean(session);
         if (smartWaitArmed) hypnosisArmed = false;
         updateChatPlaceholder();
-        if (smartWaitArmed) status.textContent = 'Smart Wait: describe what happens while you wait. Enter opens the Wait menu.';
+        if (smartWaitArmed) status.textContent = 'Smart Wait: describe what you do while waiting, then wait in game.';
     }
 
     function showHypnosis(value) {
@@ -2958,6 +2971,7 @@
         if (can('standingNoteRead')) readNote();
         byId('context-bar').hidden = false;
         if (!hasNpcTarget && !narratorChat) syncUntargetedChat();
+        else updateChatPlaceholder();
         syncControls();
     }
 
@@ -3408,6 +3422,7 @@
         if (!pendingGroup) groupFocus = null;
         byId('group-end').hidden = !memberCount;
         if (memberCount !== names.length) byId('group-hint').textContent = 'Some members are unavailable. End group or choose Talk.';
+        updateChatPlaceholder();
         syncControls();
         byId('chat-target-list').querySelectorAll('.scene-row').forEach(row => {
             const id = Number(row.dataset.rid);
@@ -3498,6 +3513,7 @@
             } else row.append(avatar, label, metres, button);
             list.append(row);
         }
+        updateChatPlaceholder();
         syncControls();
         if (['profile', 'lifeProfile'].includes(destination) && can('profileRefresh')) {
             list.querySelector('[data-rid="1"] .scene-profile').click();
@@ -3516,7 +3532,7 @@
             const recipient = byId('recipient');
             recipient.textContent = recipient.title = activeObj.name;
             recipient.classList.remove('is-nobody');
-            message.placeholder = 'Say something to ' + activeObj.name + '...';
+            updateChatPlaceholder();
             byId('composer').hidden = false;
         } else if (!sceneRows.length && !chat.hidden) {
             if (session?.type === 'chatSetTarget') syncUntargetedChat();
@@ -3742,18 +3758,7 @@
             button.disabled = !can(key);
             button.onclick = () => editProfile('profileSetting', {setting: key, enabled: !on});
         }
-        const randomHint = byId('profile-random-hint');
-        if (randomHint) {
-            if (data.rotateMode === false) {
-                randomHint.textContent = 'Set Model to Random to use this.';
-                randomHint.hidden = false;
-            } else if (!can('random') || data.locked) {
-                randomHint.textContent = 'Read-only in this menu.';
-                randomHint.hidden = false;
-            } else {
-                randomHint.hidden = true;
-            }
-        }
+        byId('profile-random-hint').hidden = can('random') && !data.locked;
         const connectors = byId('profile-connectors');
         connectors.replaceChildren();
         for (const item of Array.isArray(data.connectors) ? data.connectors : []) {
@@ -3896,6 +3901,7 @@
             delivery.value = 'STANDARD';
             markChip(delivery);
         }
+        updateChatPlaceholder();
     }
 
     function send(selected = 0, suggestionText = '') {

@@ -457,7 +457,7 @@ async function runSuite() {
                     generation: '1',
                     token: 'tok-master-1',
                     modVersion: '0.9.0-rig',
-                    server: { connected: true, label: 'Connected' },
+                    server: true,
                     npc: {
                         name: 'Piper Wright',
                         race: 'Human',
@@ -475,9 +475,7 @@ async function runSuite() {
                         'initializeUtilities', 'locationUtilities', 'mapTiles', 'questStopUtilities',
                         'browserHome', 'serverPlayer', 'plugins', 'contextCorner', 'infoHudCorner', 'infoHud',
                         'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow', 'npcDeactivate',
-                        'profileRefresh', 'standingNoteRead', 'standingNoteSave', 'standingNoteClear',
-                        'controlSet', 'chatAdvanced', 'chatContinue', 'chatHalt', 'manualGroup', 'narrator', 'send',
-                        'lineDelete', 'bgl'
+                        'profileRefresh'
                     ]
                 });
                 // Reply to automatic hudCorners request
@@ -501,9 +499,12 @@ async function runSuite() {
                 const hudCollapsedByDefault = hudDetails ? !hudDetails.open : false;
                 if (hudDetails) hudDetails.open = true;
                 const utilBtn = document.getElementById('utilities-button');
+                const serverEl = document.getElementById('master-menu-server');
                 return {
                     masterHidden: document.getElementById('master-modal').hidden,
                     wheelHidden: document.getElementById('npc-wheel').hidden,
+                    serverText: serverEl ? serverEl.textContent.trim() : '',
+                    serverOffline: serverEl ? serverEl.classList.contains('offline') : true,
                     tiles: Array.from(document.querySelectorAll('#shortcuts .setting-btn')).map(b => b.textContent.trim()),
                     hasSettingsBtn: Boolean(document.getElementById('master-settings-button')),
                     hasPlayerBtn: Boolean(document.getElementById('player-button')),
@@ -516,17 +517,18 @@ async function runSuite() {
                 };
             })()`);
             assert(!info.masterHidden, 'Master Menu should be visible');
+            assert(info.serverText === 'Connected' && !info.serverOffline, `Expected Connected state, got '${info.serverText}' (offline=${info.serverOffline})`);
             assert(info.tiles.length === 12, `Expected 12 Master Menu tiles, got ${info.tiles.length}: ${info.tiles.join(', ')}`);
             assert(info.hasSettingsBtn, 'Master Menu missing Settings header button');
             assert(info.hasPlayerBtn, 'Master Menu missing Player header button');
             assert(!info.hudHidden, 'HUD Layout details should be visible');
             assert(info.hudCollapsedByDefault, 'HUD Layout should start collapsed by default');
             assert(info.utilHelp.includes('Initialize SYNTH') && info.utilHelp.includes('map tiles'), `Utilities help copy stale: ${info.utilHelp}`);
-            assert(info.utilIcon.startsWith('M20 4l-4 4'), `Utilities tile icon should be CHIM 4 wrench, got: ${info.utilIcon}`);
+            assert(info.utilIcon.startsWith('M20 4l-4 4'), `Utilities tile icon should be wrench path, got: ${info.utilIcon}`);
             assert(info.contextCornerVal === '1' && info.infoHudCornerVal === '0', 'HUD corner values mismatch');
             await snap('01-master-menu.png');
 
-            // Verify fixed 12-tile grid even when aiming at an INACTIVE NPC (Chat & Interact disabled, NOT hidden!)
+            // Verify Chat & Interact disabled (not hidden) for an inactive NPC, plus Not connected boolean server state
             const inactiveCheck = await cdp.evalJs(`(() => {
                 const opening = String(++window.__openSeq);
                 window.__sendToPage({
@@ -535,7 +537,7 @@ async function runSuite() {
                     generation: '1',
                     token: 'tok-master-inactive',
                     modVersion: '0.9.0-rig',
-                    server: { connected: true, label: 'Connected' },
+                    server: false,
                     openMaster: true,
                     npc: {
                         name: 'Settler',
@@ -559,6 +561,9 @@ async function runSuite() {
                 const tiles = Array.from(document.querySelectorAll('#shortcuts .setting-btn'));
                 const chatTile = document.getElementById('synth-chat-button');
                 const interactTile = document.getElementById('interact-button');
+                const offlineEl = document.getElementById('master-menu-server');
+                const offlineText = offlineEl ? offlineEl.textContent.trim() : '';
+                const offlineClass = offlineEl ? offlineEl.classList.contains('offline') : false;
                 // Also verify NPC Wheel keeps all 6 core slots with aria-disabled="true" for unavailable slots!
                 document.getElementById('target').click();
                 const visibleMainSlots = Array.from(document.querySelectorAll('#npc-wheel .npc-slot:not([data-other]):not([hidden])'));
@@ -572,7 +577,7 @@ async function runSuite() {
                     generation: '1',
                     token: 'tok-master-1',
                     modVersion: '0.9.0-rig',
-                    server: { connected: true, label: 'Connected' },
+                    server: true,
                     openMaster: true,
                     npc: {
                         name: 'Piper Wright',
@@ -591,21 +596,22 @@ async function runSuite() {
                         'initializeUtilities', 'locationUtilities', 'mapTiles', 'questStopUtilities',
                         'browserHome', 'serverPlayer', 'plugins', 'contextCorner', 'infoHudCorner', 'infoHud',
                         'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow', 'npcDeactivate',
-                        'profileRefresh', 'standingNoteRead', 'standingNoteSave', 'standingNoteClear',
-                        'controlSet', 'chatAdvanced', 'chatContinue', 'chatHalt', 'manualGroup', 'narrator', 'send',
-                        'lineDelete', 'bgl'
+                        'profileRefresh'
                     ]
                 });
                 return {
                     tileCount: tiles.length,
                     chatDisabled: Boolean(chatTile && chatTile.disabled),
                     interactDisabled: Boolean(interactTile && interactTile.disabled),
+                    offlineText,
+                    offlineClass,
                     wheelSlotCount: visibleMainSlots.length,
                     wheelDisabledCount: disabledMainSlots.length,
                 };
             })()`);
             assert(inactiveCheck.tileCount === 12, `Inactive NPC Master Menu collapsed to ${inactiveCheck.tileCount} tiles (expected 12)`);
             assert(inactiveCheck.chatDisabled && inactiveCheck.interactDisabled, 'Chat & Interact tiles should be disabled for inactive NPC');
+            assert(inactiveCheck.offlineText === 'Not connected' && inactiveCheck.offlineClass, `Expected Not connected offline state, got '${inactiveCheck.offlineText}' (offline=${inactiveCheck.offlineClass})`);
             assert(inactiveCheck.wheelSlotCount === 6, `Inactive NPC Wheel collapsed to ${inactiveCheck.wheelSlotCount} sectors (expected 6)`);
             assert(inactiveCheck.wheelDisabledCount === 5, `Expected 5 disabled sectors on inactive NPC Wheel, got ${inactiveCheck.wheelDisabledCount}`);
         });
@@ -942,6 +948,7 @@ async function runSuite() {
                     modes: [
                         { value: 'STANDARD', label: 'Talk' },
                         { value: 'DIRECTOR', label: 'Director' },
+                        { value: 'CHEATMODE', label: 'Cheat Mode' },
                         { value: 'NARRATOR', label: 'Narrator' },
                     ],
                     mood: 'neutral',
@@ -974,11 +981,122 @@ async function runSuite() {
                 if (document.getElementById('chat-scene-drawer').hidden) document.getElementById('chat-scene-toggle').click();
                 if (document.getElementById('chat-advanced-drawer').hidden) document.getElementById('chat-advanced-toggle').click();
 
-                // Verify Hypnosis double-Enter safety guard (before triggering a pending controlSet)
+                // Verify placeholder transitions across targets, speech, modes, and Item NPCs
+                const chatInput = document.getElementById('chat-input');
                 const modeSel = document.getElementById('chat-mode');
+                const speechSel = document.getElementById('chat-speech');
+                const placeholders = {
+                    defaultTarget: chatInput.placeholder,
+                };
+                // Switch listener to Nick Valentine (rid 2) via chatMembership
+                const talkBtns = document.querySelectorAll('#chat-target-list .scene-direct');
+                const beforeTalk2 = window.__commands.length;
+                talkBtns[1].click();
+                const talk2Cmd = window.__commands.slice(beforeTalk2).find(c => c.action === 'groupTalk');
+                if (talk2Cmd) {
+                    window.__sendToPage({
+                        type: 'chatMembership', opening, generation: '1', token: 'tok-master-1',
+                        request: talk2Cmd.request, accepted: true, automatic: false, listener: 2, members: [1, 2], memberCount: 2,
+                    });
+                }
+                placeholders.nickTarget = chatInput.placeholder;
+                // Switch to Auto (listener 0)
+                const beforeAuto = window.__commands.length;
+                document.getElementById('group-auto').click();
+                const autoCmd = window.__commands.slice(beforeAuto).find(c => c.action === 'groupAuto');
+                if (autoCmd) {
+                    window.__sendToPage({
+                        type: 'chatMembership', opening, generation: '1', token: 'tok-master-1',
+                        request: autoCmd.request, accepted: true, automatic: true, listener: 0, members: [1, 2], memberCount: 2,
+                    });
+                }
+                placeholders.autoTarget = chatInput.placeholder;
+                // Restore Piper Wright (listener 1)
+                const beforeTalk1 = window.__commands.length;
+                talkBtns[0].click();
+                const talk1Cmd = window.__commands.slice(beforeTalk1).find(c => c.action === 'groupTalk');
+                if (talk1Cmd) {
+                    window.__sendToPage({
+                        type: 'chatMembership', opening, generation: '1', token: 'tok-master-1',
+                        request: talk1Cmd.request, accepted: true, automatic: false, listener: 1, members: [1, 2], memberCount: 2,
+                    });
+                }
+                // One-shot Speech placeholders + auto-reset on send
+                speechSel.value = 'WHISPER'; speechSel.dispatchEvent(new Event('change', { bubbles: true }));
+                placeholders.whisper = chatInput.placeholder;
+                speechSel.value = 'CLOSE'; speechSel.dispatchEvent(new Event('change', { bubbles: true }));
+                placeholders.close = chatInput.placeholder;
+                speechSel.value = 'SHOUT'; speechSel.dispatchEvent(new Event('change', { bubbles: true }));
+                placeholders.shout = chatInput.placeholder;
+                chatInput.value = 'Watch out!';
+                const beforeShoutSend = window.__commands.length;
+                document.getElementById('send').click();
+                const shoutCmd = window.__commands.slice(beforeShoutSend).find(c => c.action === 'sendDirect');
+                placeholders.afterSpeechReset = chatInput.placeholder;
+                if (shoutCmd) {
+                    window.__sendToPage({
+                        type: 'chatSendResult', opening, generation: '1', token: 'tok-master-1',
+                        request: shoutCmd.request, outcome: 'accepted',
+                    });
+                }
+                // Item NPC placeholder preservation
+                window.__sendToPage({
+                    type: 'chatObjectState', opening, generation: '1', token: 'tok-master-1',
+                    objects: [{ oid: 1, name: 'Desk Fan', distance: 140, held: false, isPrivate: false }],
+                    selected: 1,
+                });
+                placeholders.itemNpc = chatInput.placeholder;
+                window.__sendToPage({
+                    type: 'chatObjectState', opening, generation: '1', token: 'tok-master-1',
+                    objects: [{ oid: 1, name: 'Desk Fan', distance: 140, held: false, isPrivate: false }],
+                    selected: 0,
+                });
+                // Smart Wait base copy
+                modeSel.value = 'smart-wait'; modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+                placeholders.smartWait = chatInput.placeholder;
+                placeholders.smartWaitStatus = document.getElementById('send-status').textContent;
+                modeSel.value = 'STANDARD'; modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+                // Cheat Mode placeholder
+                modeSel.value = 'CHEATMODE'; modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+                const cheatCtrl = [...window.__commands].reverse().find(m => m.action === 'controlSet');
+                if (cheatCtrl) {
+                    window.__sendToPage({
+                        type: 'chatSetControls', opening, generation: '1', token: 'tok-master-1',
+                        controlRequest: cheatCtrl.request, pending: false, mode: 'CHEATMODE',
+                        modes: [
+                            { value: 'STANDARD', label: 'Talk' },
+                            { value: 'DIRECTOR', label: 'Director' },
+                            { value: 'CHEATMODE', label: 'Cheat Mode' },
+                            { value: 'NARRATOR', label: 'Narrator' },
+                        ],
+                        mood: 'neutral', model: 'default', models: [{ value: 'default', label: 'Default LLM' }],
+                        vanillaDialogue: true,
+                        hypnosis: { offered: true, reason: '', undo: false, undoName: '', busy: false },
+                    });
+                }
+                placeholders.cheatMode = chatInput.placeholder;
+                modeSel.value = 'STANDARD'; modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+                const stdCtrl = [...window.__commands].reverse().find(m => m.action === 'controlSet');
+                if (stdCtrl) {
+                    window.__sendToPage({
+                        type: 'chatSetControls', opening, generation: '1', token: 'tok-master-1',
+                        controlRequest: stdCtrl.request, pending: false, mode: 'STANDARD',
+                        modes: [
+                            { value: 'STANDARD', label: 'Talk' },
+                            { value: 'DIRECTOR', label: 'Director' },
+                            { value: 'CHEATMODE', label: 'Cheat Mode' },
+                            { value: 'NARRATOR', label: 'Narrator' },
+                        ],
+                        mood: 'neutral', model: 'default', models: [{ value: 'default', label: 'Default LLM' }],
+                        vanillaDialogue: true,
+                        hypnosis: { offered: true, reason: '', undo: false, undoName: '', busy: false },
+                    });
+                }
+
+                // Verify Hypnosis double-Enter safety guard (before triggering a pending controlSet)
                 modeSel.value = 'hypnosis';
                 modeSel.dispatchEvent(new Event('change', { bubbles: true }));
-                const chatInput = document.getElementById('chat-input');
+                placeholders.hypnosis = chatInput.placeholder;
                 chatInput.value = 'Believe you are the Mayor of Diamond City.';
                 const beforeHyp = window.__commands.length;
                 document.getElementById('send').click();
@@ -1022,6 +1140,7 @@ async function runSuite() {
                         modes: [
                             { value: 'STANDARD', label: 'Talk' },
                             { value: 'DIRECTOR', label: 'Director' },
+                            { value: 'CHEATMODE', label: 'Cheat Mode' },
                             { value: 'NARRATOR', label: 'Narrator' },
                         ],
                         mood: 'neutral',
@@ -1051,6 +1170,7 @@ async function runSuite() {
                     hypSentFirstPress,
                     hypSentSecondPress,
                     hypConfirmMsg,
+                    placeholders,
                 };
             })()`);
 
@@ -1066,7 +1186,35 @@ async function runSuite() {
             assert(info.vanillaVisibleBefore && info.vanillaHiddenAfter, 'Vanilla Dialogue toggle did not immediately hide live .vanilla line');
             assert(!info.hypSentFirstPress && info.hypConfirmMsg === 'Press Enter again to hypnotise Piper Wright.', `Hypnosis double-Enter guard failed (${info.hypConfirmMsg})`);
             assert(info.hypSentSecondPress, 'Hypnosis did not dispatch on second Enter/Send press');
+            assert(info.placeholders.defaultTarget === 'Say something to Piper Wright...', `Default placeholder mismatch: ${info.placeholders.defaultTarget}`);
+            assert(info.placeholders.nickTarget === 'Say something to Nick Valentine...', `chatMembership target placeholder mismatch: ${info.placeholders.nickTarget}`);
+            assert(info.placeholders.autoTarget === 'Say something...', `Auto placeholder mismatch: ${info.placeholders.autoTarget}`);
+            assert(info.placeholders.whisper === 'Whisper something to Piper Wright...', `Whisper placeholder mismatch: ${info.placeholders.whisper}`);
+            assert(info.placeholders.close === 'Say something close to Piper Wright...', `Close placeholder mismatch: ${info.placeholders.close}`);
+            assert(info.placeholders.shout === 'Shout something to Piper Wright...', `Shout placeholder mismatch: ${info.placeholders.shout}`);
+            assert(info.placeholders.afterSpeechReset === 'Say something to Piper Wright...', `Placeholder did not reset after one-shot speech: ${info.placeholders.afterSpeechReset}`);
+            assert(info.placeholders.itemNpc === 'Say something to Desk Fan...', `Item NPC placeholder mismatch: ${info.placeholders.itemNpc}`);
+            assert(info.placeholders.smartWait === 'Describe what you do while waiting...', `Smart Wait placeholder mismatch: ${info.placeholders.smartWait}`);
+            assert(info.placeholders.smartWaitStatus === 'Smart Wait: describe what you do while waiting, then wait in game.', `Smart Wait status mismatch: ${info.placeholders.smartWaitStatus}`);
+            assert(info.placeholders.cheatMode === 'Cheat Mode: say what Piper Wright feels, says or does. Enter sends.', `Cheat Mode placeholder mismatch: ${info.placeholders.cheatMode}`);
+            assert(info.placeholders.hypnosis === 'Describe who Piper Wright becomes.', `Hypnosis placeholder mismatch: ${info.placeholders.hypnosis}`);
             await snap('04-chatbox.png');
+
+            // Verify nobody-listening placeholder takes precedence over Speech mode when no NPC can hear
+            const nobodyPlaceholder = await cdp.evalJs(`(() => {
+                const op = String(++window.__openSeq);
+                window.__sendToPage({
+                    type: 'masterMenuSetState', opening: op, generation: '1', token: 'tok-nobody',
+                    modVersion: '0.9.0-rig', server: true, openMaster: true, npc: null,
+                    capabilities: ['settings']
+                });
+                document.getElementById('synth-chat-button').click();
+                return document.getElementById('chat-input').placeholder;
+            })()`);
+            assert(
+                nobodyPlaceholder === 'Nobody nearby can hear you. Look at an NPC and open the chat again.',
+                `Nobody-listening placeholder mismatch: ${nobodyPlaceholder}`
+            );
         });
 
         // ---- 5. Utilities (6 Fallout cards including Build Map Tiles) ----
@@ -1080,7 +1228,7 @@ async function runSuite() {
                     generation: '1',
                     token: 'tok-util-1',
                     modVersion: '0.9.0-rig',
-                    server: { connected: true, label: 'Connected' },
+                    server: true,
                     capabilities: [
                         'voiceUtilities', 'initializeUtilities', 'locationUtilities', 'mapTiles',
                         'questStopUtilities', 'placeUtilities', 'characterCreator', 'backgroundLife',
@@ -1089,8 +1237,11 @@ async function runSuite() {
                     ]
                 });
                 document.getElementById('utilities-button').click();
-                // Show all 6 cards via native progress/state messages
-                window.__sendToPage({ type: 'mapTilesState', opening, generation: '1', token: 'tok-util-1', revision: 1, running: false, built: 64, total: 128, worldspace: 'Commonwealth', detail: '64 of 128 tiles built.' });
+                // Show all 6 cards via native progress/state messages (matching menu_bridge_codec.hpp fields)
+                window.__sendToPage({
+                    type: 'mapTilesState', opening, generation: '1', token: 'tok-util-1',
+                    running: false, done: 64, total: 128, ready: 60, uploaded: 4, message: '64 of 128 tiles built.'
+                });
                 window.__sendToPage({ type: 'voiceProgress', opening, generation: '1', token: 'tok-util-1', revision: 1, phase: 1, bulk: false, bulkPending: false, ready: 42, failed: 0, total: 42 });
                 window.__beforeMapCmds = window.__commands.length;
                 const visibleCards = Array.from(document.querySelectorAll('#tools-list .layout-card'))
@@ -1099,6 +1250,9 @@ async function runSuite() {
                 return {
                     utilitiesHidden: document.getElementById('utilities').hidden,
                     visibleCards,
+                    mapCounts: document.getElementById('map-tiles-counts').textContent.trim(),
+                    mapStatus: document.getElementById('map-tiles-status').textContent.trim(),
+                    mapBarWidth: document.getElementById('map-tiles-bar').style.width,
                 };
             })()`);
 
@@ -1112,6 +1266,9 @@ async function runSuite() {
             for (const card of ['init-card', 'locations-card', 'map-tiles-card', 'voice-card', 'quests-card', 'place-card']) {
                 assert(info.visibleCards.includes(card), `Utilities missing expected card: ${card} (saw: ${info.visibleCards.join(', ')})`);
             }
+            assert(info.mapCounts === '64 of 128 tiles · 60 ready · 4 uploaded', `mapTilesState counts mismatch: ${info.mapCounts}`);
+            assert(info.mapStatus === '64 of 128 tiles built.', `mapTilesState status mismatch: ${info.mapStatus}`);
+            assert(info.mapBarWidth === '50%', `mapTilesState bar width mismatch: ${info.mapBarWidth}`);
             assert(mapTilesCmdFired && mapTilesStillOpen, 'Build Map Tiles Start button did not fire mapTilesStart while staying open');
             await snap('05-utilities.png');
         });
@@ -1509,7 +1666,7 @@ async function runSuite() {
             assert(hudInfo.widthPx === 240, `status_hud.html ignored --synth-hud-width CSS variable (got ${hudInfo.widthPx}px)`);
             await snap('12-status-hud.png');
 
-            // Confirmation (trade + narrator + plugin kinds)
+            // Confirmation (native kinds: trade, payment, action)
             await cdp.navigate(viewUrl('confirmation.html'));
             await checkThemeZeroCsp('confirmation.html');
             const confirmOk = await cdp.evalJs(`(() => {
@@ -1520,27 +1677,27 @@ async function runSuite() {
                 const tradeOk = !document.getElementById('synth-confirmation').hidden &&
                     document.getElementById('confirmation-message').textContent.includes('Fusion Core');
                 window.synthConfirmationSetState(JSON.stringify({
-                    opening: '2', status: 'open', kind: 'narrator',
-                    message: 'Allow narrator action?'
+                    opening: '2', status: 'open', kind: 'payment',
+                    message: 'Give 100 caps to Piper?'
                 }));
-                const narratorOk = !document.getElementById('synth-confirmation').hidden &&
-                    !document.getElementById('confirmation-allow').hidden;
+                const paymentOk = !document.getElementById('synth-confirmation').hidden &&
+                    !document.getElementById('confirmation-give').hidden;
                 window.synthConfirmationSetState(JSON.stringify({
-                    opening: '3', status: 'open', kind: 'plugin',
-                    message: 'Allow plugin action?'
+                    opening: '3', status: 'open', kind: 'action',
+                    message: 'Allow this action?'
                 }));
-                const pluginOk = !document.getElementById('synth-confirmation').hidden &&
+                const actionOk = !document.getElementById('synth-confirmation').hidden &&
                     !document.getElementById('confirmation-allow').hidden;
-                return tradeOk && narratorOk && pluginOk;
+                return tradeOk && paymentOk && actionOk;
             })()`);
-            assert(confirmOk, 'confirmation.html failed for trade/narrator/plugin kinds');
+            assert(confirmOk, 'confirmation.html failed for trade/payment/action kinds');
             await snap('13-confirmation.png');
 
-            // Startup view (theme.js zero CSP + Default button)
+            // Startup view (theme.js zero CSP; no Startup Default button)
             await cdp.navigate(viewUrl('startup.html'));
             await checkThemeZeroCsp('startup.html');
-            const startupOk = await cdp.evalJs(`Boolean(document.getElementById('startup-default-api'))`);
-            assert(startupOk, 'startup.html missing Default reset button');
+            const startupDefaultAbsent = await cdp.evalJs(`!document.getElementById('startup-default-api')`);
+            assert(startupDefaultAbsent, 'startup.html should not have a Default button');
         });
 
         // ---- 11. In-Game Server Browser (browser.html CSP + .player-browser CSS + Player & Server Home framing) ----

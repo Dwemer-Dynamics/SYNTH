@@ -627,7 +627,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     border-top: 1px solid var(--frame);
     padding: 8px 12px;
 }
-.npc-actions button { flex: 1; padding: 4px 6px; }
+.advanced-body .npc-actions button { flex: 1; height: auto; min-height: 28px; padding: 4px 6px; line-height: 1.2; }
 #focus-chatbox-modal.pos-top { align-self: start; margin-top: min(1vh, 12px); }
 #focus-chatbox-modal.pos-bottom { align-self: end; margin-bottom: min(1vh, 12px); }
 .npc-wheel-caption, .npc-wheel-hints {

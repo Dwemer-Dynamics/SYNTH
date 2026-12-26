@@ -814,15 +814,50 @@
         };
         save.onclick = submit;
         resetDefault.onclick = () => {
-            if (!canReset()) return;
-            addressDraft = DEFAULT_SERVER_ADDRESS;
-            input.value = DEFAULT_SERVER_ADDRESS;
-            addressNote = null;
-            if (stored !== DEFAULT_SERVER_ADDRESS) send('address', '', DEFAULT_SERVER_ADDRESS);
-            else {
-                save.disabled = !ready();
-                resetDefault.disabled = !canReset();
-            }
+            if (!canReset() || review.open) return;
+            const titleEl = byId('review-title');
+            const summaryEl = byId('review-summary');
+            const listEl = review.querySelector('.review-list');
+            const moreEl = byId('review-more');
+            const keepBtn = byId('review-keep');
+            const discardBtn = byId('review-discard');
+            const prevTitle = titleEl.textContent;
+            const prevKeep = keepBtn.textContent;
+            const prevDiscard = discardBtn.textContent;
+            const restore = () => {
+                titleEl.textContent = prevTitle;
+                keepBtn.textContent = prevKeep;
+                discardBtn.textContent = prevDiscard;
+                if (listEl) listEl.hidden = false;
+            };
+            titleEl.textContent = 'Reset Address?';
+            summaryEl.textContent = 'Set Server back to ' + DEFAULT_SERVER_ADDRESS + '?';
+            if (listEl) listEl.hidden = true;
+            if (moreEl) moreEl.hidden = true;
+            keepBtn.textContent = 'Cancel';
+            discardBtn.textContent = 'Use Default';
+            keepBtn.onclick = () => {
+                review.close();
+                restore();
+            };
+            discardBtn.onclick = () => {
+                if (!review.open) return;
+                review.close();
+                restore();
+                if (!canReset()) return;
+                addressDraft = DEFAULT_SERVER_ADDRESS;
+                input.value = DEFAULT_SERVER_ADDRESS;
+                addressNote = null;
+                if (stored !== DEFAULT_SERVER_ADDRESS) send('address', '', DEFAULT_SERVER_ADDRESS);
+                else {
+                    save.disabled = !ready();
+                    resetDefault.disabled = !canReset();
+                }
+            };
+            review.addEventListener('close', restore, { once: true });
+            hideHelp();
+            review.showModal();
+            keepBtn.focus();
         };
         line.append(input, save, resetDefault);
         row.append(element('span', '', 'Server'), line);
@@ -2972,10 +3007,11 @@
             if (!review.open) return;
             review.close();
             restoreLabel();
+            if (onDiscard() === false) return;
             if (byId('history-text')) byId('history-text').value = '';
             npcEdit.draft.clear();
             npcEdit.voiceFilterDraft = null;
-            onDiscard();
+            if (npcEditor.open) updateNpcActions();
         };
         review.addEventListener('close', restoreLabel, { once: true });
         review.showModal();
@@ -3111,8 +3147,10 @@
         if (op === 'visit') {
             if (npcHasAnyDraft() || byId('history-text')?.value.trim()) {
                 return openNpcReview('Discard And Go To NPC', () => {
-                    if (sendNpcEditor('move', { base: npcEditRequest, op })) npcStatus('Closing Settings...');
+                    const sent = sendNpcEditor('move', { base: npcEditRequest, op });
+                    if (sent) npcStatus('Closing Settings...');
                     updateNpcActions();
+                    return sent;
                 });
             }
             if (sendNpcEditor('move', { base: npcEditRequest, op })) npcStatus('Closing Settings...');

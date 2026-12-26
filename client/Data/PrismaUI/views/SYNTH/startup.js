@@ -12,8 +12,6 @@
     const notice = document.getElementById('startup-notice');
     const address = document.getElementById('startup-api');
     const save = document.getElementById('startup-save-api');
-    const resetDefault = document.getElementById('startup-default-api');
-    const DEFAULT_SERVER_URL = 'http://127.0.0.1:8110/synth/';
     const incompatible = document.getElementById('startup-incompatible');
     const incompatibleMessage = document.getElementById('startup-incompatible-message');
     // Short state word plus one next step for the connection strip.
@@ -132,13 +130,6 @@
         notice.textContent = 'Saving...';
         post({action: 'saveAddress', token, request: ++request, address: address.value});
     };
-    if (resetDefault) {
-        resetDefault.onclick = () => {
-            if (!token || failed) return;
-            address.value = DEFAULT_SERVER_URL;
-            save.onclick();
-        };
-    }
     address.addEventListener('keydown', event => {
         if (!event.isComposing && (event.key === 'Enter' || event.keyCode === 13)) {
             event.preventDefault();
