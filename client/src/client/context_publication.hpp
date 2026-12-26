@@ -23,6 +23,7 @@
 #include "core/vr_native_context.hpp"
 #include "targeting/targeting.hpp"
 #include "core/task_lanes.hpp"
+#include "features/bgl/BglNavGraph.h"
 #include "voice/voice_sample_worker.hpp"
 
 #include <algorithm>
@@ -1485,6 +1486,8 @@ private:
                         }
                         quest_event_ready_.store(quest_events_enabled_ && client_.quest_events_ready(), std::memory_order_release);
                         notify_("SYNTH connected");
+                        features::bgl::BglNavGraph::instance().on_server_ready(
+                            configuration_.server.base_url, configuration_.server.connect_timeout_ms);
                         std::vector<std::string> voice_plugins;
                         for (const auto& plugin : snapshot->loaded_plugins()) voice_plugins.push_back(plugin.name);
                         voice_samples_.configure(std::move(voice_plugins));
