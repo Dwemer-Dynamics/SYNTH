@@ -52,10 +52,17 @@ function pockettts_insert_noise($inputString, $noiseArray) {
     return implode(' ', $words);
 }
 
+if (!defined('POCKETTTS_LEGACY_LOOPBACK_PORT')) {
+    define('POCKETTTS_LEGACY_LOOPBACK_PORT', 8024);
+}
+if (!defined('POCKETTTS_AUDIO_CPP_PORT')) {
+    define('POCKETTTS_AUDIO_CPP_PORT', 8086);
+}
+
 if (!function_exists('pockettts_normalize_endpoint_url')) {
     function pockettts_normalize_endpoint_url($url) {
         // Remove trailing slashes
-        $url = rtrim($url, '/');
+        $url = rtrim((string) $url, '/');
         return $url;
     }
 }
@@ -69,8 +76,119 @@ function pockettts_scalar_setting($key, $default = '') {
 	return $value !== '' ? $value : $default;
 }
 
+function pockettts_endpoint_state(?string $action = null, mixed $arg = null): mixed {
+	static $cache = [];
+	static $probeOverride = null;
+
+	if ($action === 'reset') {
+		$cache = [];
+		return null;
+	}
+	if ($action === 'set_probe') {
+		$probeOverride = is_callable($arg) ? $arg : null;
+		$cache = [];
+		return null;
+	}
+	if ($action === 'get_probe') {
+		return $probeOverride;
+	}
+	if ($action === 'get_cache') {
+		$key = (string) $arg;
+		$entry = $cache[$key] ?? null;
+		if (is_array($entry) && (microtime(true) - $entry['ts']) < 15.0) {
+			return $entry['endpoint'];
+		}
+		return null;
+	}
+	if ($action === 'set_cache' && is_array($arg)) {
+		$cache[(string) $arg['key']] = [
+			'endpoint' => (string) $arg['endpoint'],
+			'ts' => microtime(true),
+		];
+		return $arg['endpoint'];
+	}
+
+	return null;
+}
+
+function pockettts_reset_endpoint_cache(): void {
+	pockettts_endpoint_state('reset');
+}
+
+function pockettts_set_port_probe(?callable $probe): void {
+	pockettts_endpoint_state('set_probe', $probe);
+}
+
+function pockettts_tcp_port_open(string $host, int $port, float $timeoutSeconds = 0.2): bool {
+	$probe = pockettts_endpoint_state('get_probe');
+	if (is_callable($probe)) {
+		return (bool) $probe($host, $port);
+	}
+	$errno = 0;
+	$errstr = '';
+	$socket = @fsockopen($host, $port, $errno, $errstr, $timeoutSeconds);
+	if (is_resource($socket)) {
+		fclose($socket);
+		return true;
+	}
+	return false;
+}
+
+function pockettts_is_loopback_legacy_endpoint(string $endpoint): bool {
+	$normalized = pockettts_normalize_endpoint_url($endpoint);
+	if ($normalized === '') {
+		return false;
+	}
+	$parts = parse_url($normalized);
+	if (!is_array($parts)) {
+		return false;
+	}
+	$scheme = strtolower(strval($parts['scheme'] ?? ''));
+	$host = strtolower(strval($parts['host'] ?? ''));
+	$port = intval($parts['port'] ?? 0);
+	$path = rtrim(strval($parts['path'] ?? ''), '/');
+	if ($scheme !== 'http'
+		|| !in_array($host, ['127.0.0.1', 'localhost'], true)
+		|| $port !== POCKETTTS_LEGACY_LOOPBACK_PORT
+		|| isset($parts['user']) || isset($parts['pass'])
+		|| isset($parts['query']) || isset($parts['fragment'])) {
+		return false;
+	}
+
+	return $path === '' || $path === '/tts_to_audio';
+}
+
+// Resolves stale local Python PocketTTS (:8024) endpoints to DwemerDistro's local audio.cpp server (:8086)
+// whenever :8024 is not listening and :8086 is accepting connections. Cached briefly per process.
+function pockettts_effective_endpoint($endpoint = null, bool $forceRefresh = false): string {
+	$normalized = $endpoint === null
+		? pockettts_normalize_endpoint_url(pockettts_scalar_setting('endpoint', ''))
+		: pockettts_normalize_endpoint_url($endpoint);
+	if ($normalized === '' || !pockettts_is_loopback_legacy_endpoint($normalized)) {
+		return $normalized;
+	}
+	if (!$forceRefresh) {
+		$cached = pockettts_endpoint_state('get_cache', $normalized);
+		if (is_string($cached)) {
+			return $cached;
+		}
+	}
+
+	$resolved = $normalized;
+	if (!pockettts_tcp_port_open('127.0.0.1', POCKETTTS_LEGACY_LOOPBACK_PORT)
+		&& pockettts_tcp_port_open('127.0.0.1', POCKETTTS_AUDIO_CPP_PORT)) {
+		$resolved = 'http://127.0.0.1:' . POCKETTTS_AUDIO_CPP_PORT;
+		if (class_exists('Logger')) {
+			\Logger::info("PocketTTS loopback :8024 unavailable; routing to local audio.cpp endpoint {$resolved}");
+		}
+	}
+
+	pockettts_endpoint_state('set_cache', ['key' => $normalized, 'endpoint' => $resolved]);
+	return $resolved;
+}
+
 function pockettts_is_audio_cpp($endpoint = null) {
-	$endpoint = $endpoint === null ? pockettts_scalar_setting('endpoint', '') : pockettts_normalize_endpoint_url($endpoint);
+	$endpoint = pockettts_effective_endpoint($endpoint);
 	if (preg_match('/\:8086(?:\/|$)/', $endpoint) || strpos($endpoint, '/v1/audio/speech') !== false) {
 		return true;
 	}
@@ -109,6 +227,7 @@ function pockettts_backend_voice_payload($voice) {
 function pockettts_prepare_voice(string $endpoint, string $voice, ?string $root = null): string|false {
 	$plan = \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN') ?? null;
 	if (is_array($plan) && !array_key_exists($voice, $plan['samples'])) return false;
+	$endpoint = pockettts_effective_endpoint($endpoint);
 	if (pockettts_is_audio_cpp($endpoint)) return $voice;
 	$root = $root ?? dirname(SYNTH_TTS_SCRIPT_DIR);
 	if (is_array($plan)) {
@@ -129,7 +248,7 @@ function pockettts_prepare_voice(string $endpoint, string $voice, ?string $root 
 
 // Builds a PocketTTS request for either the Python or audio.cpp API.
 function pockettts_build_request($endpoint, $text, $voice, $language) {
-	$endpoint = pockettts_normalize_endpoint_url($endpoint);
+	$endpoint = pockettts_effective_endpoint($endpoint);
 	if (pockettts_is_audio_cpp($endpoint)) {
 		$data = [
 			'model' => pockettts_scalar_setting('model', 'pocket-tts'),
@@ -456,7 +575,7 @@ namespace Synth\Drivers\Tts\Drivers {
 		if (empty($voice))
 			$voice = \Synth\Bootstrap::config("TTS")["POCKETTTS"]["voiceid"] ?? '';
 
-		$endpoint = pockettts_normalize_endpoint_url(\Synth\Bootstrap::config("TTS")["POCKETTTS"]["endpoint"] ?? '');
+		$endpoint = pockettts_effective_endpoint(\Synth\Bootstrap::config("TTS")["POCKETTTS"]["endpoint"] ?? '');
 		$voice = pockettts_prepare_voice($endpoint, strval($voice));
 		if ($voice === false) {
 			Logger::warn('PocketTTS clone provisioning failed; synthesis was not sent.');

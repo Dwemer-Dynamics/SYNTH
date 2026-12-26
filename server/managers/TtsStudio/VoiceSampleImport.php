@@ -32,7 +32,7 @@ final class VoiceSampleImport
             $voice = $metadata['voice_id'];
             $dataDir = $path . 'data';
             $voiceDir = $dataDir . '/voices';
-            if (!is_dir($voiceDir) && !mkdir($voiceDir, 0750, true) && !is_dir($voiceDir)) throw new \RuntimeException('Voice directory unavailable');
+            if (!is_dir($voiceDir) && !mkdir($voiceDir, 02770, true) && !is_dir($voiceDir)) throw new \RuntimeException('Voice directory unavailable');
             if (!is_link($dataDir) && is_dir($dataDir)) {
                 $dataPerms = @fileperms($dataDir);
                 if ($dataPerms !== false && ($dataPerms & 0050) !== 0050) {
@@ -40,19 +40,27 @@ final class VoiceSampleImport
                 }
             }
             if (!is_link($voiceDir) && is_dir($voiceDir)) {
-                @chmod($voiceDir, 0750);
+                $voicePerms = @fileperms($voiceDir);
+                if ($voicePerms === false || ($voicePerms & 02777) !== 02770) {
+                    @chmod($voiceDir, 02770);
+                }
             }
             $wav = $voiceDir . '/' . $voice . '.wav';
-            $lock = fopen($voiceDir . '/.' . $voice . '.lock', 'c');
-            if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) throw new \RuntimeException('This voice is already being imported; retry shortly', 423);
+            $lockPath = $voiceDir . '/.' . $voice . '.lock';
+            $lock = @fopen($lockPath, 'c');
+            if (!$lock) throw new \RuntimeException('Voice directory is not writable');
+            if (!is_link($lockPath) && is_file($lockPath)) {
+                @chmod($lockPath, 0660);
+            }
+            if (!flock($lock, LOCK_EX | LOCK_NB)) throw new \RuntimeException('This voice is already being imported; retry shortly', 423);
             $available = is_file($wav) && filesize($wav) > 44;
             if ($available) {
                 if (!is_link($wav) && is_file($wav)) {
-                    @chmod($wav, 0640);
+                    @chmod($wav, 0660);
                 }
                 $existingSidecar = $voiceDir . '/' . $voice . '.json';
                 if (!is_link($existingSidecar) && is_file($existingSidecar)) {
-                    @chmod($existingSidecar, 0640);
+                    @chmod($existingSidecar, 0660);
                 }
             }
             $probe = $metadata['mode'] === 'probe';
@@ -101,9 +109,9 @@ final class VoiceSampleImport
                 $staged = $voiceDir . '/.' . $voice . '.' . bin2hex(random_bytes(8)) . '.wav';
                 $temporary[] = $staged;
                 if (!copy($converted, $staged)) throw new \RuntimeException('Voice sample could not be committed');
-                @chmod($staged, 0640);
+                @chmod($staged, 0660);
                 if (!rename($staged, $wav)) throw new \RuntimeException('Voice sample could not be committed');
-                @chmod($wav, 0640);
+                @chmod($wav, 0660);
                 $sidecar = $voiceDir . '/.' . $voice . '.' . bin2hex(random_bytes(8)) . '.json';
                 $temporary[] = $sidecar;
                 $details = [
@@ -113,10 +121,10 @@ final class VoiceSampleImport
                     'source_sha256' => hash('sha256', $bytes), 'selection' => 'automatic_candidate', 'updated_at' => gmdate('c'),
                 ];
                 if (file_put_contents($sidecar, json_encode($details, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) === false) throw new \RuntimeException('Sample saved but metadata commit failed');
-                @chmod($sidecar, 0640);
+                @chmod($sidecar, 0660);
                 $sidecarTarget = $voiceDir . '/' . $voice . '.json';
                 if (!rename($sidecar, $sidecarTarget)) throw new \RuntimeException('Sample saved but metadata commit failed');
-                @chmod($sidecarTarget, 0640);
+                @chmod($sidecarTarget, 0660);
             }
             $runtime = synth_voice_clone_sync_runtime(['root' => $path, 'actor_name' => $metadata['actor_name']]);
             $ready = synth_sync_voice_clone_sample($voice, $wav, ['root' => $path, 'actor_name' => $metadata['actor_name']]);

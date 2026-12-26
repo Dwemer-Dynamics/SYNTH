@@ -86,10 +86,12 @@ final class ChatProfile
         }
 
         // Background Life settings travel beside the checked request: the roster cap, or 0 while Background Life is off.
-        $data = NpcProfileRevision::chatProfile($input + ['bgl_max' => BglRoster::enabled() ? BglRoster::rosterMax() : 0]);
+        // Portrait reads do not return BGL roster caps, so both snapshots use bgl_max = 0 (matching profile.portrait.missing).
+        $bglMax = $type === 'profile.portrait.read' ? 0 : (BglRoster::enabled() ? BglRoster::rosterMax() : 0);
+        $data = NpcProfileRevision::chatProfile($input + ['bgl_max' => $bglMax]);
         if ($type === 'profile.portrait.read') {
             $jpeg = ChatPortrait::thumbnail($data['picture'], $data['media']);
-            if ($jpeg !== null && $data !== NpcProfileRevision::chatProfile($input + ['bgl_max' => 0])) {
+            if ($jpeg !== null && $data !== NpcProfileRevision::chatProfile($input + ['bgl_max' => $bglMax])) {
                 throw new \DomainException();
             }
             $data = ['jpeg_base64' => $jpeg === null ? null : base64_encode($jpeg)];

@@ -128,6 +128,86 @@ if (!$catalog['readiness']['ready']) {
     exit(1);
 }
 
+// The frozen 1.0.0 baseline seeds ddistro pockettts with http://127.0.0.1:8024 (Python PocketTTS), while
+// DwemerDistro runs audiocpp_server on http://127.0.0.1:8086. Re-point stale loopback :8024 rows when :8024 is
+// closed and :8086/health responds HTTP 200 so fresh installs synthesize speech immediately.
+$pocketTtsUpdated = [];
+try {
+    $ttsRows = $db->fetchAll("SELECT id, label, url FROM public.core_tts_connector WHERE lower(trim(driver)) = 'pockettts' ORDER BY id");
+    $legacyRows = [];
+    foreach (is_array($ttsRows) ? $ttsRows : [] as $ttsRow) {
+        $rawUrl = trim(strval($ttsRow['url'] ?? ''));
+        $parts = parse_url(rtrim($rawUrl, '/'));
+        if (!is_array($parts)) {
+            continue;
+        }
+        $scheme = strtolower(strval($parts['scheme'] ?? ''));
+        $host = strtolower(strval($parts['host'] ?? ''));
+        $port = intval($parts['port'] ?? 0);
+        $path = rtrim(strval($parts['path'] ?? ''), '/');
+        if ($scheme === 'http'
+            && in_array($host, ['127.0.0.1', 'localhost'], true)
+            && $port === 8024
+            && !isset($parts['user']) && !isset($parts['pass'])
+            && !isset($parts['query']) && !isset($parts['fragment'])
+            && ($path === '' || $path === '/tts_to_audio')) {
+            $legacyRows[] = [
+                'id' => intval($ttsRow['id'] ?? 0),
+                'label' => strval($ttsRow['label'] ?? ''),
+                'url' => $rawUrl,
+            ];
+        }
+    }
+
+    if ($legacyRows !== []) {
+        $legacyListening = false;
+        $errno = 0;
+        $errstr = '';
+        $sock = @fsockopen('127.0.0.1', 8024, $errno, $errstr, 0.25);
+        if (is_resource($sock)) {
+            fclose($sock);
+            $legacyListening = true;
+        }
+
+        $audioCppHealthy = false;
+        if (!$legacyListening) {
+            if (function_exists('curl_init')) {
+                $ch = curl_init('http://127.0.0.1:8086/health');
+                if ($ch !== false) {
+                    curl_setopt_array($ch, [
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_CONNECTTIMEOUT_MS => 350,
+                        CURLOPT_TIMEOUT_MS => 1000,
+                    ]);
+                    $body = curl_exec($ch);
+                    $code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
+                    $curlErr = curl_errno($ch);
+                    curl_close($ch);
+                    $audioCppHealthy = ($body !== false && $curlErr === 0 && $code === 200);
+                }
+            } else {
+                $ctx = stream_context_create(['http' => ['timeout' => 1.0, 'ignore_errors' => true]]);
+                $body = @file_get_contents('http://127.0.0.1:8086/health', false, $ctx);
+                $statusLine = isset($http_response_header) && is_array($http_response_header) ? strval($http_response_header[0] ?? '') : '';
+                $audioCppHealthy = ($body !== false && preg_match('/\s200(?:\s|$)/', $statusLine) === 1);
+            }
+        }
+
+        if (!$legacyListening && $audioCppHealthy) {
+            foreach ($legacyRows as $legacyRow) {
+                if ($legacyRow['id'] <= 0) {
+                    continue;
+                }
+                if ($db->execQuery("UPDATE public.core_tts_connector SET url = \$1 WHERE id = \$2", ['http://127.0.0.1:8086', $legacyRow['id']]) !== false) {
+                    $pocketTtsUpdated[] = $legacyRow;
+                }
+            }
+        }
+    }
+} catch (\Throwable $error) {
+    fwrite(STDERR, "Warning: PocketTTS :8024 -> :8086 check skipped: " . $error->getMessage() . "\n");
+}
+
 echo "SYNTH database bootstrap complete.\n";
 echo "core_catalog_version rows: {$versionCount}\n";
 echo "schema verification: complete\n";
@@ -138,4 +218,7 @@ foreach ($seedCounts as $seedName => $seedCount) {
 }
 foreach ($catalog['packs'] as $pack) {
     echo "catalog pack {$pack['pack_id']}: {$pack['result']} (version {$pack['version']})\n";
+}
+foreach ($pocketTtsUpdated as $updated) {
+    echo "pockettts connector #{$updated['id']} ({$updated['label']}): updated url from {$updated['url']} to http://127.0.0.1:8086 (audiocpp_server healthy on :8086, :8024 not listening)\n";
 }

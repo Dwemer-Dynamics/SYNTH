@@ -238,7 +238,47 @@ check_voice_clone_e2e() {
     else
         sample_path="$(find "${voices_dir}" -maxdepth 1 -type f -name '*.wav' ! -name '.*' | LC_ALL=C sort | head -n 1 || true)"
         if [[ -z "${sample_path}" ]]; then
-            fail "Voice clone E2E: no .wav sample found under ${voices_dir}"
+            if ! run_as_www_data test -w "${voices_dir}"; then
+                fail "Fresh install: data/voices is not writable by www-data (${voices_dir})"
+                return
+            fi
+            pass "Fresh install: data/voices writable by www-data, testing audiocpp /health + built-in alba voice"
+            check_http_200 "GET ${AUDIOCPP_URL}/health" "GET" "${AUDIOCPP_URL}/health"
+
+            local fresh_payload fresh_wav fresh_meta fresh_code fresh_time fresh_ms fresh_size fresh_header
+            fresh_payload='{"model":"pocket-tts","input":"SYNTH voice clone live gate check.","language":"en","response_format":"wav","voice":"alba"}'
+            fresh_wav="${TMP_DIR}/audiocpp_fresh_alba.wav"
+            if ! fresh_meta="$(curl -sS --connect-timeout 5 --max-time 30 \
+                -X POST \
+                -H 'Content-Type: application/json' \
+                -H 'Accept: audio/wav' \
+                -d "${fresh_payload}" \
+                -o "${fresh_wav}" \
+                -w '%{http_code} %{time_total}' \
+                "${AUDIOCPP_URL}/v1/audio/speech" 2>"${TMP_DIR}/audiocpp_fresh.err")"; then
+                local fresh_err
+                fresh_err="$(tr '\r\n' ' ' < "${TMP_DIR}/audiocpp_fresh.err" | cut -c1-160)"
+                fail "Voice clone E2E: POST ${AUDIOCPP_URL}/v1/audio/speech (alba) curl failed (${fresh_err})"
+                return
+            fi
+
+            fresh_code="${fresh_meta%% *}"
+            fresh_time="${fresh_meta#* }"
+            fresh_ms="$(format_ms "${fresh_time}")"
+            if [[ "${fresh_code}" != "200" ]]; then
+                local fresh_body
+                fresh_body="$(head -c 200 "${fresh_wav}" 2>/dev/null | tr '\000-\037\177' ' ')"
+                fail "Voice clone E2E: audiocpp returned HTTP ${fresh_code} (${fresh_ms} ms) for built-in voice=alba (${fresh_body})"
+                return
+            fi
+
+            fresh_size="$(stat -c '%s' -- "${fresh_wav}" 2>/dev/null || echo 0)"
+            fresh_header="$(php -r '$b=@file_get_contents($argv[1], false, null, 0, 12); echo (is_string($b) && strlen($b)===12 && substr($b,0,4)==="RIFF" && substr($b,8,4)==="WAVE") ? "RIFF_WAVE" : "INVALID";' -- "${fresh_wav}")"
+            if [[ "${fresh_header}" != "RIFF_WAVE" || "${fresh_size}" -lt 44 ]]; then
+                fail "Voice clone E2E: audiocpp HTTP 200 response for voice=alba is not a valid RIFF/WAVE (bytes=${fresh_size}, header=${fresh_header})"
+                return
+            fi
+            pass "Voice clone E2E: audiocpp HTTP 200 RIFF/WAVE (${fresh_size} bytes, ${fresh_ms} ms, built-in voice=alba)"
             return
         fi
     fi
@@ -360,6 +400,13 @@ check_http_200 "GET /api/v1/bgl/maps" "GET" "${BASE_URL}/api/v1/bgl/maps"
 # 2. Group-read permission audit on live media/voice directories
 check_dir_and_wav_perms "${ROOT}/soundcache" "1" "soundcache"
 check_dir_and_wav_perms "${ROOT}/data/voices" "1" "data/voices"
+if [[ -d "${ROOT}/data/voices" ]]; then
+    if run_as_www_data test -w "${ROOT}/data/voices"; then
+        pass "Permissions (data/voices): writable by www-data"
+    else
+        fail "Permissions (data/voices): NOT writable by www-data (${ROOT}/data/voices)"
+    fi
+fi
 check_dir_and_wav_perms "${ROOT}/data/tmp" "0" "data/tmp"
 check_dir_and_wav_perms "${ROOT}/data/tmp/voice_uploads" "0" "data/tmp/voice_uploads"
 

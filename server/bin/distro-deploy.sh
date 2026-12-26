@@ -87,6 +87,13 @@ install -d -o "${runtime_user}" -g "${runtime_user}" -m 0750 \
     "${deployed_root}/log" "${deployed_root}/soundcache" "${deployed_root}/data/tmp" \
     "${deployed_root}/data/tmp/voice_uploads" "${deployed_root}/data/tmp/npc_tts_jobs" \
     "${deployed_root}/data/extensions"
+# Voice samples must be writable by Apache (www-data) and readable/traversable by dwemer (audiocpp_server, in group www-data).
+install -d -o "${runtime_user}" -g "${runtime_user}" -m 2770 "${deployed_root}/data/voices"
+chown "${runtime_user}:${runtime_user}" "${deployed_root}/data/voices"
+chmod 2770 "${deployed_root}/data/voices"
+find "${deployed_root}/data/voices" -maxdepth 1 -type f \( -name '*.wav' -o -name '*.json' -o -name '.*.lock' \) \
+    -exec chown "${runtime_user}:${runtime_user}" {} + \
+    -exec chmod 0660 {} +
 if [[ -n ${commit} ]]; then
     printf '{"version":"git-%s"}\n' "${commit}" > "${deployed_root}/build-info.json"
     chmod 0644 "${deployed_root}/build-info.json"
