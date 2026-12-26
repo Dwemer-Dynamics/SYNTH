@@ -2749,7 +2749,7 @@
         }).finally(() => {
             if (epoch !== npcEdit.sessionEpoch || token !== npcEdit.extendedToken) return;
             npcEdit.extendedLoading = false;
-            updateNpcActions();
+            renderNpcEditor();
         });
     }
 

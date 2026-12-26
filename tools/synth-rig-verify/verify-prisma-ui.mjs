@@ -2064,11 +2064,22 @@ async function runSuite() {
                     window.synthMcmReceive(JSON.stringify({
                         schema: 1, outcome: 'ok', opening: '1', generation: '1', revision: '5',
                         request: detailCmd2.request, op: 'server',
-                        serverData: { ok: true, travel: { present: true, canReturn: false }, voiceFilter: { value: 'stealth', editable: true } }
+                        serverData: {
+                            ok: true,
+                            travel: { present: true, canReturn: false },
+                            voiceFilter: { value: 'stealth', editable: true },
+                            history: {
+                                available: true, total: 60, offset: 0,
+                                events: [{ id: 1, type: 'dialogue', text: 'Test line', time: '09:00' }]
+                            }
+                        }
                     }));
                 }
                 await new Promise(r => setTimeout(r, 10));
                 const visitEnabledAfterDetail2 = !document.getElementById('npc-visit').disabled;
+                document.querySelector('.npc-editor-tab[data-tab="history"]').click();
+                const historyAddEnabledAfterDetail2 = !document.getElementById('history-add')?.disabled;
+                const historyOlderEnabledAfterDetail2 = !document.getElementById('history-older')?.disabled;
                 return {
                     refreshDisabledDuringDetail1,
                     sentFollowVf: Boolean(followVfCmd),
@@ -2080,6 +2091,8 @@ async function runSuite() {
                     visitStillDisabledAfterStaleReply,
                     statusAfterStaleReply,
                     visitEnabledAfterDetail2,
+                    historyAddEnabledAfterDetail2,
+                    historyOlderEnabledAfterDetail2,
                 };
             })()`);
             assert(raceChecks.refreshDisabledDuringDetail1, 'Refresh must be disabled while npc.detail is pending');
@@ -2091,6 +2104,8 @@ async function runSuite() {
             assert(raceChecks.visitStillDisabledAfterStaleReply, 'Stale voice-filter reply from prior session must not unlock Go To NPC');
             assert(!raceChecks.statusAfterStaleReply.includes('Saved'), `Stale voice-filter reply overwrote reopened status: '${raceChecks.statusAfterStaleReply}'`);
             assert(raceChecks.visitEnabledAfterDetail2, 'Go To NPC did not re-enable after reopened npc.detail resolved');
+            assert(raceChecks.historyAddEnabledAfterDetail2 && raceChecks.historyOlderEnabledAfterDetail2,
+                `History Add Event / Older stayed disabled after npc.detail resolved: ${JSON.stringify(raceChecks)}`);
         });
 
         // ---- 10. Standalone PrismaUI Views (plugins, recent, status_hud, confirmation, startup) ----
