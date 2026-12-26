@@ -323,7 +323,6 @@
         hudPending = hudPair = null;
         showRecentToggle();
         if (!hasLayout) return;
-        setDetailsOpen(hudLayout, false);
         hudLayout.hidden = hudError.hidden = true;
         for (const select of corners) select.disabled = true;
     }
@@ -1093,7 +1092,7 @@
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
         retireHud();
-        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverNarratorDiary', 'plugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel', 'initializeStart', 'initializeStop', 'locationsExport', 'locationsStop', 'mapTilesStart', 'mapTilesStop', 'questsStopAll', 'npcActivate', 'npcDeactivate', 'npcPortrait', 'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow'].includes(destination);
+        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverNarratorDiary', 'plugins', 'serverLife', 'serverLifeHistory', 'npcActivate', 'npcDeactivate', 'npcPortrait', 'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow'].includes(destination);
         const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
         pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
@@ -1272,14 +1271,12 @@
                 recentContext: data.hudCorners.recentContext
             };
             hudLayout.hidden = false;
-            setDetailsOpen(hudLayout, false);
             hudError.hidden = true;
             for (const select of corners) {
                 select.value = String(hudPair[select.id]);
                 select.disabled = false;
             }
         } else if (hasLayout && corners.every(select => can(select.id))) {
-            setDetailsOpen(hudLayout, false);
             requestHud();
         }
         hideItemNpc();
@@ -1807,13 +1804,6 @@
     });
     utilities.addEventListener('focusout', () => showUtilitiesHelp(null));
 
-    byId('utilities-footer')?.addEventListener('keydown', event => {
-        if (event.key !== 'PageDown' && event.key !== 'PageUp') return;
-        event.preventDefault();
-        const footer = byId('utilities-footer');
-        footer.scrollTop += (event.key === 'PageDown' ? 1 : -1) * Math.max(20, footer.clientHeight - 10);
-    });
-
     function showUtilities(placeOnly) {
         utilities.classList.toggle('place-only', placeOnly);
         byId('utilities-title').textContent = placeOnly ? 'Custom Location' : 'Utilities';
@@ -2031,10 +2021,10 @@
                 if (performance.now() - questsArmedAt < 400) return;
                 disarmQuests(false);
             }
-            destination = action;
             command(action);
         };
     }
+    byId('quests-stop').onblur = () => disarmQuests(true);
 
     // Keep pointer help in the footer only (matching CHIM 4; no floating hover overlay on master menu options).
     function showHelp(node) {
@@ -5010,18 +5000,6 @@
                 : (current + step + choices.length) % choices.length;
             selectWheelSlot(choices[next]);
             choices[next].focus();
-        } else if (!wheel.hidden && event.target?.closest?.('#npc-switches') &&
-            ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
-            const at = switchButtons.indexOf(event.target);
-            if (at >= 0) {
-                event.preventDefault();
-                const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1
-                    : event.key === 'ArrowUp' ? -4 : 4;
-                const next = at + delta;
-                if (next >= 0 && next < switchButtons.length && !switchButtons[next].disabled) {
-                    switchButtons[next].focus();
-                }
-            }
         } else if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             if (event.repeat) return;
