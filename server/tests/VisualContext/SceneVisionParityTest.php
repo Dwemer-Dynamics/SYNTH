@@ -487,10 +487,11 @@ final class SceneVisionParityTest extends \DatabaseTestCase
         self::assertStringNotContainsString('Porch Chair', $built1->head[0]['content']);
 
         // Volatile post-history system message on Turn 1 carries enriched world + live scene + stored looks.
+        // Note: <setting> respects enabled_world_details.interior (default false).
         $vol1 = $built1->volatileSystemPrompt;
         self::assertStringContainsString('<world>', $vol1);
         self::assertStringContainsString('<location>Sanctuary Hills</location>', $vol1);
-        self::assertStringContainsString('<setting>outdoors</setting>', $vol1);
+        self::assertStringNotContainsString('<setting>', $vol1);
         self::assertMatchesRegularExpression('/<world>.*?<\/world>/s', $vol1);
         preg_match('/<world>.*?<\/world>/s', $vol1, $worldMatch1);
         self::assertStringNotContainsString('SanctuaryExt02', $worldMatch1[0] ?? '', 'Internal cell EditorID must not be injected into <world>');
@@ -503,12 +504,51 @@ final class SceneVisionParityTest extends \DatabaseTestCase
         self::assertStringContainsString('Rusted pre-war cul-de-sac under a bright autumn sky.', $vol1);
         self::assertStringContainsString('Red leather trench coat, press cap', $vol1);
 
-        // Volatile system message on Turn 2 updates indoors, human-readable <area>Root Cellar</area>, combat & weapon drawn.
+        // Volatile system message on Turn 2 updates human-readable <area>Root Cellar</area>, combat & weapon drawn.
         $vol2 = $built2->volatileSystemPrompt;
-        self::assertStringContainsString('<setting>indoors</setting>', $vol2);
         self::assertStringContainsString('<area>Root Cellar</area>', $vol2);
         self::assertStringContainsString('You are in combat. Your weapon is drawn and ready.', $vol2);
         self::assertStringContainsString('asleep (Mattress)', $vol2);
+
+        // R881 regression checks: backreference-safe cell names ($100), spectator hiding, and underscore EditorID filtering.
+        $dollarWorld = TurnPromptBuilder::enrichWorldPrompt(
+            "<world>\n  <location>Goodneighbor</location>\n</world>",
+            ['location' => 'Goodneighbor', 'worldspace' => 'Commonwealth', 'cell' => 'Vault $100 Club', 'interior' => true],
+            null,
+            false
+        );
+        self::assertStringContainsString('<area>Vault $100 Club</area>', $dollarWorld);
+
+        $underscoreWorld = TurnPromptBuilder::enrichWorldPrompt(
+            "<world>\n  <location>Far Harbor</location>\n</world>",
+            ['location' => 'Far Harbor', 'worldspace' => 'DLC03FarHarbor', 'cell' => 'DLC03_DOCK', 'interior' => false],
+            null,
+            false
+        );
+        self::assertStringNotContainsString('DLC03_DOCK', $underscoreWorld);
+
+        $spectatorWorld = TurnPromptBuilder::enrichWorldPrompt(
+            "<world>\n  <location>Sanctuary Hills</location>\n  <settlement>Sanctuary Hills, the player's settlement</settlement>\n</world>",
+            ['location' => 'Sanctuary Hills', 'worldspace' => 'Commonwealth', 'interior' => false],
+            ['settlement' => ['name' => 'Sanctuary Hills', 'owned' => true, 'population' => 5]],
+            true
+        );
+        self::assertStringNotContainsString('<settlement>', $spectatorWorld);
+
+        $spectatorScene = synthBuildLiveSceneObservation(
+            [
+                [
+                    'actor' => ['form_id' => '0x00099999', 'origin_plugin' => 'Fallout4.esm', 'display_name' => 'Raider'],
+                    'alive' => true,
+                    'hostile_to_player' => true,
+                    'in_combat' => false,
+                ],
+            ],
+            $playerIdentity,
+            $targetIdentity,
+            true
+        );
+        self::assertStringNotContainsString('hostile to the player', $spectatorScene['scene_observation']);
 
         // Zero duplicate sections in volatile prompt!
         foreach (['<world>', '<visual_context>', '<scene_observation>', '<activity>', '<condition>', '# KEPT LOOKS'] as $tag) {

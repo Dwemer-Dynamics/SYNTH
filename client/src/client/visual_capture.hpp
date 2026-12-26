@@ -312,7 +312,7 @@ private:
     // Concise diagnostic log for background vision lifecycle (compiled out in engine-free unit test builds).
     static void log_background([[maybe_unused]] std::string_view mode,
                                [[maybe_unused]] std::string_view event,
-                               [[maybe_unused]] std::string_view detail) noexcept {
+                               [[maybe_unused]] std::string_view detail) {
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
         REX::INFO("SYNTH PipVision background [{}] {}: {}", mode, event, detail);
 #endif

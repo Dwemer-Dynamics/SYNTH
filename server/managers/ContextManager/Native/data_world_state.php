@@ -984,7 +984,7 @@ function synthMatchActorState(array $actorStates, array $identity, string $fallb
  *
  * @param array<string, mixed> $state
  */
-function synthDescribeLiveActorActivity(array $state, bool $secondPerson = true): string
+function synthDescribeLiveActorActivity(array $state, bool $secondPerson = true, bool $hidePlayer = false): string
 {
     $parts = [];
     $lifeState = strtolower(trim((string) ($state['life_state'] ?? '')));
@@ -1041,7 +1041,7 @@ function synthDescribeLiveActorActivity(array $state, bool $secondPerson = true)
         } else {
             $parts[] = $combatTargetName === '' ? 'in combat' : "in combat with {$combatTargetName}";
         }
-    } elseif (($state['hostile_to_player'] ?? false) === true && !$secondPerson) {
+    } elseif (($state['hostile_to_player'] ?? false) === true && !$secondPerson && !$hidePlayer) {
         $parts[] = 'hostile to the player';
     }
     if (($state['weapon_drawn'] ?? false) === true) {
@@ -1207,7 +1207,7 @@ function synthBuildLiveSceneObservation(
         if (!$isNarrator && $targetForm !== '' && $form === $targetForm && ($targetPlugin === '' || $plugin === $targetPlugin)) {
             continue;
         }
-        $marks = synthDescribeLiveActorActivity($state, false);
+        $marks = synthDescribeLiveActorActivity($state, false, $spectating);
         if ($marks === '') {
             continue;
         }

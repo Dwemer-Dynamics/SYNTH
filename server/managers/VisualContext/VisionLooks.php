@@ -532,7 +532,10 @@ final class VisionLooks
             if ($speakerIdentity === null) {
                 $targetIdentity = \Synth\Bootstrap::config('SYNTH_INPUT_TARGET_IDENTITY');
                 if (is_array($targetIdentity)) {
-                    $speakerIdentity = $targetIdentity;
+                    $targetDisplay = trim((string) ($targetIdentity['display_name'] ?? ''));
+                    if ($trimmedName === '' || $targetDisplay === '' || strcasecmp($targetDisplay, $trimmedName) === 0) {
+                        $speakerIdentity = $targetIdentity;
+                    }
                 }
             }
         }

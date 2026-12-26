@@ -238,7 +238,7 @@ final class TurnPromptBuilder
             is_array($audienceSnapshot['world'] ?? null) ? $audienceSnapshot['world'] : [],
             $turnWorldState
         );
-        $worldPrompt = self::enrichWorldPrompt($worldPrompt, $effectiveWorldPayload, $audienceSnapshot);
+        $worldPrompt = self::enrichWorldPrompt($worldPrompt, $effectiveWorldPayload, $audienceSnapshot, $spectating);
 
         $visualContextPrompt = synthBuildVisualContextPrompt($effectiveWorldPayload);
         if ($visualContextPrompt === '') {
@@ -554,28 +554,46 @@ final class TurnPromptBuilder
      * @param array<string, mixed> $worldPayload
      * @param array<string, mixed>|null $audienceSnapshot
      */
-    public static function enrichWorldPrompt(string $worldPrompt, array $worldPayload, ?array $audienceSnapshot = null): string
-    {
+    public static function enrichWorldPrompt(
+        string $worldPrompt,
+        array $worldPayload,
+        ?array $audienceSnapshot = null,
+        bool $spectating = false
+    ): string {
         $prompt = (string) $worldPrompt;
         if (trim($prompt) === '' && $worldPayload !== []) {
             $prompt = \Synth\Managers\WorldManager\WorldManager::fromPayload($worldPayload)->promptBlock();
         }
+        if ($spectating && str_contains($prompt, '<settlement>')) {
+            $prompt = preg_replace('/^[ \t]*<settlement>.*?<\/settlement>[ \t]*\r?\n?/ms', '', $prompt) ?? $prompt;
+        }
+
+        $detailEnabled = static function (string $key): bool {
+            return !function_exists('synthPromptContextOptionEnabled')
+                || synthPromptContextOptionEnabled('enabled_world_details', $key);
+        };
 
         $additions = [];
-        if (is_bool($worldPayload['interior'] ?? null)
+        if ($detailEnabled('interior')
+            && is_bool($worldPayload['interior'] ?? null)
             && !str_contains($prompt, '<interior>')
             && !str_contains($prompt, '<setting>')) {
             $additions['setting'] = $worldPayload['interior'] ? 'indoors' : 'outdoors';
         }
 
-        if (!str_contains($prompt, '<area>') && !str_contains($prompt, '<cell>')) {
+        if ($detailEnabled('location')
+            && !str_contains($prompt, '<area>')
+            && !str_contains($prompt, '<cell>')) {
             $area = self::humanReadableAreaName($worldPayload);
             if ($area !== '') {
                 $additions['area'] = $area;
             }
         }
 
-        if (!str_contains($prompt, '<settlement>') && is_array($audienceSnapshot)) {
+        if (!$spectating
+            && $detailEnabled('location')
+            && !str_contains($prompt, '<settlement>')
+            && is_array($audienceSnapshot)) {
             $settlement = \Synth\Managers\WorldManager\SettlementContext::promptLine($audienceSnapshot);
             if ($settlement !== '') {
                 $additions['settlement'] = $settlement;
@@ -592,8 +610,9 @@ final class TurnPromptBuilder
         }
         $extraBlock = implode("\n", $extraLines);
 
-        if (str_contains($prompt, '</world>')) {
-            return (string) preg_replace('/<\/world>/', $extraBlock . "\n</world>", $prompt, 1);
+        $closePos = strpos($prompt, '</world>');
+        if ($closePos !== false) {
+            return substr_replace($prompt, $extraBlock . "\n</world>", $closePos, 8);
         }
 
         return "\n\n<world>\n" . $extraBlock . "\n</world>";
@@ -640,6 +659,9 @@ final class TurnPromptBuilder
     {
         if (str_contains($cell, ' ')) {
             return false;
+        }
+        if (str_contains($cell, '_')) {
+            return true;
         }
 
         return preg_match('/(?:Ext|Int|Cell|World)[0-9]*$/i', $cell) === 1
