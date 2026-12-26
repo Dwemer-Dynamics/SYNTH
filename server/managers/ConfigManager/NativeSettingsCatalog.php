@@ -859,7 +859,11 @@ final class NativeSettingsCatalog
         $portrait = null;
         $picture = is_string($metadata['portrait_path'] ?? null) ? $metadata['portrait_path']
             : (is_string($metadata['portrait'] ?? null) ? $metadata['portrait'] : null);
-        $media = is_string($metadata['portrait_media'] ?? null) ? $metadata['portrait_media'] : null;
+        $media = is_string($metadata['portrait_media_id'] ?? null) && $metadata['portrait_media_id'] !== ''
+            ? $metadata['portrait_media_id']
+            : (is_string($metadata['portrait_media'] ?? null) && $metadata['portrait_media'] !== ''
+                ? $metadata['portrait_media']
+                : null);
         if ($picture !== null || $media !== null) {
             try {
                 $jpeg = ChatPortrait::thumbnail($picture, $media);
