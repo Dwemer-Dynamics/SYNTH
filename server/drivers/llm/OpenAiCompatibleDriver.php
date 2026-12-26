@@ -80,6 +80,7 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
     public static function requestBody(array $config, array $messages): string
     {
         $body = ['model' => $config['model'], 'messages' => $messages, 'stream' => true,
+            'stream_options' => ['include_usage' => true],
             'max_tokens' => max(16, min(2048, intval($config['max_tokens'])))];
         foreach (['temperature', 'top_p', 'presence_penalty', 'frequency_penalty'] as $key)
             if (isset($config[$key])) $body[$key] = $config[$key];

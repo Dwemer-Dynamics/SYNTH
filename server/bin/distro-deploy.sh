@@ -74,7 +74,8 @@ commit=$(git -c "safe.directory=${source_root}" -C "${source_root}" rev-parse --
 rsync -a --delete --chown=root:root --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
     --exclude=/config/config.inc.php --exclude='/config/*.local.php' \
     --exclude=/conf/conf.php --exclude=/conf/extensions.json --exclude=/.env \
-    --exclude=/log/ --exclude=/soundcache/ --exclude=/data/tmp/ --exclude=/data/voices/ \
+    --exclude=/log/ --exclude=/logs/ --exclude=/soundcache/ --exclude=/data/tmp/ --exclude=/data/voices/ \
+    --exclude=/data/bgl-maps/ --exclude=/data/pictures/ \
     --exclude=/data/extensions/ --exclude=/vendor/ --exclude=/protocol/ --exclude=/build-info.json \
     --exclude=/tests/ --exclude=/testing/ --exclude=/phpunit.xml --exclude=/.phpunit.result.cache \
     --exclude=/.github/ --exclude='/tools/deploy-*.ps1' \
@@ -83,10 +84,24 @@ if [[ -d ${source_root}/protocol ]]; then
     rsync -a --delete --chown=root:root --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
         "${source_root}/protocol/" "${deployed_root}/protocol/"
 fi
+install -d -o "${runtime_user}" -g "${runtime_user}" -m 2775 "${deployed_root}/soundcache"
+chown "${runtime_user}:${runtime_user}" "${deployed_root}/soundcache"
+chmod 2775 "${deployed_root}/soundcache"
 install -d -o "${runtime_user}" -g "${runtime_user}" -m 0750 \
-    "${deployed_root}/log" "${deployed_root}/soundcache" "${deployed_root}/data/tmp" \
-    "${deployed_root}/data/tmp/voice_uploads" "${deployed_root}/data/tmp/npc_tts_jobs" \
-    "${deployed_root}/data/extensions"
+    "${deployed_root}/log" "${deployed_root}/soundcache/media" \
+    "${deployed_root}/data/tmp" "${deployed_root}/data/tmp/voice_uploads" \
+    "${deployed_root}/data/tmp/npc_tts_jobs" "${deployed_root}/data/tmp/npc_tts_status" \
+    "${deployed_root}/data/bgl-maps" "${deployed_root}/data/extensions"
+chown "${runtime_user}:${runtime_user}" "${deployed_root}/data/bgl-maps" "${deployed_root}/soundcache/media"
+chmod 0750 "${deployed_root}/data/bgl-maps" "${deployed_root}/soundcache/media"
+# User portraits and PipVision gallery images must stay writable by Apache (www-data) and group-shared.
+install -d -o "${runtime_user}" -g "${runtime_user}" -m 2775 \
+    "${deployed_root}/data/pictures" "${deployed_root}/data/pictures/gallery" \
+    "${deployed_root}/data/pictures/profile"
+chown "${runtime_user}:${runtime_user}" "${deployed_root}/data/pictures" \
+    "${deployed_root}/data/pictures/gallery" "${deployed_root}/data/pictures/profile"
+chmod 2775 "${deployed_root}/data/pictures" \
+    "${deployed_root}/data/pictures/gallery" "${deployed_root}/data/pictures/profile"
 # Voice samples must be writable by Apache (www-data) and readable/traversable by dwemer (audiocpp_server, in group www-data).
 install -d -o "${runtime_user}" -g "${runtime_user}" -m 2770 "${deployed_root}/data/voices"
 chown "${runtime_user}:${runtime_user}" "${deployed_root}/data/voices"

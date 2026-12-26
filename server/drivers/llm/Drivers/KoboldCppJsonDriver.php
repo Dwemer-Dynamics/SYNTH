@@ -34,6 +34,7 @@ class KoboldCppJsonDriver
     protected $_commandBuffer;
     protected $_jsonMode;
     protected $_jsonBuffer;
+    protected ?array $_pendingContextLog = null;
 
     public function __construct()
     {
@@ -166,11 +167,7 @@ class KoboldCppJsonDriver
             synthEnsureNarratorJsonResponseState('KOBOLDCPPJSON');
         }
 
-        /* This is handled in the template files
-        if (isset(\Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) && \Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
-            $contextData[0]["content"].=\Synth\Bootstrap::config("COMMAND_PROMPT");
-        }
-        */
+        // Template files handle COMMAND_PROMPT placement without mutating the static messages[0] prefix.
 
         if (\Synth\Bootstrap::has('PATCH_PROMPT_ENFORCE_ACTIONS') && \Synth\Bootstrap::config("PATCH_PROMPT_ENFORCE_ACTIONS")) {
             $prefix=((string)\Synth\Bootstrap::config('COMMAND_PROMPT_ENFORCE_ACTIONS'));
@@ -340,9 +337,10 @@ class KoboldCppJsonDriver
         $context = stream_context_create($options);
 
 
-        file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($postData,true))."\n=\n", FILE_APPEND);
+        $this->_pendingContextLog = $postData;
         $this->primary_handler = synth_provider_open($url, $context);
         if (!$this->primary_handler) {
+            $this->flushContextSentLog();
             Logger::error("Unable to connect to koboldcpp backend!");
             return false;
         }
@@ -351,6 +349,7 @@ class KoboldCppJsonDriver
         $headers = synth_provider_metadata($this->primary_handler)['wrapper_data'] ?? [];
         $statuses = preg_grep('~^HTTP/\S+\s+\d{3}\b~i', $headers);
         if (!preg_match('~^HTTP/\S+\s+2\d\d\b~i', (string) end($statuses))) {
+            $this->flushContextSentLog();
             synth_provider_close($this->primary_handler);
             $this->primary_handler = false;
             return false;
@@ -443,11 +442,30 @@ class KoboldCppJsonDriver
         $this->primary_handler = null;
         \Synth\Bootstrap::setAt('DEBUG_DATA', "RAW", $this->_jsonBuffer);
 
+        $this->flushContextSentLog();
         //file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm.log",$this->_jsonBuffer, FILE_APPEND | LOCK_EX);
         file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$this->_jsonBuffer)."\n=\n", FILE_APPEND);
         return $this->_jsonBuffer;
 
 
+    }
+
+    protected function flushContextSentLog(): void
+    {
+        if ($this->_pendingContextLog === null) {
+            return;
+        }
+        $payload = $this->_pendingContextLog;
+        $this->_pendingContextLog = null;
+        $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if (!is_string($encoded)) {
+            $encoded = var_export($payload, true);
+        }
+        file_put_contents(
+            dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",
+            date(DATE_ATOM) . "\n=\n" . \Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile($encoded) . "\n=\n",
+            FILE_APPEND
+        );
     }
 
     public function isDone()

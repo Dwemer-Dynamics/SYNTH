@@ -48,6 +48,8 @@ final class TurnRequestSetup
         Bootstrap::set('TTS_FFMPEG_FILTERS', []);
         Bootstrap::forget('SYNTH_RETURN_GREETING_TURN');
         Bootstrap::forget('SYNTH_RETURN_GREETING_FULL_PROMPT');
+        Bootstrap::forget('SYNTH_RECHAT_VOLATILE_NOTES');
+        Bootstrap::forget('SYNTH_PIPELINE_CLAIMED_OWNER');
 
         $wireEvent = Bootstrap::requestEvent()['json'] ?? null;
         if (is_array($wireEvent) && ($wireEvent['type'] ?? null) === 'trigger'
