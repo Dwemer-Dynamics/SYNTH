@@ -201,20 +201,50 @@ final class FillerVoices {
         $payload = is_array($event['payload'] ?? null) ? $event['payload'] : null;
         $isText = $type === 'input_text';
         $isVoice = $type === 'input_audio';
-        $intent = $payload['intent'] ?? null;
         $allowedPayloadKeys = $isVoice
             ? ['media' => true, 'conversation_id' => true, 'control' => true, 'name_candidates' => true,
-               'rechat_roster' => true, 'performer_role' => true, 'intent' => true]
+               'rechat_roster' => true, 'performer_role' => true]
             : ['intent' => true, 'text' => true, 'conversation_id' => true, 'control' => true,
                'text_origin' => true, 'rechat_roster' => true, 'performer_role' => true];
-        $mode = $payload['control']['mode'] ?? 'STANDARD';
-        $audience = $payload['control']['audience'] ?? 'normal';
         if ($event !== $turn->request->event || (!$isText && !$isVoice) || $payload === null
-            || ($intent !== null && $intent !== 'conversation' && $intent !== 'unmarked')
-            || array_diff_key($payload, $allowedPayloadKeys)
-            || !in_array($mode, ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'], true)
-            || $audience !== 'normal'
-            || !synth_protocol_owns_dialogue_turn($event)
+            || array_diff_key($payload, $allowedPayloadKeys)) {
+            return null;
+        }
+        if (array_key_exists('control', $payload)) {
+            $control = $payload['control'];
+            if (!is_array($control)
+                || !isset($control['mode']) || !is_string($control['mode'])
+                || !in_array($control['mode'], ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'], true)
+                || (array_key_exists('audience', $control) && $control['audience'] !== 'normal')) {
+                return null;
+            }
+        }
+        if ($isText) {
+            $intent = $payload['intent'] ?? null;
+            if (($intent !== null && $intent !== 'conversation' && $intent !== 'unmarked')
+                || !is_string($payload['text'] ?? null) || trim($payload['text']) === '') {
+                return null;
+            }
+        } else {
+            $media = $payload['media'] ?? null;
+            if (!is_array($media)
+                || !is_string($media['content_type'] ?? null)
+                || !in_array($media['content_type'], ['audio/wav', 'audio/ogg'], true)
+                || !is_int($media['size'] ?? null) || $media['size'] < 1) {
+                return null;
+            }
+            if (array_key_exists('name_candidates', $payload)) {
+                $candidates = $payload['name_candidates'];
+                if (!is_array($candidates) || !array_is_list($candidates)
+                    || count($candidates) < 2 || count($candidates) > 8) {
+                    return null;
+                }
+                foreach ($candidates as $candidate) {
+                    if (!is_array($candidate)) return null;
+                }
+            }
+        }
+        if (!synth_protocol_owns_dialogue_turn($event)
             || !in_array('dialogue.native_turn', $event['capabilities'], true)
             || $turn->speech === null || $target !== $character->identity
             || CharacterKey::of($target) !== $character->key || isset($target['runtime_actor_id'])

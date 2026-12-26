@@ -110,16 +110,17 @@ final class FillerVoicesTest extends TestCase
         self::assertSame(7, $textSnapshot['npc']);
         self::assertSame('0x00002F1F', $textSnapshot['form']);
 
-        // Voice turn (input_audio): carries media, no intent field, optional name_candidates and WHISPER mode.
+        // Voice turn (input_audio): carries synth.media.v1 media, no intent field, optional name_candidates and WHISPER mode.
         [$audioClaim, $audioTurn] = self::makeTurn(
             ['type' => 'input_audio'],
             [],
             [
                 'media' => [
+                    'schema' => 'synth.media.v1',
+                    'media_id' => 'media-1',
                     'content_type' => 'audio/wav',
-                    'encoding' => 'base64',
+                    'sha256' => str_repeat('a', 64),
                     'size' => 128,
-                    'data' => 'UklGRg==',
                 ],
                 'conversation_id' => 'conv-1',
                 'control' => ['mode' => 'WHISPER', 'audience' => 'normal'],
@@ -152,5 +153,40 @@ final class FillerVoicesTest extends TestCase
 
         [$p2Claim, $p2Turn] = self::makeTurn([], ['driver' => 'player2']);
         self::assertNull(FillerVoices::snapshot($p2Claim, $p2Turn));
+    }
+
+    public function testRejectsMalformedControlMediaCandidatesAndEmptyText(): void
+    {
+        // String control must return null (no TypeError).
+        [$strCtrlClaim, $strCtrlTurn] = self::makeTurn([], [], ['text' => 'Hi', 'control' => 'AUTOCHAT']);
+        self::assertNull(FillerVoices::snapshot($strCtrlClaim, $strCtrlTurn));
+
+        // Empty control array or null mode must not fall back to STANDARD.
+        [$emptyCtrlClaim, $emptyCtrlTurn] = self::makeTurn([], [], ['text' => 'Hi', 'control' => []]);
+        self::assertNull(FillerVoices::snapshot($emptyCtrlClaim, $emptyCtrlTurn));
+
+        // Empty or whitespace-only text must be rejected.
+        [$emptyTextClaim, $emptyTextTurn] = self::makeTurn([], [], ['text' => '   ']);
+        self::assertNull(FillerVoices::snapshot($emptyTextClaim, $emptyTextTurn));
+
+        // input_audio without valid media or with disallowed intent must be rejected.
+        [$noMediaClaim, $noMediaTurn] = self::makeTurn(['type' => 'input_audio'], [], []);
+        self::assertNull(FillerVoices::snapshot($noMediaClaim, $noMediaTurn));
+
+        [$badMediaClaim, $badMediaTurn] = self::makeTurn(['type' => 'input_audio'], [], ['media' => ['content_type' => 'image/jpeg', 'size' => 10]]);
+        self::assertNull(FillerVoices::snapshot($badMediaClaim, $badMediaTurn));
+
+        [$voiceIntentClaim, $voiceIntentTurn] = self::makeTurn(['type' => 'input_audio'], [], [
+            'media' => ['content_type' => 'audio/wav', 'size' => 128],
+            'intent' => 'conversation',
+        ]);
+        self::assertNull(FillerVoices::snapshot($voiceIntentClaim, $voiceIntentTurn));
+
+        // Malformed name_candidates (non-list, too few, or non-array items) must be rejected.
+        [$badCandClaim, $badCandTurn] = self::makeTurn(['type' => 'input_audio'], [], [
+            'media' => ['content_type' => 'audio/wav', 'size' => 128],
+            'name_candidates' => [null, null],
+        ]);
+        self::assertNull(FillerVoices::snapshot($badCandClaim, $badCandTurn));
     }
 }
