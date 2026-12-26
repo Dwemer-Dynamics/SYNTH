@@ -24,49 +24,73 @@ final class InteractRunDao
     public const RECORDED = 'recorded';
     public const DUPLICATE = 'duplicate';
     public const MISMATCH = 'mismatch';
+    public const SESSION_MISMATCH = 'session_mismatch';
     public const ACCEPTED = 'accepted';
     public const INACTIVE = 'inactive';
 
     private const LOCK_PREFIX = 'synth.interact.playthrough:';
 
     /**
-     * Serializes work for one active playthrough inside a transaction using an advisory lock.
+     * Serializes work for one active playthrough inside a transaction, locking active runtime session row(s) FOR UPDATE.
      *
      * @template T
-     * @param Closure(): T $work
+     * @param Closure(?int): T $work
      * @return array{outcome: string, result: T|null}
      */
-    public function withActivePlaythrough(string $playthroughId, Closure $work): array
+    public function withActivePlaythrough(string $playthroughId, Closure $work, string $sessionId): array
     {
-        return $this->inTransaction(function () use ($playthroughId, $work): array {
+        return $this->inTransaction(function () use ($playthroughId, $work, $sessionId): array {
             $connection = $this->connection();
-            if ($connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            $isPostgres = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
+            if ($isPostgres) {
+                // Replay and init take this same session lock before locking the runtime row.
+                $connection->executeStatement('SELECT pg_advisory_xact_lock(hashtext(?))', [$sessionId]);
                 $connection->executeStatement(
                     'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))',
                     [self::LOCK_PREFIX . $playthroughId]
                 );
             }
-            $active = $connection->fetchOne(
+            // Lock the requested runtime row before any run or receipt, in the same order as init.
+            $active = $this->activeSessionGeneration($playthroughId, $sessionId);
+            if ($active === null && !$connection->fetchOne(
                 "SELECT 1 FROM public.core_runtime_session WHERE playthrough_id = ? AND state = 'active' LIMIT 1",
                 [$playthroughId]
-            );
-            if ($active === false) {
+            )) {
                 return ['outcome' => self::INACTIVE, 'result' => null];
             }
 
-            return ['outcome' => self::ACCEPTED, 'result' => $work()];
+            return ['outcome' => self::ACCEPTED, 'result' => $work($active)];
         });
     }
 
     /**
-     * Tells whether $sessionId is currently active on $playthroughId.
+     * Locks and returns the active_generation of $sessionId while it is active on $playthroughId, or null otherwise.
      */
-    public function sessionMatches(string $playthroughId, string $sessionId): bool
+    public function activeSessionGeneration(string $playthroughId, string $sessionId): ?int
     {
-        return $this->connection()->fetchOne(
-            "SELECT 1 FROM public.core_runtime_session WHERE session_id = ? AND playthrough_id = ? AND state = 'active' LIMIT 1",
+        $connection = $this->connection();
+        $lockClause = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? ' FOR UPDATE' : '';
+        $value = $connection->fetchOne(
+            "SELECT active_generation
+               FROM public.core_runtime_session
+              WHERE session_id = ? AND playthrough_id = ? AND state = 'active'" . $lockClause,
             [$sessionId, $playthroughId]
-        ) !== false;
+        );
+
+        return $value === false || $value === null ? null : (int) $value;
+    }
+
+    /**
+     * Tells whether $sessionId is currently active on $playthroughId (and matches $expectedGeneration when given).
+     */
+    public function sessionMatches(string $playthroughId, string $sessionId, ?int $expectedGeneration = null): bool
+    {
+        $generation = $this->activeSessionGeneration($playthroughId, $sessionId);
+        if ($generation === null) {
+            return false;
+        }
+
+        return $expectedGeneration === null || $generation === $expectedGeneration;
     }
 
     /**
@@ -116,6 +140,9 @@ final class InteractRunDao
         if ($affected === 1) {
             return ['status' => self::RECORDED, 'row' => $row];
         }
+        if (!self::sessionGenerationMatches($row, $run)) {
+            return ['status' => self::SESSION_MISMATCH, 'row' => $row];
+        }
 
         return ['status' => self::sameRun($row, $run) ? self::DUPLICATE : self::MISMATCH, 'row' => $row];
     }
@@ -123,7 +150,7 @@ final class InteractRunDao
     /**
      * Returns the run already stored for this session and request, or null when none exists.
      *
-     * @param array{request_id: string, playthrough_id: string, session_id: string, composition_id: string, composition_rev: int, target_rid: string, target_kind: string, effects_supported: list<array{name: string, v: int}>, request_digest?: string} $run
+     * @param array{request_id: string, playthrough_id: string, session_id: string, composition_id: string, composition_rev: int, target_rid: string, target_kind: string, effects_supported: list<array{name: string, v: int}>, request_digest?: string, session_generation?: int|null} $run
      * @return array{status: string, row: array<string, mixed>}|null
      */
     public function findStored(array $run): ?array
@@ -131,6 +158,9 @@ final class InteractRunDao
         $row = $this->findByRequest($run['session_id'], $run['request_id']);
         if ($row === null) {
             return null;
+        }
+        if (!self::sessionGenerationMatches($row, $run)) {
+            return ['status' => self::SESSION_MISMATCH, 'row' => $row];
         }
 
         return ['status' => self::sameRun($row, $run) ? self::DUPLICATE : self::MISMATCH, 'row' => $row];
@@ -212,27 +242,42 @@ final class InteractRunDao
         ];
     }
 
+    /** The committed receipt owns its history and both queued messages, even if speech later fails. */
+    public function recordReceiptOwner(string $sessionId, string $runId, int $generation, string $request, string $response): void
+    {
+        $this->connection()->executeStatement(
+            "INSERT INTO public.core_request_execution
+                (session_id, request_id, turn_id, generation, request_sha256, event_type, state,
+                 response_content_type, response_body, completed_at)
+             VALUES (?, ?, ?, ?, ?, 'interact.receipt', 'complete', 'application/json', convert_to(?, 'UTF8'), NOW())",
+            [$sessionId, $runId, $runId, $generation, hash('sha256', $request), $response]
+        );
+    }
+
     /**
      * Records a player.action context event for a completed Interact run into core_context_event
      * (and core_history_event when the active session has a runtime context snapshot).
      *
      * @param array<string, mixed> $payload
      */
-    public function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $gamets, int $localts): void
+    public function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $gamets, int $localts, ?int $expectedGeneration = null): void
     {
         $connection = $this->connection();
         $partyJson = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $contextMetaJson = json_encode(['playthrough_id' => $playthroughId, 'interact_run_id' => $runId], JSON_THROW_ON_ERROR);
-        $this->inTransaction(function () use ($connection, $playthroughId, $sessionId, $runId, $text, $people, $partyJson, $contextMetaJson, $gamets, $localts): void {
+        $this->inTransaction(function () use ($connection, $playthroughId, $sessionId, $runId, $text, $people, $partyJson, $contextMetaJson, $gamets, $localts, $expectedGeneration): void {
+            $activeGeneration = $this->activeSessionGeneration($playthroughId, $sessionId);
+            if ($activeGeneration === null || ($expectedGeneration !== null && $activeGeneration !== $expectedGeneration)) {
+                return;
+            }
             $snapshot = $connection->fetchAssociative(
                 "SELECT c.generation, c.snapshot_sequence
                    FROM public.core_runtime_context c
-                   JOIN public.core_runtime_session s ON s.session_id = c.session_id AND s.active_generation = c.generation
-                  WHERE c.session_id = ? AND c.playthrough_id = ? AND s.state = 'active'
+                  WHERE c.session_id = ? AND c.playthrough_id = ? AND c.generation = ?
                   ORDER BY c.snapshot_sequence DESC LIMIT 1",
-                [$sessionId, $playthroughId]
+                [$sessionId, $playthroughId, $activeGeneration]
             );
-            $generation = is_array($snapshot) ? (int) $snapshot['generation'] : null;
+            $generation = is_array($snapshot) ? (int) $snapshot['generation'] : $activeGeneration;
             $sequence = is_array($snapshot) ? (int) $snapshot['snapshot_sequence'] : null;
 
             $rowid = $connection->fetchOne(
@@ -306,7 +351,21 @@ final class InteractRunDao
 
     /**
      * @param array<string, mixed> $row
-     * @param array{request_id: string, playthrough_id: string, session_id: string, composition_id: string, composition_rev: int, target_rid: string, target_kind: string, effects_supported: list<array{name: string, v: int}>, request_digest?: string} $run
+     * @param array<string, mixed> $run
+     */
+    private static function sessionGenerationMatches(array $row, array $run): bool
+    {
+        $plan = json_decode((string) $row['plan'], true);
+        if (!is_array($plan) || !is_int($plan['session_generation'] ?? null)) {
+            return false;
+        }
+
+        return $plan['session_generation'] === ($run['session_generation'] ?? null);
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @param array{request_id: string, playthrough_id: string, session_id: string, composition_id: string, composition_rev: int, target_rid: string, target_kind: string, effects_supported: list<array{name: string, v: int}>, request_digest?: string, session_generation?: int|null} $run
      */
     private static function sameRun(array $row, array $run): bool
     {

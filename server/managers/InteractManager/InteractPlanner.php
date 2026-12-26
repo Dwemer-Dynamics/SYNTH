@@ -54,6 +54,15 @@ final class InteractPlanner
 
     public const MAX_PLUGINS = 16;
 
+    /** Transport limits for a single non-streaming plan. */
+    public const CONNECT_TIMEOUT_S = 5.0;
+
+    public const READ_TIMEOUT_S = 20.0;
+
+    public const TOTAL_TIMEOUT_S = 25.0;
+
+    public const MAX_RESPONSE_BYTES = InteractPlanParser::MAX_REPLY_BYTES;
+
     /** Longest narration line of one step, in bytes. */
     public const STEP_NARRATION_BYTES = 160;
 
@@ -126,11 +135,13 @@ final class InteractPlanner
             'request_digest' => hash('sha256', json_encode([$request['intent'], $request['item']], JSON_THROW_ON_ERROR)),
         ];
         $rate = max(1, (int) ($settings['INTERACT_RATE_PER_MINUTE'] ?? 6));
-        $admitted = InteractRun::withActivePlaythrough($request['playthrough_id'], static function () use ($request, $identity, $rate, $now): ?array {
-            if (!InteractRun::sessionMatches($request['playthrough_id'], $request['session_id'])) {
+        $capturedGeneration = null;
+        $admitted = InteractRun::withActivePlaythrough($request['playthrough_id'], static function (?int $generation) use ($request, $identity, $rate, $now, &$capturedGeneration): ?array {
+            if ($generation === null) {
                 return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
             }
-            $stored = InteractRuns::storedPlan($identity);
+            $capturedGeneration = $generation;
+            $stored = InteractRuns::storedPlan($identity + ['session_generation' => $generation]);
             if ($stored !== null) {
                 return $stored;
             }
@@ -139,7 +150,7 @@ final class InteractPlanner
             }
 
             return null;
-        });
+        }, $request['session_id']);
         if (($admitted['outcome'] ?? null) !== InteractRun::ACCEPTED) {
             return ['status' => 409, 'body' => ['error' => 'inactive_playthrough']];
         }
@@ -161,7 +172,7 @@ final class InteractPlanner
                 throw new RuntimeException('The planner model gave no usable answer.');
             }
         } catch (Throwable $exception) {
-            Logger::log(Logger::ERROR, 'InteractPlanner', 'Plan ' . $request['request_id'] . ' failed (' . $exception::class . '): ' . $exception->getMessage());
+            Logger::log(Logger::ERROR, 'InteractPlanner', 'Plan ' . $request['request_id'] . ' failed (' . $exception::class . ').');
 
             return ['status' => 503, 'body' => ['error' => 'planner_unavailable']];
         }
@@ -179,11 +190,12 @@ final class InteractPlanner
 
         // The run's start and expiry are taken after the model call, so a slow model does not use up the step budget.
         $storedAt = $fixedNow ?? new DateTimeImmutable('now', new DateTimeZone('UTC'));
-        $saved = InteractRun::withActivePlaythrough($request['playthrough_id'], static function () use ($request, $identity, $plan, $rate, $storedAt): array {
-            if (!InteractRun::sessionMatches($request['playthrough_id'], $request['session_id'])) {
+        $saved = InteractRun::withActivePlaythrough($request['playthrough_id'], static function (?int $generation) use ($request, $identity, $plan, $rate, $storedAt, $capturedGeneration): array {
+            if ($generation === null || $generation !== $capturedGeneration) {
                 return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
             }
-            $stored = InteractRuns::storedPlan($identity);
+            $scopedIdentity = $identity + ['session_generation' => $generation];
+            $stored = InteractRuns::storedPlan($scopedIdentity);
             if ($stored !== null) {
                 return $stored;
             }
@@ -192,10 +204,10 @@ final class InteractPlanner
                 return ['status' => 409, 'body' => ['error' => 'rate_limited']];
             }
 
-            return InteractRuns::insertPlan($identity, $plan, $storedAt);
-        });
+            return InteractRuns::insertPlan($scopedIdentity, $plan, $storedAt);
+        }, $request['session_id']);
         if (($saved['outcome'] ?? null) !== InteractRun::ACCEPTED || !is_array($saved['result'] ?? null)) {
-            return ['status' => 409, 'body' => ['error' => 'inactive_playthrough']];
+            return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
         }
 
         return $saved['result'];
@@ -789,11 +801,25 @@ final class InteractPlanner
         if (!is_array($row)) {
             throw new RuntimeException('The planner connector row could not be loaded.');
         }
+        $parser = new InteractPlanParser($schema);
+        $params = [
+            'MAX_TOKENS' => 1024,
+            'stream' => false,
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => $parser->getJsonSchema(),
+            ],
+            'CONNECT_TIMEOUT' => self::CONNECT_TIMEOUT_S,
+            'READ_TIMEOUT' => self::READ_TIMEOUT_S,
+            'TIMEOUT' => self::TOTAL_TIMEOUT_S,
+            'MAX_RESPONSE_BYTES' => self::MAX_RESPONSE_BYTES,
+            'OMIT_PAYLOAD_LOGS' => true,
+        ];
         $hadConnector = Bootstrap::exists('CONNECTOR');
         $priorConnector = Bootstrap::config('CONNECTOR');
         try {
             $llm->setOldGlobals($row);
-            $raw = $llm->getConnector($row)->fast_request($messages, ['MAX_TOKENS' => 1024], 'interact_planner');
+            $raw = $llm->getConnector($row)->fast_request($messages, $params, 'interact_planner');
         } finally {
             if ($hadConnector) {
                 Bootstrap::set('CONNECTOR', $priorConnector);
@@ -801,11 +827,11 @@ final class InteractPlanner
                 Bootstrap::forget('CONNECTOR');
             }
         }
-        if (!is_string($raw) || trim($raw) === '') {
+        if (!is_string($raw) || trim($raw) === '' || strlen($raw) > self::MAX_RESPONSE_BYTES) {
             return null;
         }
 
-        return (new InteractPlanParser($schema))->parse($raw);
+        return $parser->parse($raw);
     }
 
     /**

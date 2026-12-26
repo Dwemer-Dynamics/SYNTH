@@ -101,7 +101,7 @@ final class InteractPlannerTest extends \DatabaseTestCase
         ];
         $plan = InteractPlanner::validatedPlan([
             'steps' => [
-                $step('heal', 20),
+                array_replace($step('heal', 20), ['direction' => 'toward', 'axis' => 'x']),
                 $step('poison', 5),                     // unregistered -> dropped
                 $step('restore_limbs', 25, [1]),        // depends on dropped step -> dropped
                 $step('cure_rads', 300),                // out of bounds -> dropped
@@ -112,6 +112,8 @@ final class InteractPlannerTest extends \DatabaseTestCase
         ], $request, 5);
 
         self::assertSame(['heal', 'cure_rads'], array_column($plan['steps'], 'effect'));
+        self::assertSame('toward', $plan['steps'][0]['direction']);
+        self::assertSame('x', $plan['steps'][0]['axis']);
         self::assertSame([[], [0]], array_column($plan['steps'], 'requires'));
         self::assertSame([0, 1], array_column($plan['steps'], 'index'));
         self::assertSame(InteractPlanner::DEFAULT_FAILURE, $plan['failure_narration']);
@@ -188,6 +190,9 @@ final class InteractPlannerTest extends \DatabaseTestCase
         $plan = InteractPlanner::validatedPlan($reply, $request, 5, $recipes);
         self::assertSame(['cure_rads', 'heal', 'restore_limbs', 'heal'], array_column($plan['steps'], 'effect'));
         self::assertSame([[], [0], [0], [1, 2]], array_column($plan['steps'], 'requires'));
+        foreach (array_slice($plan['steps'], 1, 2) as $member) {
+            self::assertSame([0, '', ''], [$member['duration'], $member['direction'], $member['axis']]);
+        }
         self::assertSame('The wound closes and color returns to the face.', $plan['steps'][1]['narration']);
         self::assertSame([['id' => 'synth:mend', 'rev' => 1, 'start' => 1, 'count' => 2]], $plan['recipes']);
 
@@ -313,6 +318,152 @@ final class InteractPlannerTest extends \DatabaseTestCase
         ], $now->modify('+65 seconds'));
         self::assertSame(200, $emptyReceipt['status']);
         self::assertSame('Gravity had other ideas.', $emptyReceipt['body']['narration']['text']);
+    }
+
+    public function testMidFlightGenerationBumpDuringPlanRefusesStaleWrite(): void
+    {
+        $playthroughId = 'abababab-abab-4aba-8aba-abababababab';
+        $sessionId = 'cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd';
+        $requestId = 'efefefef-efef-4efe-8efe-efefefefefef';
+        $now = new DateTimeImmutable('2026-12-26T15:00:00Z', new DateTimeZone('UTC'));
+
+        $conn = Database::getEntityManager()->getConnection();
+        $conn->executeStatement(
+            "INSERT INTO public.core_runtime_session (session_id, game, runtime_variant, runtime_version, client_version, active_generation, playthrough_id, state, capabilities)
+             VALUES (?, 'fo4', 'flat', '1.11.240.0', '1.0.0', 1, ?, 'active', '[]'::jsonb)",
+            [$sessionId, $playthroughId]
+        );
+
+        $input = $this->basePlanInput([
+            'playthrough_id' => $playthroughId,
+            'session_id' => $sessionId,
+            'request_id' => $requestId,
+        ]);
+
+        // Simulate a load transition / init bumping active_generation while the LLM request is in flight.
+        $result = InteractPlanner::plan($input, static function () use ($conn, $sessionId): array {
+            $conn->executeStatement(
+                'UPDATE public.core_runtime_session SET active_generation = 2 WHERE session_id = ?',
+                [$sessionId]
+            );
+
+            return [
+                'steps' => [[
+                    'effect' => 'heal',
+                    'value' => 20,
+                    'duration' => 0,
+                    'direction' => '',
+                    'axis' => '',
+                    'requires' => [],
+                    'alive' => true,
+                    'narration' => 'The wound closes.',
+                    'failure_narration' => 'Nothing happened.',
+                ]],
+                'failure_narration' => 'Nothing happened.',
+            ];
+        }, $now);
+
+        self::assertSame(409, $result['status']);
+        self::assertSame('interact_session_mismatch', $result['body']['error']);
+        self::assertSame(
+            0,
+            (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_interact_run WHERE session_id = ? AND request_id = ?', [$sessionId, $requestId])
+        );
+    }
+
+    public function testAskModelForwardsJsonSchemaTimeoutsAndMaxBytesToProvider(): void
+    {
+        $playthroughId = 'f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0';
+        $sessionId = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1';
+        $now = new DateTimeImmutable('2026-12-26T16:00:00Z', new DateTimeZone('UTC'));
+
+        $conn = Database::getEntityManager()->getConnection();
+        $conn->executeStatement(
+            "INSERT INTO public.core_runtime_session (session_id, game, runtime_variant, runtime_version, client_version, active_generation, playthrough_id, state, capabilities)
+             VALUES (?, 'fo4', 'flat', '1.11.240.0', '1.0.0', 1, ?, 'active', '[]'::jsonb)",
+            [$sessionId, $playthroughId]
+        );
+        $badge = $conn->fetchOne("INSERT INTO public.core_api_badge (label, api_key) VALUES ('Interact fixture', 'offline') RETURNING id");
+        foreach (['openrouterjson', 'openaijson'] as $index => $driver) {
+            $requestId = sprintf('1111000%d-1111-4111-8111-111100001111', $index);
+            $connectorId = (int) $conn->fetchOne(
+                "INSERT INTO public.core_llm_connector (label, driver, service, url, model, local_api_key_id)
+                 VALUES ('Interact planner', ?, 'local', 'http://127.0.0.1:1/v1/chat/completions', 'local', ?) RETURNING id",
+                [$driver, $badge]
+            );
+            ConfigManager::shared()->setEditable('CORE_CONNECTOR_DIRECTOR', $connectorId);
+
+            $capturedHttp = null;
+            $capturedPayload = null;
+            Bootstrap::set('mockConnectorSend', static function (string $url, $context) use (&$capturedHttp, &$capturedPayload): string {
+                $options = stream_context_get_options($context);
+                $capturedHttp = $options['http'] ?? [];
+                $capturedPayload = json_decode((string) ($capturedHttp['content'] ?? ''), true);
+
+                return json_encode([
+                    'choices' => [[
+                        'message' => [
+                            'content' => json_encode([
+                                'steps' => [[
+                                    'effect' => 'heal',
+                                    'value' => 15,
+                                    'duration' => 0,
+                                    'direction' => '',
+                                    'axis' => '',
+                                    'requires' => [],
+                                    'alive' => true,
+                                    'narration' => 'The bandage holds.',
+                                    'failure_narration' => 'The bandage slips.',
+                                ]],
+                                'failure_narration' => 'Nothing came of it.',
+                            ], JSON_THROW_ON_ERROR),
+                        ],
+                    ]],
+                    'usage' => ['prompt_tokens' => 10, 'completion_tokens' => 10, 'total_tokens' => 20],
+                ], JSON_THROW_ON_ERROR);
+            });
+
+            try {
+                $result = InteractPlanner::plan($this->basePlanInput([
+                    'playthrough_id' => $playthroughId,
+                    'session_id' => $sessionId,
+                    'request_id' => $requestId,
+                ]), null, $now);
+            } finally {
+                Bootstrap::forget('mockConnectorSend');
+            }
+
+            self::assertSame(200, $result['status'], 'Driver ' . $driver . ' failed: ' . json_encode($result));
+            self::assertIsArray($capturedPayload);
+            self::assertIsArray($capturedHttp);
+            self::assertFalse($capturedPayload['stream'] ?? true);
+            self::assertSame('json_schema', $capturedPayload['response_format']['type'] ?? null);
+            self::assertSame('interact_plan', $capturedPayload['response_format']['json_schema']['name'] ?? null);
+            self::assertEqualsCanonicalizing(
+                ['heal', 'restore_limbs', 'cure_rads', 'recipe:synth:mend', 'recipe:synth:splint', 'recipe:synth:radaway'],
+                $capturedPayload['response_format']['json_schema']['schema']['properties']['steps']['items']['properties']['effect']['enum'] ?? null
+            );
+            self::assertSame(InteractPlanner::TOTAL_TIMEOUT_S, (float) ($capturedHttp['timeout'] ?? 0));
+            self::assertSame(InteractPlanner::CONNECT_TIMEOUT_S, (float) ($capturedHttp['connect_timeout'] ?? 0));
+            self::assertSame(InteractPlanner::READ_TIMEOUT_S, (float) ($capturedHttp['read_timeout'] ?? 0));
+            foreach (['TIMEOUT', 'READ_TIMEOUT', 'CONNECT_TIMEOUT', 'MAX_RESPONSE_BYTES', 'OMIT_PAYLOAD_LOGS'] as $internalKey) {
+                self::assertArrayNotHasKey($internalKey, $capturedPayload);
+            }
+
+            // An oversized response (> 16384 bytes) is rejected cleanly as 503 planner_unavailable.
+            Bootstrap::set('mockConnectorSend', static fn (): string => str_repeat('x', InteractPlanner::MAX_RESPONSE_BYTES + 128));
+            try {
+                $oversized = InteractPlanner::plan($this->basePlanInput([
+                    'playthrough_id' => $playthroughId,
+                    'session_id' => $sessionId,
+                    'request_id' => str_replace('0000', '9999', $requestId),
+                ]), null, $now->modify('+2 seconds'));
+            } finally {
+                Bootstrap::forget('mockConnectorSend');
+            }
+            self::assertSame(503, $oversized['status']);
+            self::assertSame('planner_unavailable', $oversized['body']['error']);
+        }
     }
 
     /**

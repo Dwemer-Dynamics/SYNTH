@@ -79,8 +79,8 @@ final class InteractRuns
     {
         $request = self::parsedRun($input);
         $now ??= new DateTimeImmutable('now', new DateTimeZone('UTC'));
-        $saved = InteractRun::withActivePlaythrough($request['playthrough_id'], static function () use ($request, $now): array {
-            if (!InteractRun::sessionMatches($request['playthrough_id'], $request['session_id'])) {
+        $saved = InteractRun::withActivePlaythrough($request['playthrough_id'], static function (?int $generation) use ($request, $now): array {
+            if ($generation === null) {
                 return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
             }
             $supported = self::versionSet($request['effects_supported']);
@@ -88,6 +88,7 @@ final class InteractRuns
                 'request_id' => $request['request_id'],
                 'playthrough_id' => $request['playthrough_id'],
                 'session_id' => $request['session_id'],
+                'session_generation' => $generation,
                 'composition_id' => $request['composition_id'],
                 'composition_rev' => $request['rev'],
                 'target_rid' => $request['target_rid'],
@@ -96,6 +97,9 @@ final class InteractRuns
             ];
             $stored = InteractRun::findStored($identity);
             if ($stored !== null) {
+                if ($stored['status'] === InteractRun::SESSION_MISMATCH) {
+                    return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
+                }
                 if ($stored['status'] === InteractRun::MISMATCH) {
                     return ['status' => 409, 'body' => ['error' => 'interact_run_mismatch']];
                 }
@@ -129,6 +133,7 @@ final class InteractRuns
                 'target' => $composition['target'],
                 'target_kind' => $request['target_kind'],
                 'effects_supported' => $supported,
+                'session_generation' => $generation,
                 'deadline_s' => self::DEADLINE_S,
                 'failure_narration' => $composition['failure_narration'],
                 'steps' => $composition['steps'],
@@ -139,12 +144,15 @@ final class InteractRuns
                 'created_at' => $now,
                 'expires_at' => $expiresAt,
             ]);
+            if ($stored['status'] === InteractRun::SESSION_MISMATCH) {
+                return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
+            }
             if ($stored['status'] === InteractRun::MISMATCH) {
                 return ['status' => 409, 'body' => ['error' => 'interact_run_mismatch']];
             }
 
             return ['status' => 200, 'body' => self::runBody($stored['row'], $stored['status'])];
-        });
+        }, $request['session_id']);
         if (($saved['outcome'] ?? null) !== InteractRun::ACCEPTED || !is_array($saved['result'] ?? null)) {
             return ['status' => 409, 'body' => ['error' => 'inactive_playthrough']];
         }
@@ -167,7 +175,7 @@ final class InteractRuns
     {
         $report = self::parsedReceipt($input);
         $now ??= new DateTimeImmutable('now', new DateTimeZone('UTC'));
-        $saved = InteractRun::withActivePlaythrough($report['playthrough_id'], static function () use ($report, $now): array {
+        $saved = InteractRun::withActivePlaythrough($report['playthrough_id'], static function (?int $generation) use ($report, $now): array {
             $run = InteractRun::lockRun($report['run_id']);
             if ($run === null || !self::runMatches($run, $report)) {
                 return ['status' => 409, 'body' => ['error' => 'interact_receipt_mismatch']];
@@ -176,6 +184,10 @@ final class InteractRuns
             $planSteps = is_array($plan) ? ($plan['steps'] ?? null) : null;
             if (!is_array($plan) || !is_array($planSteps) || !is_string($plan['failure_narration'] ?? null)) {
                 return ['status' => 409, 'body' => ['error' => 'interact_receipt_mismatch']];
+            }
+            $runGeneration = is_int($plan['session_generation'] ?? null) ? $plan['session_generation'] : null;
+            if ($generation === null || $generation !== $runGeneration) {
+                return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
             }
             $item = is_array($plan['item'] ?? null) ? $plan['item'] : null;
             $accepted = self::acceptSteps($planSteps, $report['steps'], $item);
@@ -187,9 +199,6 @@ final class InteractRuns
                 return self::stepsEqual($existing['steps'], $accepted)
                     ? ['status' => 200, 'body' => self::receiptBody(InteractRun::DUPLICATE, $existing['narration'])]
                     : ['status' => 409, 'body' => ['error' => 'interact_receipt_mismatch']];
-            }
-            if (!InteractRun::sessionMatches($report['playthrough_id'], $report['session_id'])) {
-                return ['status' => 409, 'body' => ['error' => 'interact_receipt_late']];
             }
             $expires = new DateTimeImmutable((string) $run['expires_at']);
             if ($now > $expires) {
@@ -204,11 +213,15 @@ final class InteractRuns
             }
             $answer = ['status' => 200, 'body' => self::receiptBody($stored['status'], $stored['narration'])];
             if ($stored['status'] === InteractRun::RECORDED) {
+                InteractRun::recordReceiptOwner(
+                    $report['session_id'], $report['run_id'], $generation, self::json($report), self::json($answer['body'])
+                );
                 // Only the first receipt is told, context, narration and reaction, after this transaction.
                 $answer['recorded'] = [
                     'run_id' => $report['run_id'],
                     'playthrough_id' => $report['playthrough_id'],
                     'session_id' => $report['session_id'],
+                    'session_generation' => $generation,
                     'target_rid' => $report['target_rid'],
                     'plan' => $plan,
                     'steps' => $accepted,
@@ -217,7 +230,7 @@ final class InteractRuns
             }
 
             return $answer;
-        });
+        }, $report['session_id']);
         if (($saved['outcome'] ?? null) !== InteractRun::ACCEPTED || !is_array($saved['result'] ?? null)) {
             return ['status' => 409, 'body' => ['error' => 'inactive_playthrough']];
         }
@@ -393,6 +406,9 @@ final class InteractRuns
         if ($stored === null) {
             return null;
         }
+        if ($stored['status'] === InteractRun::SESSION_MISMATCH) {
+            return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
+        }
         if ($stored['status'] === InteractRun::MISMATCH) {
             return ['status' => 409, 'body' => ['error' => 'interact_run_mismatch']];
         }
@@ -406,7 +422,7 @@ final class InteractRuns
      * $plan holds the steps (with their narration), the failure line, the intent and the item.
      * Its deadline is DEADLINE_S per step, and one DEADLINE_S for a plan with no step.
      *
-     * @param array{request_id: string, playthrough_id: string, session_id: string, composition_id: string, composition_rev: int, target_rid: string, target_kind: string, effects_supported: list<array{name: string, v: int}>, request_digest?: string} $identity
+     * @param array{request_id: string, playthrough_id: string, session_id: string, composition_id: string, composition_rev: int, target_rid: string, target_kind: string, effects_supported: list<array{name: string, v: int}>, request_digest?: string, session_generation?: int|null} $identity
      * @param array<string, mixed> $plan
      * @return array{status: int, body: array<string, mixed>}
      */
@@ -424,12 +440,16 @@ final class InteractRuns
                 'rev' => $identity['composition_rev'],
                 'target_kind' => $identity['target_kind'],
                 'effects_supported' => $identity['effects_supported'],
+                'session_generation' => $identity['session_generation'] ?? null,
                 'deadline_s' => self::DEADLINE_S,
                 'request_digest' => $identity['request_digest'] ?? null,
             ]),
             'created_at' => $now,
             'expires_at' => $expiresAt,
         ]);
+        if ($stored['status'] === InteractRun::SESSION_MISMATCH) {
+            return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
+        }
         if ($stored['status'] === InteractRun::MISMATCH) {
             return ['status' => 409, 'body' => ['error' => 'interact_run_mismatch']];
         }

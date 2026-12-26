@@ -19,6 +19,7 @@ final class InteractRun extends AbstractInteractRun
     public const RECORDED = InteractRunDao::RECORDED;
     public const DUPLICATE = InteractRunDao::DUPLICATE;
     public const MISMATCH = InteractRunDao::MISMATCH;
+    public const SESSION_MISMATCH = InteractRunDao::SESSION_MISMATCH;
     public const ACCEPTED = InteractRunDao::ACCEPTED;
     public const INACTIVE = InteractRunDao::INACTIVE;
 
@@ -29,21 +30,27 @@ final class InteractRun extends AbstractInteractRun
     }
 
     /**
-     * Runs $work inside an advisory-locked transaction when $playthroughId has an active runtime session.
+     * Runs $work inside a transaction that locks the active runtime session row(s) FOR UPDATE.
      *
      * @template T
-     * @param Closure(): T $work
+     * @param Closure(?int): T $work
      * @return array{outcome: string, result: T|null}
      */
-    public static function withActivePlaythrough(string $playthroughId, Closure $work, ?object $db = null): array
+    public static function withActivePlaythrough(string $playthroughId, Closure $work, string $sessionId, ?object $db = null): array
     {
-        return InteractRunDao::current($db)->withActivePlaythrough($playthroughId, $work);
+        return InteractRunDao::current($db)->withActivePlaythrough($playthroughId, $work, $sessionId);
     }
 
-    /** Whether $sessionId is currently active on $playthroughId. */
-    public static function sessionMatches(string $playthroughId, string $sessionId, ?object $db = null): bool
+    /** Locks and returns the active_generation of $sessionId on $playthroughId, or null when inactive/mismatched. */
+    public static function activeSessionGeneration(string $playthroughId, string $sessionId, ?object $db = null): ?int
     {
-        return InteractRunDao::current($db)->sessionMatches($playthroughId, $sessionId);
+        return InteractRunDao::current($db)->activeSessionGeneration($playthroughId, $sessionId);
+    }
+
+    /** Whether $sessionId is currently active on $playthroughId (and matches $expectedGeneration when given). */
+    public static function sessionMatches(string $playthroughId, string $sessionId, ?int $expectedGeneration = null, ?object $db = null): bool
+    {
+        return InteractRunDao::current($db)->sessionMatches($playthroughId, $sessionId, $expectedGeneration);
     }
 
     /**
@@ -104,14 +111,19 @@ final class InteractRun extends AbstractInteractRun
         return InteractRunDao::current($db)->insertReceipt($runId, $steps, $narration, $now);
     }
 
+    public static function recordReceiptOwner(string $sessionId, string $runId, int $generation, string $request, string $response): void
+    {
+        InteractRunDao::current()->recordReceiptOwner($sessionId, $runId, $generation, $request, $response);
+    }
+
     /**
      * Records one player.action context event for a completed Interact run.
      *
      * @param array<string, mixed> $payload
      */
-    public static function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $gamets, int $localts, ?object $db = null): void
+    public static function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $gamets, int $localts, ?int $expectedGeneration = null, ?object $db = null): void
     {
-        InteractRunDao::current($db)->recordContextEvent($playthroughId, $sessionId, $runId, $text, $people, $payload, $gamets, $localts);
+        InteractRunDao::current($db)->recordContextEvent($playthroughId, $sessionId, $runId, $text, $people, $payload, $gamets, $localts, $expectedGeneration);
     }
 
     /**
