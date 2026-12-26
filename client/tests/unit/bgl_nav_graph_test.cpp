@@ -7,11 +7,14 @@
 #include "protocol/json.hpp"
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -409,6 +412,130 @@ void test_synthetic_plugins_cache_and_http_sync() {
         check(stopped.stopped && stopped.plugins_read == 0U, "Stop flag cancels plugin read immediately");
     }
 
+    // Verify mixed light (.esl) and full (.esp) plugins respect load order (last-wins).
+    {
+        auto make_override_plugin = [&](std::uint32_t tes4_flags, float x, float y, float z) {
+            std::vector<std::uint8_t> bytes;
+            append(bytes, make_tes4(tes4_flags, {"Fallout4.esm"}));
+            std::vector<std::uint8_t> navi;
+            std::vector<std::uint8_t> nver(4U, 0U);
+            nver[0] = 15U;
+            write_subrecord(navi, "NVER", nver);
+            // Master index 0 (0x00xxxxxx) overrides Fallout4.esm:0x000100.
+            write_subrecord(navi, "NVMI", make_nvmi(0x00000100U, x, y, z, {}, {}, 0x0000003CU, 0U));
+            append(bytes, make_grup("NAVI", 0U, make_record("NAVI", 0U, 0x01000800U, navi)));
+            return bytes;
+        };
+
+        const auto light_path = tmp / "EarlyLight.esl";
+        const auto full_path = tmp / "LateFull.esp";
+        check(write_file(light_path, make_override_plugin(0x00000200U, 111.0f, 222.0f, 333.0f)),
+              "Wrote EarlyLight.esl");
+        check(write_file(full_path, make_override_plugin(0x00000000U, 999.0f, 888.0f, 777.0f)),
+              "Wrote LateFull.esp");
+
+        // Order A: light plugin before full plugin -> full plugin must win.
+        const auto order_a = NavmeshLinks::read({
+            {"Fallout4.esm", master_path},
+            {"EarlyLight.esl", light_path},
+            {"LateFull.esp", full_path},
+        });
+        const auto nav_key = pack_form_key(0U, 0x000100U);
+        const auto it_a = order_a.navigation.find(nav_key);
+        check(it_a != order_a.navigation.end() && it_a->second.x == 999.0f && it_a->second.y == 888.0f,
+              "Full plugin loaded after light plugin wins override");
+
+        // Order B: full plugin before light plugin -> light plugin must win.
+        const auto order_b = NavmeshLinks::read({
+            {"Fallout4.esm", master_path},
+            {"LateFull.esp", full_path},
+            {"EarlyLight.esl", light_path},
+        });
+        const auto it_b = order_b.navigation.find(nav_key);
+        check(it_b != order_b.navigation.end() && it_b->second.x == 111.0f && it_b->second.y == 222.0f,
+              "Light plugin loaded after full plugin wins override");
+    }
+
+    // Verify >512 plugins build without silent truncation, and >4096 plugins are refused cleanly.
+    {
+        NavmeshGraphData many;
+        many.plugins.reserve(520U);
+        for (std::size_t i = 0; i < 520U; ++i) {
+            many.plugins.push_back("mod" + std::to_string(i) + (i % 2U == 0U ? ".esl" : ".esp"));
+        }
+        NavmeshNode n;
+        n.id = pack_form_key(519U, 0x000100U);
+        n.frame = pack_form_key(0U, 0x00003CU);
+        n.interior = false;
+        n.x = 1.0f;
+        n.y = 2.0f;
+        n.z = 3.0f;
+        many.nodes.push_back(n);
+        const auto built_many = BglNavGraph::build(many);
+        check(built_many.has_value() && built_many->node_count == 1U,
+              "Load order with 520 plugins builds without 512-plugin cutoff");
+
+        NavmeshGraphData too_many = many;
+        while (too_many.plugins.size() <= BglNavGraph::kMaxPlugins) {
+            too_many.plugins.push_back("extra" + std::to_string(too_many.plugins.size()) + ".esl");
+        }
+        check(!BglNavGraph::build(too_many).has_value(),
+              "Load order exceeding 4096 plugins is refused by build()");
+
+        std::vector<std::string> logged;
+        BglNavGraph::instance().start(too_many.plugins, tmp, std::nullopt, [&](std::string_view msg) {
+            logged.emplace_back(msg);
+        });
+        bool refused_logged = false;
+        for (const auto& line : logged) {
+            if (line.find("bgl_nav_graph_refused reason=too_many_plugins") != std::string::npos) {
+                refused_logged = true;
+            }
+        }
+        check(refused_logged, "start() logs refusal when plugin count exceeds 4096");
+    }
+
+    // Verify cache write failure returns error reason and worker logs bgl_nav_links_cache_failed,
+    // and verify stop() during wait returns cleanly without hanging across repeated cycles.
+    {
+        const auto unwritable_cache = tmp / "cache_is_a_directory";
+        std::filesystem::create_directories(unwritable_cache, ec);
+        check(write_file(unwritable_cache / "sentinel.bin", {0x01U}), "Wrote non-empty directory sentinel");
+        std::string write_err;
+        check(!BglNavGraph::write_cache(unwritable_cache, key_hash, assembled, &write_err) && !write_err.empty(),
+              "write_cache returns false with non-empty reason when target is a directory");
+
+        for (int cycle = 0; cycle < 5; ++cycle) {
+            std::mutex log_mu;
+            std::condition_variable log_cv;
+            bool ready = false;
+            bool cache_fail_logged = false;
+            BglNavGraph::instance().start(
+                {"Fallout4.esm", "Patch.esp"},
+                tmp,
+                cycle == 0 ? std::optional<std::filesystem::path>{unwritable_cache} : std::nullopt,
+                [&](std::string_view msg) {
+                    std::scoped_lock lock{log_mu};
+                    if (msg.find("bgl_nav_links_cache_failed") != std::string_view::npos) {
+                        cache_fail_logged = true;
+                    }
+                    if (msg.find("bgl_nav_graph_ready") != std::string_view::npos) {
+                        ready = true;
+                        log_cv.notify_all();
+                    }
+                });
+            {
+                std::unique_lock lock{log_mu};
+                log_cv.wait_for(lock, std::chrono::seconds(5), [&]() { return ready; });
+            }
+            check(ready, "Worker reached ready/wait state before stop()");
+            if (cycle == 0) {
+                check(cache_fail_logged, "Worker logged bgl_nav_links_cache_failed on unwritable cache path");
+            }
+            BglNavGraph::instance().stop();
+        }
+    }
+
     std::filesystem::remove_all(tmp, ec);
 }
 
@@ -475,10 +602,12 @@ void run_real_fo4_verification(const std::filesystem::path& data_dir) {
                       << " components=" << full_built->components
                       << " largest=" << full_built->largest_component
                       << " bytes=" << full_built->body.size() << "\n";
-            // Match NavmeshReader.php README: 12305 nodes, 401 frames, 15871 edges, 144 dangling.
+            // Verified real Fallout 4 + 6 DLC counts: 12305 nodes, 401 frames, 15871 edges, 519 doors, 5 dangling.
             check(full_built->node_count == 12305U, "Real full DLC node count == 12305");
             check(full_built->frame_count == 401U, "Real full DLC frame count == 401");
             check(full_built->edge_count == 15871U, "Real full DLC edge count == 15871");
+            check(full_built->door_edge_count == 519U, "Real full DLC door edge count == 519");
+            check(full_built->dangling_links == 5U, "Real full DLC dangling links == 5");
         }
     }
 }

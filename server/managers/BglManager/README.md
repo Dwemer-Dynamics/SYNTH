@@ -81,8 +81,8 @@ Code:
   `ui/assets/bgl-roster.js` (Playthrough › World & Quests › Background Life).
 - `BglMap.php`, `resources/bgl-maps/*.json` and the page `ui/templates/roleplay-bgl-map.twig` with `ui/assets/bgl-map.js`
   and `bgl-map.css` (Playthrough › World & Quests › Background Life Map, P32).
-- `BglRoutes.php` and `bin/bgl-nav-graph.php`: the navigation graph read offline from the plugin files
-  (`managers/Fallout4/NavmeshReader.php`) and stored for travel estimates.
+- `BglRoutes.php`, `api/v1/bgl/nav-graph.php`, and `bin/bgl-nav-graph.php`: the navigation graph uploaded by the flat game
+  client or read offline from the plugin files (`managers/Fallout4/NavmeshReader.php`) and stored for travel estimates.
 - `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php`, `BglEncounter.php`, `BglActivity.php`,
   `BglNavGraph.php` and their
   DAOs in `core/dbmanager/dao`.
@@ -617,22 +617,22 @@ found and verified in game for flat, and in the VR address library for VR.
 
 ## Navigation graph
 
-Chevo's game reads its navmesh graph and uploads it. SYNTH reads it offline from the plugin files instead, so no game,
-client build or upload is needed:
+The flat game client reads the active load order's navmesh graph off the game thread and uploads it automatically on
+handshake via `POST /api/v1/bgl/nav-graph` (`X-Synth-Request: bgl-nav-graph`, loopback only). Graphs can also be read
+and stored offline from plugin files with:
 
     php bin/bgl-nav-graph.php --store "<Fallout 4>/Data" Fallout4.esm DLCRobot.esm
 
-List the load order's plugins, masters first. The files are only read (`managers/Fallout4/README.md`: what is read,
-limits and measurements). Without `--store` it only reports. A read that fails stores nothing. A stored graph is one
-`core_bgl_nav_graph` row, kept by its signature (the first 16 hex digits of a SHA-256 of its content):
+List the load order's plugins in load order, masters first. The files are only read (`managers/Fallout4/README.md`: what
+is read, limits and measurements). Without `--store` it only reports. A read that fails stores nothing. A stored graph
+is one `core_bgl_nav_graph` row, kept by its signature (16 lowercase hex digits):
 
 - `plugins`: the load order, lower case.
 - `frames`: `[exterior, plugin, local id]` per worldspace or interior cell.
 - `graph`: JSON `{nodes, links, doors}`. `nodes` is flat `[frame, x, y, z]` per node. `links` and `doors` are flat node pairs.
 
 Storing the same graph again only marks it newest. The newest one is the graph routes use, and only the 3 newest are kept.
-The graph is a structural one: no passability, locks or walking cost. Far Harbor and Nuka-World load orders read as
-`incomplete` and store nothing.
+The graph is a structural one: no passability, locks or walking cost.
 
 ## For P29–P32
 

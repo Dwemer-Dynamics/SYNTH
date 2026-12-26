@@ -224,18 +224,28 @@ std::optional<NavmeshGraphData> BglNavGraph::read_cache(const std::filesystem::p
 
 bool BglNavGraph::write_cache(const std::filesystem::path& file,
                               std::uint64_t key_hash,
-                              const NavmeshGraphData& data) {
-    if (data.plugins.empty() || data.plugins.size() > kMaxCachePlugins || data.nodes.size() > kMaxNodes) {
+                              const NavmeshGraphData& data,
+                              std::string* error_out) {
+    const auto fail = [&](std::string reason) -> bool {
+        if (error_out != nullptr) {
+            *error_out = std::move(reason);
+        }
         return false;
+    };
+    if (data.plugins.empty() || data.plugins.size() > kMaxCachePlugins || data.nodes.size() > kMaxNodes) {
+        return fail("over_limit");
     }
     std::error_code ec;
     if (file.has_parent_path()) {
         std::filesystem::create_directories(file.parent_path(), ec);
+        if (ec) {
+            return fail("mkdir:" + ec.message());
+        }
     }
     const auto partial = std::filesystem::path(file).concat(".part");
     {
         std::ofstream out(partial, std::ios::binary | std::ios::trunc);
-        if (!out) return false;
+        if (!out) return fail("open");
         write_pod(out, kCacheMagic);
         write_pod(out, kCacheVersion);
         write_pod(out, key_hash);
@@ -271,7 +281,7 @@ bool BglNavGraph::write_cache(const std::filesystem::path& file,
         out.flush();
         if (!out) {
             std::filesystem::remove(partial, ec);
-            return false;
+            return fail("write");
         }
     }
     ec.clear();
@@ -283,9 +293,10 @@ bool BglNavGraph::write_cache(const std::filesystem::path& file,
         std::filesystem::rename(partial, file, ec);
     }
     if (ec) {
+        const auto msg = ec.message();
         std::error_code rm_ec;
         std::filesystem::remove(partial, rm_ec);
-        return false;
+        return fail("rename:" + msg);
     }
     return true;
 }
@@ -333,7 +344,7 @@ NavmeshGraphData BglNavGraph::assemble(const NavmeshLinks::Result& parsed) {
 }
 
 std::optional<BuiltNavGraph> BglNavGraph::build(const NavmeshGraphData& data) {
-    if (data.plugins.empty() || data.nodes.empty()) return std::nullopt;
+    if (data.plugins.empty() || data.plugins.size() > kMaxPlugins || data.nodes.empty()) return std::nullopt;
     for (const auto& plugin : data.plugins) {
         if (!NavmeshLinks::is_valid_plugin_name(plugin)) return std::nullopt;
     }
@@ -658,26 +669,43 @@ void BglNavGraph::start(std::vector<std::string> plugin_names,
     StartInput input;
     input.cache_file = std::move(cache_file);
     input.logger = std::move(logger);
+    std::size_t dropped_invalid = 0;
     for (auto& name : plugin_names) {
-        if (!NavmeshLinks::is_valid_plugin_name(name)) continue;
+        if (!NavmeshLinks::is_valid_plugin_name(name)) {
+            ++dropped_invalid;
+            continue;
+        }
         input.plugin_paths.push_back(data_dir / name);
         input.plugin_names.push_back(std::move(name));
+    }
+    if (dropped_invalid > 0U) {
+        log_line(input.logger,
+                 "bgl_nav_graph_plugins_dropped reason=invalid_name count=" + std::to_string(dropped_invalid));
     }
     if (input.plugin_names.empty()) {
         return;
     }
+    if (input.plugin_names.size() > kMaxPlugins) {
+        log_line(input.logger,
+                 "bgl_nav_graph_refused reason=too_many_plugins plugins="
+                     + std::to_string(input.plugin_names.size())
+                     + " limit=" + std::to_string(kMaxPlugins));
+        return;
+    }
 
+    const auto plugin_count = input.plugin_names.size();
+    const auto logger_copy = input.logger;
     {
         std::scoped_lock lock{mutex_};
         if (started_) return;
         started_ = true;
         stop_requested_.store(false, std::memory_order_release);
+        worker_ = std::thread([this, input = std::move(input)]() mutable {
+            worker_main(std::move(input));
+        });
     }
 
-    log_line(input.logger, "bgl_nav_graph_start plugins=" + std::to_string(input.plugin_names.size()));
-    worker_ = std::thread([this, input = std::move(input)]() mutable {
-        worker_main(std::move(input));
-    });
+    log_line(logger_copy, "bgl_nav_graph_start plugins=" + std::to_string(plugin_count));
 }
 
 void BglNavGraph::on_server_ready(std::string server_base_url, std::uint32_t connect_timeout_ms) {
@@ -692,16 +720,16 @@ void BglNavGraph::on_server_ready(std::string server_base_url, std::uint32_t con
 }
 
 void BglNavGraph::stop() {
-    stop_requested_.store(true, std::memory_order_release);
-    wake_.notify_all();
     std::thread to_join;
     {
         std::scoped_lock lock{mutex_};
+        stop_requested_.store(true, std::memory_order_release);
         if (worker_.joinable()) {
             to_join = std::move(worker_);
         }
         started_ = false;
     }
+    wake_.notify_all();
     if (to_join.joinable()) {
         to_join.join();
     }
@@ -752,16 +780,27 @@ void BglNavGraph::worker_main(StartInput input) {
                      + " door_links=" + std::to_string(assembled.door_links)
                      + " ms=" + std::to_string(static_cast<long long>(elapsed_ms(began))));
         if (!key.empty() && input.cache_file && parsed.plugins_failed == 0U && !assembled.nodes.empty()) {
-            (void)write_cache(*input.cache_file, key_hash, assembled);
+            std::string cache_error;
+            if (!write_cache(*input.cache_file, key_hash, assembled, &cache_error)) {
+                log_line(input.logger,
+                         "bgl_nav_links_cache_failed reason="
+                             + (cache_error.empty() ? std::string{"unknown"} : cache_error)
+                             + " file=" + input.cache_file->string());
+            }
         }
         graph_data = std::move(assembled);
     }
 
     if (stop_requested_.load(std::memory_order_acquire)) return;
+    const auto input_plugins = graph_data->plugins.size();
+    const auto input_nodes = graph_data->nodes.size();
     const auto built = build(*graph_data);
     graph_data.reset();
     if (!built) {
-        log_line(input.logger, "bgl_nav_graph_refused reason=empty_or_over_limit");
+        log_line(input.logger,
+                 "bgl_nav_graph_refused reason=empty_or_over_limit plugins="
+                     + std::to_string(input_plugins)
+                     + " nodes=" + std::to_string(input_nodes));
         return;
     }
 

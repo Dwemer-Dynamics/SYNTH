@@ -1,9 +1,9 @@
 <?php
 
-// BglRoutes: the navigation graphs Background Life routes on (CHIM 4 parity: chevo's BglRoutes and core_bgl_nav_graph). A
-// graph is read offline from a Fallout 4 load order's plugin files (managers/Fallout4/NavmeshReader, run by
-// bin/bgl-nav-graph.php), never uploaded by the game. Routes are walking estimates between two position samples on the newest
-// stored graph. Rules and limits: README.md.
+// BglRoutes: the navigation graphs Background Life routes on (stored in core_bgl_nav_graph). A graph is uploaded by the
+// flat game client via POST /api/v1/bgl/nav-graph from the active load order's plugin files, or read offline via
+// managers/Fallout4/NavmeshReader (run by bin/bgl-nav-graph.php). Routes are walking estimates between two position
+// samples on the newest stored graph. Rules and limits: README.md.
 
 declare(strict_types=1);
 

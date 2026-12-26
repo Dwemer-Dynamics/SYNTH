@@ -79,6 +79,7 @@ public:
     static constexpr std::size_t kMaxNodes = 100000U;
     static constexpr std::size_t kMaxEdges = 400000U;
     static constexpr std::size_t kMaxFrames = 20000U;
+    static constexpr std::size_t kMaxPlugins = 4096U;
     static constexpr std::size_t kMaxBodyBytes = 8388608U;
     static constexpr std::uint32_t kCommonwealthLocalId = 0x0000003CU;
 
@@ -96,7 +97,8 @@ public:
                                                                     std::uint64_t key_hash);
     [[nodiscard]] static bool write_cache(const std::filesystem::path& file,
                                           std::uint64_t key_hash,
-                                          const NavmeshGraphData& data);
+                                          const NavmeshGraphData& data,
+                                          std::string* error_out = nullptr);
     [[nodiscard]] static NavmeshGraphData assemble(const NavmeshLinks::Result& parsed);
     [[nodiscard]] static std::optional<BuiltNavGraph> build(const NavmeshGraphData& data);
 

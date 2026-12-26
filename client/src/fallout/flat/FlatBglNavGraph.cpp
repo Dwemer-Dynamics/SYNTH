@@ -8,12 +8,14 @@
 
 #include "fallout/flat/FlatBglNavGraph.h"
 
-#include "fallout/commonlib_capture.hpp"
 #include "features/bgl/BglMapTileService.h"
 #include "features/bgl/BglNavGraph.h"
 
+#include <RE/T/TESDataHandler.h>
+#include <RE/T/TESFile.h>
 #include <REX/REX/LOG.h>
 
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -36,15 +38,30 @@ namespace {
 
 void start_bgl_nav_graph() noexcept {
     try {
-        const auto loaded = loaded_plugins();
-        if (loaded.empty()) {
-            REX::WARN("SYNTH bgl_nav_graph_unavailable reason=no_loaded_plugins");
+        auto* handler = RE::TESDataHandler::GetSingleton();
+        if (handler == nullptr) {
+            REX::WARN("SYNTH bgl_nav_graph_unavailable reason=no_data_handler");
             return;
         }
         std::vector<std::string> names;
-        names.reserve(loaded.size());
-        for (const auto& plugin : loaded) {
-            names.push_back(plugin.name);
+        std::size_t dropped_empty = 0;
+        for (const auto* file : handler->files) {
+            if (file == nullptr || !file->IsActive()) {
+                continue;
+            }
+            const auto filename = file->GetFilename();
+            if (filename.empty()) {
+                ++dropped_empty;
+                continue;
+            }
+            names.emplace_back(filename);
+        }
+        if (dropped_empty > 0U) {
+            REX::WARN("SYNTH bgl_nav_graph_plugins_dropped reason=empty_filename count={}", dropped_empty);
+        }
+        if (names.empty()) {
+            REX::WARN("SYNTH bgl_nav_graph_unavailable reason=no_loaded_plugins");
+            return;
         }
         auto data_dir = features::bgl::default_data_directory();
         auto cache_file = f4se_nav_cache_path();
