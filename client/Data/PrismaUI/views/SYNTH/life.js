@@ -2,6 +2,21 @@
 // readMap asks for the Map tab's places and NPC points and returns its ticket.
 function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
     'use strict';
+    function readPref(key, fallback = null) {
+        try {
+            const value = window.localStorage.getItem(key);
+            return value === null ? fallback : value;
+        } catch {
+            return fallback;
+        }
+    }
+    function writePref(key, value) {
+        try {
+            window.localStorage.setItem(key, String(value));
+        } catch {
+            // Storage unavailable or denied; preference is not persisted.
+        }
+    }
     const panel = byId('life-panel'), body = byId('life-body'), list = byId('life-list');
     const roster = byId('life-roster'), history = byId('life-history'), actor = byId('life-actor');
     const refresh = byId('life-refresh'), retry = byId('life-retry'), older = byId('life-older');
@@ -23,6 +38,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
     const mapTab = byId('life-map-tab'), mapPanel = byId('life-map'), mapStatus = byId('life-map-status');
     // readSlot: the slot of the last native read, which the server button opens on the dashboard.
     let onMap = false, mapPending = 0, mapRow = '', lifeGranted = false, readSlot = 0, mapPollTimer = 0;
+    let restoreSavedTab = false;
     function stopMapPoll() {
         if (mapPollTimer) {
             clearTimeout(mapPollTimer);
@@ -38,7 +54,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
         onHistory: form => {
             const index = shown.findIndex(row => row.form === form);
             if (!onMap || pending || index < 0 || !displayed || index >= actor.length) return;
-            selectActor(index);
+            selectActor(index, true);
         },
         onBuildTiles: () => {
             if (!onMap || panel.hidden || pending || writing) return;
@@ -70,6 +86,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
         notes.clear();
         pending = slot = page = 0;
         restoreRow = false;
+        restoreSavedTab = false;
         older.textContent = 'Load More';
         leaveMap();
         mapRow = '';
@@ -90,8 +107,9 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
 
     // The Map tab: the roster rows already read, with the server's places and NPC points read again each time it opens
     // or Refresh is pressed there.
-    function showMap() {
+    function showMap(persist = false) {
         if (!mapView || panel.hidden || pending || !displayed || writing) return;
+        if (persist) writePref('synth_life_tab', 'map');
         window.synthDropdown?.close(false);
         if (!onMap) {
             onMap = true;
@@ -211,7 +229,8 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
 
     function latest() { read(slot ? 'latest' : 'roster'); }
 
-    function selectActor(index) {
+    function selectActor(index, persist = false) {
+        if (persist) writePref('synth_life_tab', 'history');
         actor.selectedIndex = index;
         selectedForm = actor.value;
         slot = index + 1;
@@ -220,7 +239,8 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
         latest();
     }
 
-    roster.onclick = () => {
+    function goToRoster(persist = false) {
+        if (persist) writePref('synth_life_tab', 'roster');
         if (onMap) {
             showRoster();
             return;
@@ -230,7 +250,9 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
         actor.replaceChildren();
         roster.focus();
         latest();
-    };
+    }
+
+    roster.onclick = () => goToRoster(true);
     back.onclick = () => {
         if (panel.hidden) return;
         const wasWheel = fromWheel;
@@ -249,7 +271,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
     refresh.onclick = () => onMap ? showMap() : latest();
     retry.onclick = latest;
     if (mapTab) mapTab.onclick = () => {
-        if (!onMap) showMap();
+        if (!onMap) showMap(true);
     };
     older.onclick = () => {
         if (!pending && !older.hidden) read('older');
@@ -372,10 +394,10 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
         if (mapTab) mapTab.disabled = false;
         shown = rows;
         history.onclick = () => {
-            if (displayed === binding && !slot && !pending && actor.selectedIndex >= 0) selectActor(actor.selectedIndex);
+            if (displayed === binding && !slot && !pending && actor.selectedIndex >= 0) selectActor(actor.selectedIndex, true);
         };
         actor.onchange = () => {
-            if (displayed === binding && slot && actor.selectedIndex >= 0) selectActor(actor.selectedIndex);
+            if (displayed === binding && slot && actor.selectedIndex >= 0) selectActor(actor.selectedIndex, true);
         };
         actor.replaceChildren();
         history.disabled = !rows.length;
@@ -432,7 +454,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
             open.setAttribute('aria-label', 'History for ' + (actor.options[index]?.text || row.name));
             open.title = 'Show what ' + row.name + ' thought, wrote and did';
             open.onclick = () => {
-                if (displayed === binding && !pending && list.contains(open)) selectActor(index);
+                if (displayed === binding && !pending && list.contains(open)) selectActor(index, true);
             };
             if (confirming === row.form) {
                 line.append(name, routine, state, seen, run, actions);
@@ -552,6 +574,18 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
                 history.disabled = true;
             }
             restoreRow = false;
+            if (restoreSavedTab) {
+                restoreSavedTab = false;
+                const savedTab = readPref('synth_life_tab', 'roster');
+                if (savedTab === 'map' && mapView && mapTab && !mapTab.hidden && !mapTab.disabled) {
+                    showMap(false);
+                    return;
+                }
+                if (savedTab === 'history' && !history.disabled && actor.selectedIndex >= 0) {
+                    selectActor(actor.selectedIndex, false);
+                    return;
+                }
+            }
             return;
         }
         data.rows.forEach(appendEntry);
@@ -579,7 +613,8 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
                 focusRow(form, '.life-remove');
             } else if (!event.repeat) {
                 restoreRow = !!slot;
-                (slot || onMap ? roster : back).click();
+                if (slot || onMap) goToRoster(false);
+                else back.click();
             }
         } else if ([roster, history, mapTab].includes(event.target) && event.target &&
             ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
@@ -603,6 +638,7 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
 
     function open(granted, wheelEntry = false, openProfile, npcName = '') {
         clear();
+        restoreSavedTab = true;
         fromWheel = wheelEntry;
         targetName = typeof npcName === 'string' ? npcName : '';
         if (fromWheel && openProfile) {

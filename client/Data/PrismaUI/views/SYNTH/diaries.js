@@ -11,6 +11,21 @@ window.synthDiariesVersion = 2;
 // more?}); keep is the new row of the NPC read last, or 0
 // and portrait({contract, request, row, jpeg_base64}) for a row of the list that request returned.
 function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorDiary, exitMenu) {
+    function readPref(key, fallback = null) {
+        try {
+            const value = window.localStorage.getItem(key);
+            return value === null ? fallback : value;
+        } catch {
+            return fallback;
+        }
+    }
+    function writePref(key, value) {
+        try {
+            window.localStorage.setItem(key, String(value));
+        } catch {
+            // Storage unavailable or denied; preference is not persisted.
+        }
+    }
     const panel = byId('synth-diaries-panel');
     const authors = byId('diaries-authors');
     const column = panel.querySelector('.diaries-authors');
@@ -30,7 +45,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
     // The books this opening may read, the listed diarists and the list read that numbered them.
     let grants = {}, diarists = [], listRequest = 0;
     // The book shown or asked for, the offset its shown page starts at, the pending read and the last one asked for.
-    let chosen = null, shown = 0, ticket = 0, timer, last = null;
+    let chosen = null, shown = 0, ticket = 0, timer, last = null, pendingSavedRole = '';
     // Active entry playback controls (#712); cleared on Stop, book switch, page turn, refresh or close.
     let audioButton = null, audioStatus = null, audioEntry = 0, audioRequest = 0;
 
@@ -94,6 +109,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         diarists = [];
         listRequest = 0;
         chosen = last = null;
+        pendingSavedRole = '';
         shown = 0;
     }
 
@@ -126,8 +142,11 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         title.textContent = text;
     }
 
-    function choose(target, offset = 0) {
+    function choose(target, offset = 0, persist = false) {
         if (ticket || panel.hidden) return;
+        if (persist && ['player', 'narrator', 'npc'].includes(target.role)) {
+            writePref('synth_diaries_role', target.role);
+        }
         chosen = target;
         shown = offset;
         renderBookHeading(target);
@@ -167,7 +186,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
             line.append(latest);
         }
         button.append(frame, text, line);
-        button.onclick = () => choose({role, diarist});
+        button.onclick = () => choose({role, diarist}, 0, true);
         li.append(button);
         authors.append(li);
     }
@@ -187,8 +206,17 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         mine.hidden = !books.player;
         if (narratorWeb) narratorWeb.hidden = !books.narratorWeb;
         renderAuthors();
-        if (books.npc) request('diarists');
-        else choose(books.narrator ? {role: 'narrator', diarist: 0} : {role: 'player', diarist: 0});
+        const savedRole = readPref('synth_diaries_role', '');
+        if (books.npc) {
+            pendingSavedRole = savedRole;
+            request('diarists');
+        } else if (savedRole === 'player' && books.player) {
+            choose({role: 'player', diarist: 0});
+        } else if (savedRole === 'narrator' && books.narrator) {
+            choose({role: 'narrator', diarist: 0});
+        } else {
+            choose(books.narrator ? {role: 'narrator', diarist: 0} : {role: 'player', diarist: 0});
+        }
     }
 
     const validDiarists = rows => Array.isArray(rows) && rows.length <= 200 && rows.every((row, index) =>
@@ -264,13 +292,19 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
             if (!validDiarists(rows)) return settle('error-message');
             // A Refresh keeps the NPC read before when native still lists it; otherwise the most recent writer.
             const keep = chosen?.role === 'npc' && Number.isInteger(data.keep) && data.keep <= rows.length ? data.keep : 0;
+            const savedRole = pendingSavedRole;
+            pendingSavedRole = '';
             diarists = rows;
             listRequest = data.request;
             renderAuthors();
             settle();
             if (chosen && chosen.role !== 'npc') return choose(chosen, shown);
             if (keep) return choose({role: 'npc', diarist: keep}, shown);
+            if (savedRole === 'player' && grants.player) return choose({role: 'player', diarist: 0});
+            if (savedRole === 'narrator' && grants.narrator) return choose({role: 'narrator', diarist: 0});
             if (diarists.length) return choose({role: 'npc', diarist: 1});
+            if (grants.narrator) return choose({role: 'narrator', diarist: 0});
+            if (grants.player) return choose({role: 'player', diarist: 0});
             chosen = null;
             title.textContent = '';
             list.replaceChildren();
@@ -353,7 +387,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         if (typeof exitMenu === 'function') exitMenu();
         else back();
     };
-    mine.onclick = () => choose({role: 'player', diarist: 0});
+    mine.onclick = () => choose({role: 'player', diarist: 0}, 0, true);
     // Refresh rereads the diarists first when NPC diaries are granted, keeping the chosen book and page.
     byId('diaries-refresh').onclick = () => {
         if (ticket || panel.hidden) return;

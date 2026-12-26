@@ -184,6 +184,21 @@
     npc['NPC Controls'] = [activate, ...remaining];
 
     const byId = id => document.getElementById(id);
+    function readPref(key, fallback = null) {
+        try {
+            const value = window.localStorage.getItem(key);
+            return value === null ? fallback : value;
+        } catch {
+            return fallback;
+        }
+    }
+    function writePref(key, value) {
+        try {
+            window.localStorage.setItem(key, String(value));
+        } catch {
+            // Storage unavailable or denied; preference is not persisted.
+        }
+    }
     const tabs = byId('mcm-tabs');
     const sections = byId('mcm-sections');
     const status = byId('status-line');
@@ -503,12 +518,20 @@
         }
         render();
         pumpServerQueue();
-        // Opened from the wheel Profile slot: show the menu target in the NPC editor.
-        // Otherwise default to Global Settings when connected, falling back to SYNTH MCM when offline.
-        if (!command && npcOpenPending) selectPanel(npcTab);
-        else if (!command && data.connected === true && !globalsTab.disabled) selectPanel(globalsTab);
+        // Opened from the wheel Profile slot: show the menu target in the NPC editor without overwriting saved tab.
+        // Otherwise restore the last active top-level Settings tab if available, falling back to Global Settings or MCM.
+        if (!command && npcOpenPending) selectPanel(npcTab, false);
+        else if (!command) {
+            const savedPage = readPref('synth_settings_tab', '');
+            const savedTab = savedPage ? panelTabs.find(tab => tab.dataset.page === savedPage && !tab.disabled) : null;
+            if (savedTab && (savedTab === localTab || data.connected === true)) {
+                if (savedTab !== localTab) selectPanel(savedTab, false);
+            } else if (data.connected === true && !globalsTab.disabled) {
+                selectPanel(globalsTab, false);
+            }
+        }
         if (document.activeElement === document.body) {
-            if (!command) (globalsTab.classList.contains('active') ? globalsTab : localTab).focus();
+            if (!command) (panelTabs.find(tab => tab.classList.contains('active')) || localTab).focus();
             else if (command.op === 'read') refresh.focus({ preventScroll: true });
         }
         if (restoreFocus && document.activeElement === document.body) {
@@ -4547,8 +4570,9 @@
         first.parentElement.scrollTop = 0;
     }
 
-    function selectPanel(target) {
+    function selectPanel(target, save = false) {
         if (profileDirty || catalogDirty() || catalogSaving || starWork || recovery || uncertain || (port && waiting) || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
+        if (save && target?.dataset?.page) writePref('synth_settings_tab', target.dataset.page);
         window.synthDropdown?.close(false);
         hideHelp();
         if (keyConflict) {
@@ -4591,7 +4615,7 @@
     }
 
     for (const tab of panelTabs) {
-        tab.onclick = () => selectPanel(tab);
+        tab.onclick = () => selectPanel(tab, true);
         tab.onkeydown = event => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || capture) return;
             event.preventDefault();
