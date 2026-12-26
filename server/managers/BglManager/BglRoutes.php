@@ -1,21 +1,32 @@
 <?php
 
-// BglRoutes: the navigation graphs Background Life routes on (CHIM 4 parity: chevo's BglRoutes and core_bgl_nav_graph). A
-// graph is read offline from a Fallout 4 load order's plugin files (managers/Fallout4/NavmeshReader, run by
-// bin/bgl-nav-graph.php), never uploaded by the game. Routes are walking estimates between two position samples on the newest
-// stored graph. Rules and limits: README.md.
+// BglRoutes: the navigation graphs Background Life routes on (stored in core_bgl_nav_graph). A graph is uploaded by the
+// flat game client via POST /api/v1/bgl/nav-graph from the active load order's plugin files, or read offline via
+// managers/Fallout4/NavmeshReader (run by bin/bgl-nav-graph.php). Routes are walking estimates between two position
+// samples on the newest stored graph. Rules and limits: README.md.
 
 declare(strict_types=1);
 
 namespace Synth\Managers\BglManager;
 
+use InvalidArgumentException;
 use Synth\Core\Entities\System\BglNavGraph;
+use Synth\Lib\Logger;
 use Synth\Managers\Fallout4\NavmeshReader;
 
-/** Reading and storing Background Life navigation graphs, and walking estimates on them. */
+/** Reading, uploading, and storing Background Life navigation graphs, and walking estimates on them. */
 final class BglRoutes
 {
-    // Game units walked in one game hour (chevo's estimate, not measured in Fallout 4).
+    public const SIGNATURE = '/^[0-9a-f]{16}$/D';
+    public const PLUGIN_NAME = '/^[ -9;-~]{1,250}\.(esm|esp|esl)$/Di';
+    public const MAX_BODY_BYTES = 8388608;
+    public const MAX_NODES = 100000;
+    public const MAX_EDGES = 400000;
+    public const MAX_FRAMES = 20000;
+    public const MAX_PLUGINS = 4096;
+    private const MAX_COORDINATE = 4194304;
+    private const MAX_LOCAL_FORM_ID = 0xFFFFFF;
+    // Game units walked in one game hour.
     public const UNITS_PER_HOUR = 14400.0;
     // Cost in game units of going through a door, or across a link between two frames.
     private const DOOR_COST = 256.0;
@@ -23,6 +34,172 @@ final class BglRoutes
     private const MAX_SNAP = 4096.0;
     // Nodes, nearest first, a route may start or end on.
     private const SNAP_NODES = 8;
+
+    /**
+     * Notes that the game reported a graph; false when the server does not have it and wants the upload.
+     *
+     * @throws InvalidArgumentException for a malformed signature.
+     */
+    public static function known(string $signature, ?object $db = null): bool
+    {
+        if (preg_match(self::SIGNATURE, $signature) !== 1) {
+            throw new InvalidArgumentException('signature must be 16 lowercase hexadecimal digits.');
+        }
+
+        return BglNavGraph::touch($db, $signature);
+    }
+
+    /**
+     * Validates an uploaded navmesh graph payload and normalizes it onto the canonical stored frame contract
+     * ([exterior, lower_plugin, local_id] frames and {nodes, links, doors} graph JSON).
+     *
+     * @param array<string, mixed> $input
+     * @return array{signature: string, plugins: list<string>, frames: list<array{0: bool, 1: string, 2: int}>, graph: string, node_count: int, edge_count: int}
+     * @throws InvalidArgumentException for any malformed field, ID, or bound violation.
+     */
+    public static function validateUpload(array $input): array
+    {
+        $allowedKeys = ['type' => 1, 'signature' => 1, 'plugins' => 1, 'frames' => 1, 'nodes' => 1, 'edges' => 1, 'doors' => 1];
+        if (array_diff_key($input, $allowedKeys) !== []) {
+            throw new InvalidArgumentException('Unexpected fields in nav-graph payload.');
+        }
+        $signature = $input['signature'] ?? null;
+        $plugins = $input['plugins'] ?? null;
+        $frames = $input['frames'] ?? null;
+        $nodes = $input['nodes'] ?? null;
+        $edges = $input['edges'] ?? null;
+        $doors = $input['doors'] ?? [];
+
+        if (!is_string($signature) || preg_match(self::SIGNATURE, $signature) !== 1) {
+            throw new InvalidArgumentException('signature must be 16 lowercase hexadecimal digits.');
+        }
+        if (!is_array($plugins) || !array_is_list($plugins) || $plugins === [] || count($plugins) > self::MAX_PLUGINS) {
+            throw new InvalidArgumentException('plugins must list 1 to ' . self::MAX_PLUGINS . ' plugin names.');
+        }
+        $canonicalPlugins = [];
+        $pluginSet = [];
+        foreach ($plugins as $index => $name) {
+            if (!is_string($name) || preg_match(self::PLUGIN_NAME, $name) !== 1
+                || str_contains($name, '/') || str_contains($name, '\\')) {
+                throw new InvalidArgumentException("plugins[{$index}] is not a valid plugin name.");
+            }
+            $lower = strtolower($name);
+            if (isset($pluginSet[$lower])) {
+                throw new InvalidArgumentException("plugins[{$index}] duplicates an earlier plugin.");
+            }
+            $pluginSet[$lower] = true;
+            $canonicalPlugins[] = $lower;
+        }
+        if (!is_array($frames) || !array_is_list($frames) || $frames === [] || count($frames) > self::MAX_FRAMES) {
+            throw new InvalidArgumentException('frames must list 1 to ' . self::MAX_FRAMES . ' frames.');
+        }
+        $frameKeys = ['plugin' => 1, 'local' => 1, 'interior' => 1];
+        $canonicalFrames = [];
+        foreach ($frames as $index => $frame) {
+            if (!is_array($frame) || array_diff_key($frame, $frameKeys) !== []
+                || !is_string($frame['plugin'] ?? null)
+                || !is_int($frame['local'] ?? null)
+                || !is_bool($frame['interior'] ?? null)) {
+                throw new InvalidArgumentException("frames[{$index}] must be {\"plugin\", \"local\", \"interior\"}.");
+            }
+            $plugin = $frame['plugin'];
+            if (preg_match(self::PLUGIN_NAME, $plugin) !== 1 || str_contains($plugin, '/') || str_contains($plugin, '\\')) {
+                throw new InvalidArgumentException("frames[{$index}].plugin is not a valid plugin name.");
+            }
+            $lowerPlugin = strtolower($plugin);
+            if (!isset($pluginSet[$lowerPlugin])) {
+                throw new InvalidArgumentException("frames[{$index}].plugin is not listed in plugins.");
+            }
+            $local = $frame['local'];
+            if ($local < 1 || $local > self::MAX_LOCAL_FORM_ID) {
+                throw new InvalidArgumentException("frames[{$index}].local must be between 1 and 0xFFFFFF.");
+            }
+            if (str_ends_with($lowerPlugin, '.esl') && $local > 0xFFF) {
+                throw new InvalidArgumentException("frames[{$index}].local exceeds light plugin range.");
+            }
+            $canonicalFrames[] = [!$frame['interior'], $lowerPlugin, $local];
+        }
+        if (!is_array($nodes) || !array_is_list($nodes) || $nodes === []
+            || count($nodes) % 4 !== 0 || count($nodes) > 4 * self::MAX_NODES) {
+            throw new InvalidArgumentException('nodes must be [frame, x, y, z] for 1 to ' . self::MAX_NODES . ' nodes.');
+        }
+        $frameCount = count($canonicalFrames);
+        foreach ($nodes as $index => $value) {
+            if (!is_int($value)) {
+                throw new InvalidArgumentException("nodes[{$index}] must be an integer.");
+            }
+            if ($index % 4 === 0) {
+                if ($value < 0 || $value >= $frameCount) {
+                    throw new InvalidArgumentException("nodes[{$index}] is not a valid frame index.");
+                }
+            } elseif ($value < -self::MAX_COORDINATE || $value > self::MAX_COORDINATE) {
+                throw new InvalidArgumentException("nodes[{$index}] coordinate is out of range.");
+            }
+        }
+        $nodeCount = intdiv(count($nodes), 4);
+        if (!is_array($edges) || !array_is_list($edges) || count($edges) % 2 !== 0) {
+            throw new InvalidArgumentException('edges must be a flat list of node index pairs.');
+        }
+        if (!is_array($doors) || !array_is_list($doors) || count($doors) % 2 !== 0) {
+            throw new InvalidArgumentException('doors must be a flat list of node index pairs.');
+        }
+        $edgePairs = intdiv(count($edges), 2);
+        $doorPairs = intdiv(count($doors), 2);
+        if ($edgePairs + $doorPairs > self::MAX_EDGES) {
+            throw new InvalidArgumentException('edges and doors together exceed ' . self::MAX_EDGES . ' pairs.');
+        }
+        foreach (['edges' => $edges, 'doors' => $doors] as $label => $pairs) {
+            for ($i = 0, $n = count($pairs); $i < $n; $i += 2) {
+                $a = $pairs[$i];
+                $b = $pairs[$i + 1];
+                if (!is_int($a) || !is_int($b) || $a < 0 || $a >= $nodeCount || $b < 0 || $b >= $nodeCount || $a === $b) {
+                    throw new InvalidArgumentException("{$label}[{$i}] is not a valid distinct node pair.");
+                }
+            }
+        }
+
+        return [
+            'signature' => $signature,
+            'plugins' => $canonicalPlugins,
+            'frames' => $canonicalFrames,
+            'graph' => json_encode(['nodes' => $nodes, 'links' => $edges, 'doors' => $doors], JSON_THROW_ON_ERROR),
+            'node_count' => $nodeCount,
+            'edge_count' => $edgePairs + $doorPairs,
+        ];
+    }
+
+    /**
+     * Persists a pre-validated upload row from validateUpload() and returns its node and edge counts.
+     *
+     * @param array{signature: string, plugins: list<string>, frames: list<array{0: bool, 1: string, 2: int}>, graph: string, node_count: int, edge_count: int} $row
+     * @return array{nodes: int, edges: int}
+     */
+    public static function storeValidatedUpload(array $row, ?object $db = null): array
+    {
+        BglNavGraph::store($db, $row);
+        Logger::log(Logger::INFO, 'BglRoutes', sprintf(
+            'Stored navmesh graph %s: %d nodes, %d edges, %d frames, %d plugins',
+            $row['signature'],
+            $row['node_count'],
+            $row['edge_count'],
+            count($row['frames']),
+            count($row['plugins'])
+        ));
+
+        return ['nodes' => $row['node_count'], 'edges' => $row['edge_count']];
+    }
+
+    /**
+     * Validates and stores an uploaded navmesh graph, returning its node and edge counts.
+     *
+     * @param array<string, mixed> $input
+     * @return array{nodes: int, edges: int}
+     * @throws InvalidArgumentException for any malformed field, ID, or bound violation.
+     */
+    public static function storeUpload(array $input, ?object $db = null): array
+    {
+        return self::storeValidatedUpload(self::validateUpload($input), $db);
+    }
 
     /**
      * Reads the plugin files in load order and, when $store is set and the read succeeded, stores the graph as the newest.
