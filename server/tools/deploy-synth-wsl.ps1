@@ -71,10 +71,13 @@ try {
     --exclude=.phpunit.result.cache `
     --exclude=/vendor/ `
     --exclude=unittests/vendor/ `
+    --exclude=config/config.inc.php `
+    --exclude='config/*.local.php' `
     --exclude=conf/conf.php `
     --include=/conf/conf_loader.php `
     --exclude='/conf/conf_*.php' `
     --exclude=conf/character_map.json `
+    --exclude=conf/extensions.json `
     --exclude=log/ `
     --exclude=logs/ `
     --exclude=soundcache/ `
@@ -84,6 +87,9 @@ try {
     --exclude=uploads/ `
     --exclude=tmp/ `
     --exclude=data/tmp/ `
+    --exclude=data/bgl-maps/ `
+    --exclude=data/pictures/ `
+    --exclude=data/extensions/ `
     --exclude=ui/tmp/ `
     --exclude=ui/data/manualbackup/ `
     --exclude='data/CurrentModel_*.json' `
@@ -101,26 +107,51 @@ if ($LASTEXITCODE -ne 0) { throw "Failed to synchronize the SYNTH server source.
 & wsl.exe -d $Distro -- sudo rsync -a --delete "$sourceLinux/../protocol/" "$Target/protocol/"
 if ($LASTEXITCODE -ne 0) { throw "Failed to synchronize the protocol schemas." }
 
-& wsl.exe -d $Distro -- sudo install -d -m 0755 -o www-data -g www-data `
-    "$Target/log" "$Target/logs" "$Target/soundcache" "$Target/cache" `
-    "$Target/media" "$Target/db" "$Target/uploads" "$Target/data/pictures/gallery" `
-    "$Target/data/plugin_packages" "$Target/data/voices"
+& wsl.exe -d $Distro -- sudo install -d -m 2775 -o www-data -g www-data "$Target/soundcache"
+if ($LASTEXITCODE -ne 0) { throw "Failed to prepare the SYNTH server soundcache directory." }
+
+& wsl.exe -d $Distro -- sudo install -d -m 0750 -o www-data -g www-data `
+    "$Target/log" "$Target/logs" "$Target/soundcache/media" `
+    "$Target/data/tmp" "$Target/data/tmp/voice_uploads" "$Target/data/tmp/npc_tts_jobs" `
+    "$Target/data/tmp/npc_tts_status" "$Target/data/bgl-maps" "$Target/data/extensions" `
+    "$Target/cache" "$Target/media" "$Target/db" "$Target/uploads" "$Target/data/plugin_packages"
 if ($LASTEXITCODE -ne 0) { throw "Failed to prepare the SYNTH server runtime directories." }
 
-& wsl.exe -d $Distro -- bash -lc "if [ ! -f '$Target/conf/conf.php' ]; then sudo cp '$Target/conf/conf.sample.php' '$Target/conf/conf.php'; fi"
+& wsl.exe -d $Distro -- sudo install -d -m 2775 -o www-data -g www-data `
+    "$Target/data/pictures" "$Target/data/pictures/gallery" "$Target/data/pictures/profile"
+if ($LASTEXITCODE -ne 0) { throw "Failed to prepare the SYNTH server picture directories." }
+
+& wsl.exe -d $Distro -- sudo install -d -m 2770 -o www-data -g www-data "$Target/data/voices"
+if ($LASTEXITCODE -ne 0) { throw "Failed to prepare the SYNTH server voice directory." }
+
+& wsl.exe -d $Distro -- bash -lc "if [ ! -f '$Target/config/config.inc.php' ] && [ ! -f '$Target/conf/conf.php' ]; then sudo cp '$Target/conf/conf.sample.php' '$Target/conf/conf.php'; fi"
 if ($LASTEXITCODE -ne 0) { throw "Failed to initialize the SYNTH server configuration." }
 
 & wsl.exe -d $Distro -- sudo chown -R www-data:www-data $Target
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server runtime ownership." }
 
 # Rsync preserves the Windows source-root mode, so restore least-privilege runtime modes afterward.
-& wsl.exe -d $Distro -- sudo chmod 0755 `
-    $Target "$Target/log" "$Target/logs" "$Target/soundcache" "$Target/cache" `
-    "$Target/media" "$Target/db" "$Target/uploads" "$Target/data/pictures/gallery" `
-    "$Target/data/plugin_packages" "$Target/data/voices"
+& wsl.exe -d $Distro -- sudo chmod 0755 $Target
+if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server root directory permissions." }
+
+& wsl.exe -d $Distro -- sudo chmod 0750 `
+    "$Target/log" "$Target/logs" "$Target/soundcache/media" `
+    "$Target/data/tmp" "$Target/data/tmp/voice_uploads" "$Target/data/tmp/npc_tts_jobs" `
+    "$Target/data/tmp/npc_tts_status" "$Target/data/bgl-maps" "$Target/data/extensions" `
+    "$Target/cache" "$Target/media" "$Target/db" "$Target/uploads" "$Target/data/plugin_packages"
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server runtime directory permissions." }
 
-& wsl.exe -d $Distro -- sudo chmod 0640 "$Target/conf/conf.php"
+& wsl.exe -d $Distro -- sudo chmod 2775 `
+    "$Target/soundcache" "$Target/data/pictures" "$Target/data/pictures/gallery" "$Target/data/pictures/profile"
+if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server shared directory permissions." }
+
+& wsl.exe -d $Distro -- sudo chmod 2770 "$Target/data/voices"
+if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server voice directory permissions." }
+
+& wsl.exe -d $Distro -- bash -lc "sudo find '$Target/data/voices' -maxdepth 1 -type f \( -name '*.wav' -o -name '*.json' -o -name '.*.lock' \) -exec chmod 0660 {} +"
+if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server voice file permissions." }
+
+& wsl.exe -d $Distro -- bash -lc "if [ -f '$Target/config/config.inc.php' ]; then sudo chmod 0640 '$Target/config/config.inc.php'; fi; if [ -f '$Target/conf/conf.php' ]; then sudo chmod 0640 '$Target/conf/conf.php'; fi"
 if ($LASTEXITCODE -ne 0) { throw "Failed to protect the SYNTH server configuration." }
 
 & wsl.exe -d $Distro -- sudo -u www-data php "$Target/tools/bootstrap-database.php"

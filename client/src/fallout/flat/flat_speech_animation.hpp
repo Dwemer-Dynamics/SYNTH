@@ -56,10 +56,9 @@ public:
         if (!frame) return;
         auto* actor = RE::TESForm::GetFormByID<RE::Actor>(frame->actor_id);
         if (!actor || actor->IsDeleted() || actor->IsDisabled() || !actor->Get3D() ||
-            !actor->race || actor->race->GetFormID() != 0x13746 ||
             !actor->currentProcess || !actor->currentProcess->middleHigh) {
             if (unavailable_utterance_ != frame->utterance_id) {
-                REX::INFO("SYNTH lipsync unavailable: speaker={:08X} utterance={} needs a live supported human face",
+                REX::INFO("SYNTH lipsync unavailable: speaker={:08X} utterance={} needs a live face",
                           frame->actor_id, frame->utterance_id);
                 unavailable_utterance_ = frame->utterance_id;
             }

@@ -211,6 +211,7 @@ struct VisualResponse {
     std::uint64_t generation{};
     bool ok{};
     std::string code{};
+    std::optional<Media> portrait_media{};
 };
 // The six actions the player confirms first (protocol/v2/README.md, "Player-confirmed actions and action receipts").
 inline constexpr std::array<std::string_view, 6> player_confirm_actions{
@@ -1776,7 +1777,7 @@ inline VisualResponse decode_visual_response(std::string_view wire) {
         if (!description->is_string()) throw std::invalid_argument{"visual description is not text"};
         result.detail = description->as_string();
     }
-    if (const auto* portrait = root.find("portrait_media")) (void)media(*portrait);
+    if (const auto* portrait = root.find("portrait_media")) result.portrait_media = media(*portrait);
     if (const auto* actor = root.find("actor")) (void)identity(*actor);
     return result;
 }
@@ -3134,7 +3135,7 @@ inline std::string encode_visual_capture(
     const std::vector<Identity>& nearby_actors,
     std::string action_id = {}, bool only_if_missing = false) {
     if (perspective == "isolated" && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
-        only_if_missing || (interaction_mode != "npc_portrait" && interaction_mode != "player_portrait") ||
+        (interaction_mode != "npc_portrait" && interaction_mode != "player_portrait") ||
         !subject || !nearby_actors.empty() ||
         media.content_type != "image/jpeg" || media.size == 0 || media.size > 2U * 1024U * 1024U))
         throw std::invalid_argument{"isolated capture requires a flat v2 NPC or player portrait in JPEG format"};

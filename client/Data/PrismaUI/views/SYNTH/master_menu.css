@@ -511,10 +511,20 @@
 @media (max-width: 500px) {
     #master-modal .prisma-panels-layout { grid-template-columns: 1fr; }
 }
+#utilities-footer {
+    height: 50px;
+    overflow-y: auto;
+    text-align: left;
+    line-height: 1.35;
+}
+#utilities-footer:focus {
+    outline: 1px solid var(--fo);
+    outline-offset: -1px;
+}
 @media (max-height: 560px) {
     #utilities header, #master-modal header { padding-block: 6px; }
     #utilities .tools { padding-block: 12px; }
-    #utilities footer { min-height: 36px; }
+    #utilities footer { min-height: 36px; height: 42px; }
     #master-modal .choices { --inset: 12px; }
     #master-modal .menu-footer { min-height: 36px; padding-block: 4px; }
     #hover-description { line-height: 16px; }

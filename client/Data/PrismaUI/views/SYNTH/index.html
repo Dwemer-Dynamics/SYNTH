@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: http: https:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: http: https:; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH</title>
     <link rel="stylesheet" href="menu.css?group=1">
@@ -29,8 +29,8 @@
         <header class="panel-header">
             <h2 id="diaries-title" class="panel-title">Diaries</h2>
             <div class="panel-controls">
-                <button id="narrator-diary-web" class="btn-refresh" type="button" hidden>Narrator Diary</button>
-                <button id="player-diary" class="btn-refresh" type="button" aria-pressed="false" hidden>My Diary</button>
+                <button id="narrator-diary" class="btn-refresh" type="button" aria-pressed="false" hidden>Narrator Diary</button>
+                <button id="player-diary" class="btn-refresh" type="button" aria-pressed="false" hidden><img id="player-diary-portrait" hidden alt="" width="24" height="32"> My Diary</button>
                 <button id="diaries-refresh" class="btn-refresh" type="button" title="Read the diaries again"><span aria-hidden="true">&#8635;</span> Refresh</button>
                 <button id="diaries-back" class="btn-refresh" type="button">Menu</button>
                 <button id="diaries-close" class="btn-close" type="button" title="Close (Esc)" aria-label="Close diaries">&times;</button>
@@ -323,7 +323,7 @@
                 </section>
             </div>
         </div>
-        <footer id="utilities-footer" class="menu-footer" role="status">Hover or focus any tool for details. Running exports keep working while you play.</footer>
+        <footer id="utilities-footer" class="menu-footer" role="status" tabindex="0">Hover or focus any tool for details. Running exports keep working while you play.</footer>
     </section>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">
@@ -499,24 +499,6 @@
                             <select id="chat-mood" aria-label="Mood"></select>
                             <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.2"/><circle cx="9" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10.5" r="1" fill="currentColor" stroke="none"/><path d="M8.6 15.6h6.8"/></svg>
                         </label>
-                        <!-- Prominent PipVision / Describe Scene toolbar button + dropdown menu (CHIM 4 Soulgaze parity). -->
-                        <div id="chat-vision-wrap" class="chat-vision-wrap" hidden>
-                            <button id="chat-vision-toggle" class="chat-vision-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="chat-vision-menu" title="PipVision: Describe Scene, Capture Snapshot">
-                                <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.4 10-6.4S22 12 22 12s-3.6 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-                                <span class="chat-vision-label">PipVision</span>
-                                <span id="chat-vision-dot" class="vision-dot is-unknown" aria-hidden="true"></span>
-                            </button>
-                            <div id="chat-vision-menu" class="chat-vision-menu" role="menu" aria-labelledby="chat-vision-toggle" hidden>
-                                <button id="chat-vision-describe" class="chat-vision-item" type="button" role="menuitem" data-vision-kind="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">
-                                    <strong>Describe Scene</strong>
-                                    <small>Have a nearby NPC describe what you are looking at</small>
-                                </button>
-                                <button id="chat-vision-store" class="chat-vision-item" type="button" role="menuitem" data-vision-kind="visionStore" title="Close chat. Store a visual description of the current location.">
-                                    <strong id="chat-vision-store-label">Capture Snapshot</strong>
-                                    <small>Store a visual description of the current location</small>
-                                </button>
-                            </div>
-                        </div>
                         <!-- Special commands: hovering or focusing the ? lists every line shortcut. -->
                         <span class="chat-shortcut-wrap">
                             <span class="chat-shortcut-help" tabindex="0" aria-label="Special Commands" aria-describedby="chat-shortcut-list">?</span>
@@ -547,10 +529,20 @@
                             </details>
                             <details id="vanilla-section" open hidden>
                                 <summary>Context</summary>
-                                <button id="chat-vanilla-dialogue" type="button" role="switch" hidden
-                                        title="Show game dialogue and NPC chatter in chat, and let the AI use it. Saved per game.">Vanilla Dialogue</button>
-                                <button id="chat-spectator" type="button" role="switch" aria-checked="false" hidden
-                                        title="Hide from NPCs so they talk among themselves without hearing you.">Spectator</button>
+                                <div class="row chat-context-row">
+                                    <button id="chat-vanilla-dialogue" type="button" role="switch" hidden
+                                            title="Show game dialogue and NPC chatter in chat, and let the AI use it. Saved per game.">Vanilla Dialogue</button>
+                                    <span id="chat-vanilla-help" class="chat-context-help" tabindex="0" hidden
+                                          title="Show game dialogue and NPC chatter in chat, and let the AI use it. Saved per game."
+                                          aria-label="Vanilla Dialogue help">?</span>
+                                </div>
+                                <div class="row chat-context-row">
+                                    <button id="chat-spectator" type="button" role="switch" aria-checked="false" hidden
+                                            title="Hide from NPCs so they talk among themselves without hearing you.">Spectator</button>
+                                    <span id="chat-spectator-help" class="chat-context-help" tabindex="0" hidden
+                                          title="Hide from NPCs so they talk among themselves without hearing you."
+                                          aria-label="Spectator help">?</span>
+                                </div>
                             </details>
                         </div>
                         <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
@@ -562,6 +554,7 @@
                         <output id="mood-status" role="status"></output>
                     </div>
                     <div id="composer" class="row">
+                        <span id="chat-director-chip" class="chat-mode-chip" hidden>Director</span>
                         <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Say something..."></textarea>
                         <button id="send" title="Send (Enter). Shift+Enter adds a line.">Send</button>
                         <button id="query" hidden>Check Delivery</button>

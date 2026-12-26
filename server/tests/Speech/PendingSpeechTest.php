@@ -614,6 +614,42 @@ final class PendingSpeechTest extends TestCase
         }
     }
 
+    public function testStreamedPocketTtsHonorsSavedApiFormatOverUrlGuessAndUsesExactEncodedBody(): void
+    {
+        $entry = $this->makePocketTtsEntry(
+            'Streamed format override check.',
+            'utt-format-override-1',
+            'http://127.0.0.1:18080/tts_to_audio',
+            'alba',
+            '',
+            true,
+            null,
+            'npc',
+            'Nick Valentine',
+            'audio_cpp'
+        );
+
+        $ref = new \ReflectionClass(PendingSpeech::class);
+        $pending = $ref->newInstanceWithoutConstructor();
+        $ref->getProperty('driver')->setValue($pending, 'pockettts');
+        $ref->getProperty('text')->setValue($pending, $entry['text']);
+        $ref->getProperty('mood')->setValue($pending, $entry['mood']);
+        $ref->getProperty('root')->setValue($pending, $this->tempRoot);
+        $ref->getProperty('singleAttemptOnly')->setValue($pending, false);
+        $ref->getProperty('plan')->setValue($pending, $entry['tts_plan']);
+        $ref->getProperty('cacheSeed')->setValue($pending, $entry['cache_seed']);
+        $ref->getProperty('speaker')->setValue($pending, $entry['speaker']);
+
+        $build = $ref->getMethod('buildHttpRequestForVoice');
+        $req = $build->invoke($pending, 'alba');
+        self::assertIsArray($req);
+        self::assertSame('http://127.0.0.1:18080/v1/audio/speech', $req['url']);
+        $decoded = json_decode((string) ($req['body'] ?? ''), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('pocket-tts', $decoded['model'] ?? null);
+        self::assertSame('Streamed format override check.', $decoded['input'] ?? null);
+        self::assertSame('alba', $decoded['voice'] ?? null);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -626,9 +662,19 @@ final class PendingSpeechTest extends TestCase
         bool $audioCpp = true,
         ?string $root = null,
         string $speechRole = 'npc',
-        string $speaker = 'Nick Valentine'
+        string $speaker = 'Nick Valentine',
+        string $apiFormat = ''
     ): array {
         $storageRoot = $root ?? $this->tempRoot;
+        $pocketCfg = [
+            'endpoint' => $audioCpp ? $endpoint : rtrim($endpoint, '/tts_to_audio'),
+            'language' => 'en',
+            'voiceid' => $primaryVoice,
+            'model' => 'pocket-tts',
+        ];
+        if ($apiFormat !== '') {
+            $pocketCfg['api_format'] = $apiFormat;
+        }
         $inputs = [
             'TTSFUNCTION' => 'pockettts',
             'TTS_FUNCTION' => 'pockettts',
@@ -641,12 +687,7 @@ final class PendingSpeechTest extends TestCase
             'TTS_FFMPEG_FILTERS' => [],
             'AVOID_TTS_CACHE' => true,
             'TTS' => [
-                'POCKETTTS' => [
-                    'endpoint' => $audioCpp ? $endpoint : rtrim($endpoint, '/tts_to_audio'),
-                    'language' => 'en',
-                    'voiceid' => $primaryVoice,
-                    'model' => 'pocket-tts',
-                ],
+                'POCKETTTS' => $pocketCfg,
             ],
         ];
         if (!$audioCpp) {

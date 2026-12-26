@@ -169,11 +169,13 @@ final class GroupOrdersAddressingTest extends TestCase
         $chainKey = 'chain-rechat-test-1';
         CompanionOrders::sealGroupOrders($chainKey, $accepted, [$nickKey => false]);
         Bootstrap::set('PROMPT_HEAD', 'Stay in character.');
+        Bootstrap::forget('SYNTH_RECHAT_VOLATILE_NOTES');
         $injected = TurnRechatPreparation::injectSealedGroupOrders($chainKey, self::PIPER);
 
         self::assertStringContainsString("You already agreed to the player's group order and are doing it now: follow the player.", $injected);
         self::assertStringContainsString('The other companions also agreed to the player\'s group order and are doing it now: Nick Valentine: follow the player.', $injected);
-        self::assertStringContainsString($injected, (string) Bootstrap::config('PROMPT_HEAD'));
+        self::assertSame('Stay in character.', (string) Bootstrap::config('PROMPT_HEAD'));
+        self::assertStringContainsString($injected, (string) Bootstrap::config('SYNTH_RECHAT_VOLATILE_NOTES'));
     }
 
     public function testWordlessEndOrderAndSpeakPlayerLinesFlag(): void

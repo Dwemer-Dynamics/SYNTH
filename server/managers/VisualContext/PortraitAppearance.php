@@ -32,6 +32,7 @@ final class PortraitAppearance
     public static function applies(array $request, array $extra): bool
     {
         return ($request['interaction_mode'] ?? '') === 'npc_portrait' && isset($extra['portrait_media']['media_id'])
+            && ($extra['code'] ?? '') !== 'portrait_kept'
             && empty($extra['replayed']) && in_array(ConfigManager::shared()->effective(self::MODE_SETTING), ['created', 'all'], true);
     }
 

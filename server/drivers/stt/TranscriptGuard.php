@@ -42,18 +42,37 @@ final class TranscriptGuard
     /** Whether the enabled checks drop this transcript. $wavPath is null for a recording that is not WAV. */
     public static function drops(string $text, ?string $wavPath, string $sessionId): bool
     {
-        if (Bootstrap::config('SPEECH_FILLER_FILTER')) {
+        if (self::settingEnabled('SPEECH_FILLER_FILTER')) {
             $voiced = $wavPath === null ? null : self::voicedSeconds((string) file_get_contents($wavPath));
             if (self::isFiller($text, $voiced)) {
                 return true;
             }
         }
-        if (!Bootstrap::config('SPEECH_ECHO_GUARD') || $sessionId === '') {
+        if (!self::settingEnabled('SPEECH_ECHO_GUARD') || $sessionId === '') {
             return false;
         }
         $lines = DialogueUtteranceDao::current()->recentTexts($sessionId, self::ECHO_WINDOW_SECONDS, self::ECHO_MAX_LINES) ?? [];
 
         return self::echoesLine($text, array_map(strval(...), array_column($lines, 'text')));
+    }
+
+    /** Reads a boolean guard setting, falling back to its conf_schema.json default when unset so saved false still wins. */
+    private static function settingEnabled(string $key): bool
+    {
+        if (Bootstrap::has($key)) {
+            $configured = Bootstrap::config($key);
+            if ($configured !== null) {
+                return filter_var($configured, FILTER_VALIDATE_BOOLEAN);
+            }
+        }
+        if (!function_exists('synthGetSchemaDefinition')) {
+            $settingsFile = dirname(__DIR__, 2) . '/lib/settings.php';
+            if (is_file($settingsFile)) {
+                require_once $settingsFile;
+            }
+        }
+        $definition = function_exists('synthGetSchemaDefinition') ? synthGetSchemaDefinition($key) : [];
+        return filter_var($definition['default'] ?? false, FILTER_VALIDATE_BOOLEAN);
     }
 
     /** Seconds of voiced audio in a mono 16-bit PCM WAV, in 20 ms frames; null for any other layout. */

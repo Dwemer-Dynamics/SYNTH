@@ -170,7 +170,6 @@
     {
       "if": {"properties": {"perspective": {"const": "isolated"}}},
       "then": {
-        "not": {"required": ["only_if_missing"]},
         "properties": {
           "interaction_mode": {"enum": ["npc_portrait", "player_portrait"]},
           "runtime_variant": {"const": "flat"},

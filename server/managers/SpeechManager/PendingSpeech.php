@@ -549,13 +549,29 @@ final class PendingSpeech
                     if ($endpoint === '') {
                         return null;
                     }
-                    $preparedVoice = pockettts_prepare_voice($endpoint, $voice, $root);
-                    if ($preparedVoice === false) {
+                    $apiFormat = is_scalar($inputs['TTS']['POCKETTTS']['api_format'] ?? null)
+                        ? trim(strval($inputs['TTS']['POCKETTTS']['api_format']))
+                        : '';
+                    try {
+                        $preparedVoice = pockettts_prepare_voice($endpoint, $voice, $root, $apiFormat);
+                        if ($preparedVoice === false) {
+                            return null;
+                        }
+                        $request = pockettts_build_request($endpoint, $preparedText, $preparedVoice, $lang, $apiFormat);
+                    } catch (\RuntimeException|\InvalidArgumentException $error) {
+                        \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'PendingSpeech', 'PocketTTS request build failed: ' . $error->getMessage());
                         return null;
                     }
-                    $request = pockettts_build_request($endpoint, $preparedText, $preparedVoice, $lang);
-                    $encoded = json_encode($request['data'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                    $encoded = isset($request['body']) && is_string($request['body'])
+                        ? $request['body']
+                        : json_encode($request['data'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
                     if (!is_string($encoded)) {
+                        return null;
+                    }
+                    if (is_array($request['data']['voice_ref'] ?? null)
+                        && defined('POCKETTTS_MAX_INLINE_REQUEST_BYTES')
+                        && strlen($encoded) > POCKETTTS_MAX_INLINE_REQUEST_BYTES) {
+                        \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'PendingSpeech', 'PocketTTS inline voice sample exceeds request limit.');
                         return null;
                     }
 

@@ -119,7 +119,7 @@ inline int order_action_checks() {
     sample.player_left=true;
     check(watch.check(sample,t0+14min+9s,reason)==SeatStep::finish&&reason==SeatReason::player_left,"the order outlived the player");
     sample.player_left=false;
-    check(watch.check(sample,t0+14min+6min,reason)==SeatStep::finish&&reason==SeatReason::duration,"the order never expired");
+    check(watch.check(sample,t0+14min+6min,reason)==SeatStep::keep,"seated order should not expire on wall clock");
     // After max attempts the NPC sits on the ground, then waits there.
     runtime::SeatOrderWatch ladder;ladder.begin(t0);
     check(ladder.next_kind()==SeatKind::furniture,"first attempt was not furniture");

@@ -1,8 +1,8 @@
 # Companion orders: Follow, Stop Following, Take a Seat and Set Pace
 
-Source and off-game tests only. Nothing here was run in the game. Both runtime adapters are off by
-default: the capabilities are advertised only with `[Actions] CompanionOrders=true` and the updated
-`SYNTH.esp` and `SYNTHWait.pex`.
+Source and off-game tests only. Nothing here was run in the game. Both runtime adapters default to
+enabled (`[Actions] CompanionOrders=true`); the capabilities are advertised only when `[Actions] CompanionOrders=true`
+and the updated `SYNTH.esp` and `SYNTHWait.pex` are present.
 
 ## Audit against Wait (before this change)
 
@@ -97,7 +97,7 @@ Paired server change: `server/docs/COMPANION-ORDERS.md`.
     actor dies, is disabled or is deleted. Set Pace refuses it (`no_follow_order`).
   - `action.follow` is listed last in the manifest, so a full manifest drops it first.
 - **Gating**: `FlatFalloutRuntime::orders_ready()` is true only when `SYNTH.esp` has the quest and every slot's
-  packages (including the pace packages) and the natives are bound; the session adds `[Actions] CompanionOrders` (default `false`). VR also requires `dialogue.native_turn`, the owned turn acknowledgement and exact listed action.
+  packages (including the pace packages) and the natives are bound; the session adds `[Actions] CompanionOrders` (default `true`). VR also requires `dialogue.native_turn`, the owned turn acknowledgement and exact listed action.
 - **VR 1.2.72** uses the same four slots. It checks the VR mappings and typed records, binds the three order
   callbacks and requires a successful reset with all 32 aliases independently observed empty. If this takes
   longer than two seconds, dialogue starts without orders for that session. A late script cannot grant orders.
@@ -153,7 +153,7 @@ refuses it elsewhere).
   enabled, out of combat and not hostile, and the runtime adapter checks it is loaded and live on the game thread.
 - **Late members.** Each order has its own receipt. A member that misses its deadline or finds every order slot in
   use (4 slots) is reported as timed out or unavailable, never as success.
-- **Defaults.** `[Actions] CompanionOrders=false` keeps the order capabilities off.
+- **Defaults.** `[Actions] CompanionOrders=true` enables the order capabilities when the updated plugin records are loaded; set `false` to disable them.
 
 ## Not done
 

@@ -151,6 +151,8 @@ struct VisualOutcome final {
     std::string detail;
     // What an accepted capture was answered with when it was not described, such as view_limit.
     std::string code{};
+    // Committed portrait media returned by the server for npc_portrait/player_portrait captures.
+    std::optional<protocol_native::Media> portrait_media{};
 };
 
 namespace director { class DirectorSceneRequest; }
@@ -2803,6 +2805,7 @@ public:
             }
             outcome.detail = response.detail;
             outcome.code = response.code;
+            outcome.portrait_media = response.portrait_media;
             if (result.response.status < 200 || result.response.status >= 300 || !response.ok) {
                 outcome.status = RequestStatus::http_failure;
                 if (outcome.detail.empty()) {

@@ -50,16 +50,7 @@
         '--panel-soft', '--panel-raised', '--hover-fill', '--active-fill', '--accent-soft', '--input-bg'
     ];
 
-    // Low-priority themed scrollbar for long lists: inserted first in head so
-    // page, theme, and theme-pack override stylesheets still win.
-    var scrollbarStyle = document.createElement('style');
-    scrollbarStyle.textContent = '.synth-dropdown::-webkit-scrollbar{width:8px}' +
-        '.synth-dropdown::-webkit-scrollbar-track{background:transparent}' +
-        '.synth-dropdown::-webkit-scrollbar-thumb{background:var(--synth-frame,var(--frame));border-radius:4px}' +
-        '.synth-dropdown::-webkit-scrollbar-thumb:hover{background:var(--synth-fo,var(--accent))}';
-    if (document.head) {
-        document.head.insertBefore(scrollbarStyle, document.head.firstChild);
-    }
+    // Scrollbar styling for .synth-dropdown lives in theme/layout.css so no inline <style> is required.
 
     // Reads a CSS colour as [r, g, b, a] through the list's computed style; null when not a plain colour.
     function readColour(value) {

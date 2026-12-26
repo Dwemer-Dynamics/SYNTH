@@ -52,6 +52,34 @@ inline void init_info_hud_enabled(bool startup_default) noexcept {
     return info_hud_enabled.load(std::memory_order_acquire);
 }
 
+// Session-live Recent Context toggle (initialized from [Menu] RecentContext, toggled by [Hotkeys] RecentContext
+// and kept in sync when [Menu] RecentContext changes in Settings). Works independently of F4SE Menu Framework.
+inline std::atomic_bool recent_context_enabled{false};
+inline std::atomic_bool recent_context_initialized{false};
+
+inline void init_recent_context_enabled(bool startup_default) noexcept {
+    bool expected = false;
+    if (recent_context_initialized.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        recent_context_enabled.store(startup_default, std::memory_order_release);
+    }
+}
+
+inline void set_recent_context_enabled(bool enabled) noexcept {
+    recent_context_initialized.store(true, std::memory_order_release);
+    recent_context_enabled.store(enabled, std::memory_order_release);
+}
+
+[[nodiscard]] inline bool toggle_recent_context_enabled() noexcept {
+    recent_context_initialized.store(true, std::memory_order_release);
+    const bool next = !recent_context_enabled.load(std::memory_order_acquire);
+    recent_context_enabled.store(next, std::memory_order_release);
+    return next;
+}
+
+[[nodiscard]] inline bool is_recent_context_enabled() noexcept {
+    return recent_context_enabled.load(std::memory_order_acquire);
+}
+
 // Corner order is top left, top right, bottom left, bottom right.
 // Pass actual content visibility so empty history never reserves space.
 // overlay: the Prisma viewer holds the context corner (CHIM 4 geometry: 10vh from the top or 19vh from

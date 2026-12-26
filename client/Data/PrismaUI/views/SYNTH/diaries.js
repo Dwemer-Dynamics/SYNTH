@@ -36,10 +36,16 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
     const newer = byId('diaries-newer');
     const older = byId('diaries-older');
     const mine = byId('player-diary');
-    const narratorWeb = byId('narrator-diary-web');
+    const minePortrait = byId('player-diary-portrait');
+    const narratorButton = byId('narrator-diary');
     const backButton = byId('diaries-back');
     const empty = byId('empty-message').querySelector('p');
-    const reasons = {manual: 'On Request', sleep: 'After Sleeping', wait: 'After Waiting', background_life: 'Background Life'};
+    const reasons = {
+        manual: 'On Request', requested: 'On Request',
+        sleep: 'After Sleeping', after_sleep: 'After Sleeping',
+        wait: 'After Waiting', after_wait: 'After Waiting',
+        background_life: 'Background Life'
+    };
     const silhouette = '<svg viewBox="0 0 44 44"><path d="M22 7a9 9 0 1 1 0 18 9 9 0 1 1 0-18z M5 44q1-16 17-16t17 16z"/></svg>';
     let playerPortraitSrc = '';
     // The books this opening may read, the listed diarists and the list read that numbered them.
@@ -76,7 +82,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
     // Keep focus on the row while the ticket blocks another read.
     function busy(on) {
         byId('diaries-refresh').disabled = on;
-        for (const row of panel.querySelectorAll('.diaries-author, #player-diary')) row.setAttribute('aria-disabled', String(on));
+        for (const row of panel.querySelectorAll('.diaries-author, #player-diary, #narrator-diary')) row.setAttribute('aria-disabled', String(on));
         list.setAttribute('aria-busy', String(on));
     }
 
@@ -92,7 +98,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
             if (status) status.textContent = '';
         }
         show('loading-indicator');
-        if (!authors.contains(document.activeElement) && document.activeElement !== mine) book.focus();
+        if (!authors.contains(document.activeElement) && document.activeElement !== mine && document.activeElement !== narratorButton) book.focus();
         timer = setTimeout(() => settle('error-message'), 20000);
         const id = read(role, diarist, offset);
         if (!panel.hidden) ticket = id;
@@ -111,6 +117,23 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         chosen = last = null;
         pendingSavedRole = '';
         shown = 0;
+        if (minePortrait) {
+            minePortrait.hidden = true;
+            minePortrait.removeAttribute('src');
+        }
+        if (narratorButton) narratorButton.setAttribute('aria-pressed', 'false');
+    }
+
+    function updatePlayerPortraitButton() {
+        if (!minePortrait) return;
+        if (!playerPortraitSrc) {
+            minePortrait.hidden = true;
+            minePortrait.removeAttribute('src');
+            return;
+        }
+        minePortrait.onload = () => { minePortrait.hidden = false; };
+        minePortrait.onerror = () => { minePortrait.hidden = true; };
+        minePortrait.src = playerPortraitSrc;
     }
 
     function label(target) {
@@ -156,6 +179,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
             row.setAttribute('aria-pressed', String(on));
         }
         mine.setAttribute('aria-pressed', String(target.role === 'player'));
+        if (narratorButton) narratorButton.setAttribute('aria-pressed', String(target.role === 'narrator'));
         request(target.role, target.diarist, offset);
     }
 
@@ -191,9 +215,9 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         authors.append(li);
     }
 
+    // Header holds Narrator Diary and My Diary; left sidebar lists NPC diarists only.
     function renderAuthors() {
         authors.replaceChildren();
-        if (grants.narrator) author('narrator', 0, 'Narrator Diary', 'This playthrough');
         diarists.forEach((row, index) => author('npc', index + 1, row.name,
             row.entries + (row.entries === 1 ? ' entry' : ' entries'), row.latest));
         column.hidden = !authors.childElementCount;
@@ -204,7 +228,8 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         grants = books;
         panel.hidden = false;
         mine.hidden = !books.player;
-        if (narratorWeb) narratorWeb.hidden = !books.narratorWeb;
+        if (narratorButton) narratorButton.hidden = !(books.narratorWeb || books.narrator);
+        updatePlayerPortraitButton();
         renderAuthors();
         const savedRole = readPref('synth_diaries_role', '');
         if (books.npc) {
@@ -322,6 +347,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         }
         if (chosen?.role === 'player' && typeof data.portrait === 'string' && data.portrait.length > 0 && data.portrait.length <= 32768) {
             playerPortraitSrc = data.portrait.startsWith('data:image/') ? data.portrait : 'data:image/jpeg;base64,' + data.portrait;
+            updatePlayerPortraitButton();
             renderBookHeading(chosen);
         }
         settle();
@@ -337,6 +363,7 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
             !/^[A-Za-z0-9+/]+={0,2}$/.test(bytes)) return;
         if (data.role === 'player' || data.row === 0) {
             playerPortraitSrc = 'data:image/jpeg;base64,' + bytes;
+            updatePlayerPortraitButton();
             if (chosen?.role === 'player') renderBookHeading(chosen);
             return;
         }
@@ -371,10 +398,14 @@ function createDiaryReader(byId, read, back, playAudio, stopAudio, openNarratorD
         }
     }
 
-    if (narratorWeb) narratorWeb.onclick = () => {
-        if (panel.hidden || typeof openNarratorDiary !== 'function') return;
-        clear();
-        openNarratorDiary();
+    if (narratorButton) narratorButton.onclick = () => {
+        if (panel.hidden) return;
+        if (grants.narratorWeb && typeof openNarratorDiary === 'function') {
+            clear();
+            openNarratorDiary();
+            return;
+        }
+        choose({role: 'narrator', diarist: 0}, 0, true);
     };
     if (backButton) backButton.onclick = () => {
         if (panel.hidden) return;

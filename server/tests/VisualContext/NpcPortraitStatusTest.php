@@ -248,4 +248,33 @@ final class NpcPortraitStatusTest extends DatabaseTestCase
             self::assertSame(400, $status, 'Expected 400 for params: ' . json_encode($params));
         }
     }
+
+    public function testSetPortraitMediaClearsRefreshFlagAndEmptyPortraitIsReplacedWhenOnlyIfMissing(): void
+    {
+        self::assertNotNull($this->db);
+        $mediaId = 'media/' . str_repeat('b', 64);
+        $this->seedNpc('0x0001A4D9', 'Fallout4.esm', 'Jun Long', [
+            'portrait' => '',
+            'portrait_refresh_requested' => true,
+        ]);
+
+        $npcRow = $this->db->fetchOne(
+            "SELECT n.id, n.actor_identity_id FROM public.core_npc n
+             JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
+             WHERE a.playthrough_id = '" . $this->db->escape($this->playthrough) . "' AND a.full_form_id = '0x0001A4D9'"
+        );
+        $npcId = (int) ($npcRow['id'] ?? 0);
+        $actorIdentityId = (int) ($npcRow['actor_identity_id'] ?? 0);
+        self::assertGreaterThan(0, $npcId);
+        self::assertGreaterThan(0, $actorIdentityId);
+
+        // Blank portrait string must not short-circuit onlyIfMissing capture, and storing media clears refresh flag.
+        $written = \Synth\Core\Entities\System\Npc::setCapturedPortrait($this->db, $actorIdentityId, $mediaId, true);
+        self::assertTrue($written);
+
+        $updated = $this->db->fetchOne("SELECT metadata FROM public.core_npc WHERE id = {$npcId}");
+        $meta = json_decode((string) ($updated['metadata'] ?? '{}'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame($mediaId, $meta['portrait_media_id'] ?? null);
+        self::assertArrayNotHasKey('portrait_refresh_requested', $meta);
+    }
 }

@@ -100,8 +100,12 @@ struct AddressSave { bool saved{}; const char* notice{}; };
     } catch (const config::ConfigError&) {
         try {
             const auto url = config::detail::parse_url(candidate.server.base_url);
-            if (!config::detail::is_loopback_host(url.host))
+            if (!config::detail::is_loopback_host(url.host)) {
+                if (config::detail::is_lan_host(url.host)) {
+                    return {false, "A LAN server needs AllowRemote=true under [Server] in SYNTH_custom.ini."};
+                }
                 return {false, "A remote server needs an https:// address and AllowRemote=true under [Server] in SYNTH_custom.ini."};
+            }
         } catch (const config::ConfigError&) {}
         return {false, "Enter a full address, like http://127.0.0.1:8110/synth/."};
     }

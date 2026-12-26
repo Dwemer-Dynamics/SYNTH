@@ -26,7 +26,11 @@ public:
 
     enum class Result : std::uint32_t { pending, ready, cancelled, failed, invalid };
 
+#if !defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+public:
+#else
 private:
+#endif
     struct Request {
         std::uint32_t size{sizeof(Request)}, base{}, reference{}, subject{0}; // portrait
         Id generation{};
@@ -44,6 +48,9 @@ private:
     };
     static_assert(sizeof(Request) == 32 && sizeof(Interface) == 64);
     using Query = const Interface* (*)(std::uint32_t) noexcept;
+#if !defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+    static void set_query_override(Query query) noexcept { query_override_() = query; }
+#endif
 
 public:
     enum class State { pending, ready, failed, stale };
@@ -198,17 +205,17 @@ public:
 
     // Skip the extra selection snapshot entirely on installations without a provider.
     [[nodiscard]] static bool installed() noexcept {
+#if !defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+        if (query_override_() != nullptr) return true;
+#endif
         return GetModuleHandleW(L"Afterglow.dll") != nullptr;
     }
 
     // Current Afterglow world/menu generation, or 0 when unavailable. Used to verify that
     // asynchronous menu close events (e.g. SYNTHPause) have settled before starting a render.
     [[nodiscard]] static Id current_generation() noexcept {
-        const auto module = GetModuleHandleW(L"Afterglow.dll");
-        if (!module) return 0;
-        const auto query = std::bit_cast<Query>(GetProcAddress(module, "Afterglow_QueryV3"));
-        const auto* api = query ? query(3) : nullptr;
-        if (!api || api->size < sizeof(Interface) || api->version != 3 || !api->generation) return 0;
+        const auto* api = resolve_api();
+        if (!api || !api->generation) return 0;
         return api->generation();
     }
 
@@ -237,16 +244,13 @@ public:
             last_poll_detail_ = "player_not_ready";
             return false;
         }
-        const auto module = GetModuleHandleW(L"Afterglow.dll");
-        if (!module) {
-            last_poll_detail_ = "dll_not_loaded";
+        const auto* api = resolve_api();
+        if (!api) {
+            last_poll_detail_ = installed() ? "abi_unavailable" : "dll_not_loaded";
             return false;
         }
-        const auto query = std::bit_cast<Query>(GetProcAddress(module, "Afterglow_QueryV3"));
-        const auto* api = query ? query(3) : nullptr;
-        if (!api || api->size < sizeof(Interface) || api->version != 3 || !api->acquire ||
-            !api->release || !api->generation || !api->submit || !api->poll || !api->cancel ||
-            !api->current) {
+        if (!api->acquire || !api->release || !api->generation || !api->submit || !api->poll ||
+            !api->cancel || !api->current) {
             last_poll_detail_ = "abi_unavailable";
             return false;
         }
@@ -365,6 +369,29 @@ public:
     }
 
 private:
+#if !defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+    static Query& query_override_() noexcept {
+        static Query fn = nullptr;
+        return fn;
+    }
+#endif
+
+    [[nodiscard]] static const Interface* resolve_api() noexcept {
+#if !defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+        if (const auto override_fn = query_override_()) {
+            const auto* api = override_fn(3);
+            if (!api || api->size < sizeof(Interface) || api->version != 3) return nullptr;
+            return api;
+        }
+#endif
+        const auto module = GetModuleHandleW(L"Afterglow.dll");
+        if (!module) return nullptr;
+        const auto query = std::bit_cast<Query>(GetProcAddress(module, "Afterglow_QueryV3"));
+        const auto* api = query ? query(3) : nullptr;
+        if (!api || api->size < sizeof(Interface) || api->version != 3) return nullptr;
+        return api;
+    }
+
     const Interface* api_{};
     Request request_{};
     Id owner_{}, ticket_{}, revision_{};

@@ -56,7 +56,7 @@ opening serial. `Escape` or **Back** returns to the main wheel. The sub-wheel ex
 
 - **Update NPC** — routes to the existing `ControlAction::profile_target` → `refresh_dynamic_profiles("target", actor)` path.
 - **Wait Here** — routes to the existing deferred `ControlAction::wait_here` wait-package path.
-- **Follow Me** — routes to `FlatOrderAction::follow_player` through `ControlAction::follow_player`, strictly gated on `[Actions] CompanionOrders=true` (which stays `false` by default) and ready order records. When disabled, the slot stays visibly marked unavailable (`aria-disabled="true"`), explains the setting in the wheel caption, and is refused by both the page and `MenuBridgeCodec`.
+- **Follow Me** — routes to `FlatOrderAction::follow_player` through `ControlAction::follow_player`, gated on `[Actions] CompanionOrders=true` (default `true`) and ready order records. When disabled, the slot stays visibly marked unavailable (`aria-disabled="true"`), explains the setting in the wheel caption, and is refused by both the page and `MenuBridgeCodec`.
 - **Deactivate** — visible only when `npc.active` is true and `agents.deactivate.v1` is negotiated; closes the wheel and dispatches directional `ManualAction::disable`.
 - **Back** — returns in place to the main wheel with **Other** selected.
 

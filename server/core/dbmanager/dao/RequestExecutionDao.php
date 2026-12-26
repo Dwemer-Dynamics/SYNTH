@@ -31,7 +31,7 @@ class RequestExecutionDao
                 AND c.generation = r.active_generation AND c.snapshot_sequence = r.active_turn_sequence
                 AND c.playthrough_id = r.playthrough_id
              WHERE e.session_id = ? AND e.request_id = ? AND e.generation = ? AND e.turn_id = ?
-               AND e.event_type = 'input_text' AND e.request_sha256 = ? AND e.state = 'claimed'
+               AND e.event_type IN ('input_text', 'input_audio') AND e.request_sha256 = ? AND e.state = 'claimed'
                AND e.error_code IS NULL AND e.response_body IS NULL AND e.completed_at IS NULL
                AND r.state = 'active' AND r.active_generation = e.generation AND r.active_turn_id = e.turn_id
                AND r.active_turn_sequence = ? AND c.target_identity_id = ? AND c.player_identity_id <> c.target_identity_id

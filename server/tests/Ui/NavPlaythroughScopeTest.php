@@ -81,4 +81,34 @@ final class NavPlaythroughScopeTest extends TestCase
             self::assertStringNotContainsString('/ui/configuration?tab=npc&amp;playthrough=pt-save-42', $html);
         }
     }
+
+    public function testShellTemplateSuppressesNavigationAndSearchWhenEmbedded(): void
+    {
+        $uiDir = dirname(__DIR__, 2) . '/ui';
+        $nav = require $uiDir . '/nav.php';
+        $twig = new Environment(new FilesystemLoader($uiDir . '/templates'), ['strict_variables' => false]);
+
+        $baseContext = [
+            'nav' => $nav,
+            'nav_menu' => 'playthrough',
+            'nav_current' => 'player',
+            'app_base_path' => '',
+            'ui_base_path' => '/ui',
+            'synth_theme_href' => '/ui/css/synth-theme.css',
+            'distro_home_url' => 'http://127.0.0.1:8081/Dwemer-Dashboard/index.php',
+            'scope_query' => '',
+            'synth_dev_build' => false,
+            'distro_assistant' => ['enabled' => false],
+        ];
+
+        $embeddedHtml = $twig->render('layouts/shell.twig', $baseContext + ['embedded' => true]);
+        self::assertStringNotContainsString('class="synth-top-nav"', $embeddedHtml);
+        self::assertStringNotContainsString('assets/top-nav.js', $embeddedHtml);
+        self::assertStringNotContainsString('st-nav-search', $embeddedHtml);
+        self::assertStringContainsString('id="main-content"', $embeddedHtml);
+
+        $normalHtml = $twig->render('layouts/shell.twig', $baseContext + ['embedded' => false]);
+        self::assertStringContainsString('assets/top-nav.js', $normalHtml);
+        self::assertStringContainsString('st-nav-search', $normalHtml);
+    }
 }

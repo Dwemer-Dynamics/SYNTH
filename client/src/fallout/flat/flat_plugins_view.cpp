@@ -9,6 +9,7 @@
 #include "ui/server_page_url.hpp"
 #include "ui/theme_colour.hpp"
 #include <PrismaUI_F4_Modern_API.h>
+#include <REX/REX/LOG.h>
 
 #include <algorithm>
 #include <atomic>
@@ -475,6 +476,7 @@ bool shown{false};
 bool asked{false};
 bool writing{false};
 bool fenced{false};
+bool js_error_logged{false};
 std::map<std::string, ListedPlugin> plugins;
 std::string form_plugin;
 std::map<std::string, std::string> form_types;
@@ -483,6 +485,7 @@ std::shared_ptr<AsyncWork> worker;
 // Callback bridge: PrismaUI invokes JS listeners/callbacks on its own thread; copy strings here for pump().
 std::mutex gate;
 std::uint64_t listening{0};
+PrismaView active_view{0};
 std::optional<std::string> version_reply;
 std::deque<std::string> pending_commands;
 
@@ -507,9 +510,11 @@ void send_state(const char* kind, const char* status, json::Value data,
 }
 
 bool create_view() {
+    const auto next_opening = ++opening;
     {
         std::scoped_lock lock{gate};
-        listening = ++opening;
+        listening = next_opening;
+        active_view = 0;
         version_reply.reset();
         pending_commands.clear();
     }
@@ -517,6 +522,7 @@ bool create_view() {
     write_receipt = 0;
     writing = false;
     fenced = false;
+    js_error_logged = false;
     plugins.clear();
     form_plugin.clear();
     form_types.clear();
@@ -526,16 +532,27 @@ bool create_view() {
         next_worker->start(next_worker);
         worker = std::move(next_worker);
     } catch (...) {
+        std::scoped_lock lock{gate};
+        listening = 0;
+        active_view = 0;
         return false;
     }
 
-    view = create_owned_view("SYNTH/plugins.html", [](PrismaView) {}, api::ViewRole::kPanel);
-    if (!view) {
+    const auto created = create_owned_view("SYNTH/plugins.html", [](PrismaView) {}, api::ViewRole::kPanel);
+    if (!created) {
         if (worker) { worker->stop(); worker.reset(); }
+        std::scoped_lock lock{gate};
+        listening = 0;
+        active_view = 0;
         return false;
     }
+    view = created;
+    {
+        std::scoped_lock lock{gate};
+        active_view = created;
+    }
     views.Hide(view);
-    shown = asked = false;
+    shown = asked = js_error_logged = false;
     deadline = Clock::now() + kLoadTimeout;
     return true;
 }
@@ -910,11 +927,12 @@ void close() noexcept {
     {
         std::scoped_lock lock{gate};
         listening = 0;
+        active_view = 0;
         version_reply.reset();
         pending_commands.clear();
     }
     ++opening;
-    shown = asked = writing = fenced = false;
+    shown = asked = writing = fenced = js_error_logged = false;
     base_url.clear();
     plugins.clear();
     form_plugin.clear();
@@ -927,7 +945,7 @@ void close() noexcept {
     }
 }
 
-PumpResult pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
+PumpResult pump_impl(core::RuntimeGeneration argGeneration, bool argBlocked) {
     PumpResult result;
     if (pending && !view) {
         if (pending->generation != argGeneration) {
@@ -964,9 +982,11 @@ PumpResult pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
     }
     const auto health = views.GetViewHealth(view);
     if (!shown) {
-        if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= deadline) {
+        if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= deadline ||
+            (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
+            const bool escaped = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
             close();
-            result.notice = "SYNTH Plugins unavailable.";
+            if (!escaped) result.notice = "SYNTH Plugins unavailable.";
             return result;
         }
         if (health < api::ViewHealth::kDomReady) return result;
@@ -979,21 +999,36 @@ PumpResult pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
             if (!asked) {
                 asked = true;
                 interop.RegisterJSListener(view, "synthPluginsCommand", [](const char* text) {
-                    const auto size = text ? strnlen(text, kMaxCommandBytes + 1) : 0;
-                    std::scoped_lock lock{gate};
-                    if (listening && size > 0 && size <= kMaxCommandBytes && pending_commands.size() < 16) {
-                        pending_commands.emplace_back(text, size);
+                    try {
+                        const auto size = text ? strnlen(text, kMaxCommandBytes + 1) : 0;
+                        std::scoped_lock lock{gate};
+                        if (listening && active_view != 0 && size > 0 && size <= kMaxCommandBytes &&
+                            pending_commands.size() < 16) {
+                            pending_commands.emplace_back(text, size);
+                        }
+                    } catch (const std::exception& error) {
+                        REX::WARN("SYNTH flat_plugins_view: command callback failed: {}", error.what());
+                    } catch (...) {
+                        REX::WARN("SYNTH flat_plugins_view: command callback threw unknown exception");
                     }
                 });
-                interop.Invoke(view, "String(window.synthPluginsVersion)", [](const char* text) {
-                    const auto size = text ? strnlen(text, 17) : 0;
-                    std::scoped_lock lock{gate};
-                    if (listening) version_reply = std::string{text ? text : "", size};
+                const auto probe = "String(" + std::to_string(opening) + ") + ':' + String(window.synthPluginsVersion)";
+                interop.Invoke(view, probe.c_str(), [](const char* text) {
+                    try {
+                        const auto size = text ? strnlen(text, 48) : 0;
+                        std::scoped_lock lock{gate};
+                        if (listening && active_view != 0) version_reply = std::string{text ? text : "", size};
+                    } catch (const std::exception& error) {
+                        REX::WARN("SYNTH flat_plugins_view: version probe failed: {}", error.what());
+                    } catch (...) {
+                        REX::WARN("SYNTH flat_plugins_view: version probe threw unknown exception");
+                    }
                 });
             }
             return result;
         }
-        if (*answer != kPageVersion && *answer != "\"" + std::string{kPageVersion} + "\"") {
+        const auto expected = std::to_string(opening) + ":" + std::string{kPageVersion};
+        if (*answer != expected && *answer != "\"" + expected + "\"") {
             close();
             result.notice = "SYNTH Plugins view is out of date.";
             return result;
@@ -1018,7 +1053,13 @@ PumpResult pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
         enqueue_list_or_scan(false, first);
         return result;
     }
-    if (health >= api::ViewHealth::kLoadFailed || !views.HasFocus(view)) {
+    const bool fatal_health = health == api::ViewHealth::kLoadFailed ||
+        health == api::ViewHealth::kDomReadyTimeout || health == api::ViewHealth::kUnresponsive;
+    if (health == api::ViewHealth::kJsError && !js_error_logged) {
+        js_error_logged = true;
+        REX::WARN("SYNTH flat_plugins_view: non-fatal JS error reported inside Plugins view (keeping view open)");
+    }
+    if (fatal_health || !views.HasFocus(view)) {
         close();
         return result;
     }
@@ -1061,6 +1102,24 @@ PumpResult pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
         process_command(raw, result);
     }
     return result;
+}
+
+PumpResult pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
+    try {
+        return pump_impl(argGeneration, argBlocked);
+    } catch (const std::exception& error) {
+        REX::WARN("SYNTH flat_plugins_view: pump failed: {}", error.what());
+        close();
+        PumpResult result;
+        result.notice = "SYNTH Plugins unavailable. Try again.";
+        return result;
+    } catch (...) {
+        REX::WARN("SYNTH flat_plugins_view: pump threw unknown exception");
+        close();
+        PumpResult result;
+        result.notice = "SYNTH Plugins unavailable. Try again.";
+        return result;
+    }
 }
 
 }  // namespace synth::adapters::flat_plugins_view

@@ -2233,10 +2233,34 @@ console.log('js-runtime-ok');
         self.assertIn("synthTheme", server_page)
         browser_html = read("Data/PrismaUI/views/SYNTH/browser.html")
         self.assertIn("Content-Security-Policy", browser_html)
-        self.assertIn("frame-src 'self' http://127.0.0.1:* http://localhost:*", browser_html)
+        self.assertIn("frame-src 'self' http://127.0.0.1:* http://localhost:* http: https:", browser_html)
+        self.assertIn("child-src 'self' http://127.0.0.1:* http://localhost:* http: https:", browser_html)
+        browser_css = read("Data/PrismaUI/views/SYNTH/browser.css")
+        self.assertIn("#browser-container.player-browser", browser_css)
         browser_js = read("Data/PrismaUI/views/SYNTH/browser.js")
         self.assertIn("securitypolicyviolation", browser_js)
         self.assertIn("Player Diary", browser_js)
+
+        for view_html in (
+            "index.html", "config_manager.html", "plugins.html",
+            "confirmation.html", "status_hud.html", "recent.html", "startup.html",
+        ):
+            self.assertIn(
+                "style-src 'self' 'unsafe-inline'",
+                read(f"Data/PrismaUI/views/SYNTH/{view_html}"),
+                f"{view_html} CSP must allow 'unsafe-inline' styles for theme.js",
+            )
+
+        cfg_html = read("Data/PrismaUI/views/SYNTH/config_manager.html")
+        self.assertIn("img-src 'self' data: http: https:", cfg_html)
+        self.assertIn('id="tab-globals" class="top-tab active"', cfg_html)
+        cfg_css = read("Data/PrismaUI/views/SYNTH/config_manager.css")
+        self.assertIn("grid-template-columns: repeat(5, minmax(0, 1fr))", cfg_css)
+
+        status_html = read("Data/PrismaUI/views/SYNTH/status_hud.html")
+        self.assertNotIn('id="profile-row"', status_html)
+        status_css = read("Data/PrismaUI/views/SYNTH/status_hud.css")
+        self.assertIn("var(--synth-hud-width, 190px)", status_css)
 
         import json
         dock_json = json.loads(read("Data/PrismaUI/views/Interface/SYNTH/dock.json"))

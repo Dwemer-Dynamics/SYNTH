@@ -66,6 +66,7 @@ class OpenRouterJsonDriver
     protected $_timeout;
     protected $_is_grok;
     protected $_lastStreamedObject;
+    protected ?array $_streamUsage = null;
     protected $_lastStreamErrorCode;
     protected $_lastStreamErrorType;
     protected $_lastStreamErrorMessage;
@@ -493,6 +494,8 @@ class OpenRouterJsonDriver
         $this->_commandBuffer = [];
         $this->_forcedClose = false;
         $this->_pendingContextLog = null;
+        $this->_lastStreamedObject = null;
+        $this->_streamUsage = null;
         // Timeout state belongs to this stream, including reused PHP workers.
         \Synth\Bootstrap::set('patch_openrouter_timeout', time());
     }
@@ -1013,7 +1016,7 @@ class OpenRouterJsonDriver
                 ['role' => 'system', 
                  'content' => "" // "Role-play in Fallout universe. "
                  ."You are an expert with extensive knowledge about Fallout lore focusing on puzzle solutions, quests, places and people." 
-                 ." Use web sources like gamerant.com, en.uesp.net, elderscrolls.fandom.com, gaming.stackexchange.com and avoid video sources like youtube.com "
+                 ." Use web sources like gamerant.com, fallout.wiki, fallout.fandom.com, gaming.stackexchange.com and avoid video sources like youtube.com "
                 ],
                 ['role' => 'user',
                  'content' => $s_prefix . trim($search_text)
@@ -1204,6 +1207,9 @@ class OpenRouterJsonDriver
             $this->_buffer .= $content;
             $this->_lastStreamedObject = $data;
         }
+        if (isset($data["usage"]) && is_array($data["usage"]) && $data["usage"] !== []) {
+            $this->_streamUsage = $data["usage"];
+        }
 
         $finalData = $this->replyStream->snapshot((string)$this->_buffer, $this->isDone(), $this->_extractedbuffer);
         if ($finalData === false) {
@@ -1262,23 +1268,27 @@ class OpenRouterJsonDriver
         else
             $callName=$this->name."/".$callName;
 
-        $json_response=$this->_lastStreamedObject;
+        $json_response = $this->_lastStreamedObject;
+        $usage = is_array($this->_streamUsage) && $this->_streamUsage !== []
+            ? $this->_streamUsage
+            : (is_array($json_response) && is_array($json_response["usage"] ?? null) && $json_response["usage"] !== []
+                ? $json_response["usage"]
+                : null);
 
-        if (!isset($json_response["usage"]))
-            $json_response["usage"]=[];
-        
-        if ($json_response) {
+        if (is_array($json_response) && trim((string) $this->_buffer) !== '') {
                 if (\Synth\Bootstrap::db()) {
-                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
-                        array(
-                            'request' => json_encode($this->_dataSent),
-                            'result' => "Ok",
-                            'usage'=>json_encode($json_response["usage"]),
-                            'connector'=>$callName,
-                            'url'=>$this->_url
-                        ));
+                    $auditRecord = array(
+                        'request' => json_encode($this->_dataSent),
+                        'result' => "Ok",
+                        'connector'=>$callName,
+                        'url'=>$this->_url
+                    );
+                    if ($usage !== null) {
+                        $auditRecord['usage'] = json_encode($usage);
+                    }
+                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record($auditRecord);
                 }
-                
+
         }
         else {
                 if (\Synth\Bootstrap::db()) {

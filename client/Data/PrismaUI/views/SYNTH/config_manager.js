@@ -26,7 +26,6 @@
                     ["Hotkeys.ContinueSpeaking", "Continue Speaking", "keybind", "Asks the NPC you look at to keep talking.", 0.0, 255.0, 1.0],
                     ["Hotkeys.ChatStatus", "Status HUD", "keybind", "Shows or hides the SYNTH status card.", 0.0, 255.0, 1.0],
                     ["Hotkeys.ItemNpc", "Item NPC", "keybind", "Turns the item or object you look at into an AI NPC. Flatscreen only.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.Interact", "Interact", "keybind", "Opens Interact on the targeted NPC or object.", 0.0, 255.0, 1.0, null, true],
                     ["Hotkeys.ConfigureNpc", "Configure NPC", "keybind", "Opens the NPC Editor directly for the targeted NPC.", 0.0, 255.0, 1.0, null, true],
                     ["Hotkeys.ReleaseOrders", "Release Orders", "keybind", "Ends active SYNTH companion orders and Background Life tasks on your target.", 0.0, 255.0, 1.0, null, true]
                 ]
@@ -122,8 +121,7 @@
                     ["Seat.SearchRadius", "Seat Search Range", "integer", "How far an NPC searches for a nearby chair or bench.", 100.0, 8100.0, 100.0, null, true],
                     ["Seat.MaxHeightDelta", "Seat Max Height", "integer", "Maximum vertical distance when choosing a seat on another floor.", 50.0, 1000.0, 50.0, null, true],
                     ["Seat.DurationGameHours", "Seat Duration", "decimal", "How many game hours a seated NPC stays seated.", 0.5, 72.0, 0.5, null, true],
-                    ["Seat.AllowOwned", "Allow Owned Seats", "toggle", "Lets NPCs use furniture owned by another actor or faction.", 0.0, 1.0, 1.0, null, true],
-                    ["Seat.GroundFallback", "Ground Sit Fallback", "toggle", "Lets NPCs sit on the ground if no suitable seat is nearby.", 0.0, 1.0, 1.0, null, true]
+                    ["Seat.AllowOwned", "Allow Owned Seats", "toggle", "Lets NPCs use furniture owned by another actor or faction.", 0.0, 1.0, 1.0, null, true]
                 ]
             },
             {
@@ -159,7 +157,7 @@
                     ["AutoActivate.SuperMutants", "Super Mutants", "choice", "Auto turns AI on for super mutants. Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
                     ["AutoActivate.Robots", "Robots", "choice", "Auto turns AI on for robots (Mr. Handy, Protectrons, Assaultrons). Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
                     ["AutoActivate.CreaturesMode", "Creatures", "choice", "Auto turns AI on for wasteland creatures and animals. Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
-                    ["AutoActivate.ChildrenMode", "Children", "choice", "Auto turns AI on. Manual leaves AI off until you use the Activate NPC key. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"]]
+                    ["AutoActivate.ChildrenMode", "Children", "choice", "Auto turns AI on. Manual and Off skip auto-activation while still allowing the Activate NPC key.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"]]
                 ]
             }
         ],
@@ -519,15 +517,18 @@
         render();
         pumpServerQueue();
         // Opened from the wheel Profile slot: show the menu target in the NPC editor without overwriting saved tab.
-        // Otherwise restore the last active top-level Settings tab if available, falling back to Global Settings or MCM.
+        // Otherwise default to Global Settings when connected (falling back to SYNTH MCM when offline).
         if (!command && npcOpenPending) selectPanel(npcTab, false);
         else if (!command) {
             const savedPage = readPref('synth_settings_tab', '');
             const savedTab = savedPage ? panelTabs.find(tab => tab.dataset.page === savedPage && !tab.disabled) : null;
-            if (savedTab && (savedTab === localTab || data.connected === true)) {
-                if (savedTab !== localTab) selectPanel(savedTab, false);
-            } else if (data.connected === true && !globalsTab.disabled) {
-                selectPanel(globalsTab, false);
+            const desiredTab = savedTab && (savedTab === localTab || data.connected === true)
+                ? savedTab
+                : (data.connected === true && !globalsTab.disabled ? globalsTab : localTab);
+            if (byId(desiredTab.getAttribute('aria-controls')).hidden) {
+                selectPanel(desiredTab, false);
+            } else if (desiredTab === globalsTab) {
+                requestGlobals();
             }
         }
         if (document.activeElement === document.body) {
@@ -772,31 +773,36 @@
         return card;
     }
 
-    // Server Address card: the title page's address check and write, with a note under the field.
+    // Server Address card: the title page's address check and write, with Save and Default buttons.
+    const DEFAULT_SERVER_ADDRESS = 'http://127.0.0.1:8110/synth/';
     let addressDraft = null, addressNote = null;
     function serverAddressCard() {
         const stored = typeof confirmed.status?.server === 'string' ? confirmed.status.server : '';
         const card = element('section', 'settings-section');
         const row = element('div', 'field mcm-row');
         row.dataset.setting = 'Server.BaseUrl';
-        row.dataset.help = 'Address of your SYNTH server. Default is http://127.0.0.1:8110/synth/. Press Save after typing.';
+        row.dataset.help = 'Address of your SYNTH server. Default is ' + DEFAULT_SERVER_ADDRESS + '. Press Save after typing.';
         const line = element('div', 'mcm-control');
         const input = element('input', 'mcm-address');
         input.type = 'text';
         input.maxLength = 512;
         input.spellcheck = false;
-        input.placeholder = 'http://127.0.0.1:8110/synth/';
+        input.placeholder = DEFAULT_SERVER_ADDRESS;
         input.setAttribute('aria-label', 'Server Address');
         input.value = addressDraft ?? stored;
         // Typing is held while a save is pending, so nothing typed during the round trip is lost.
         input.readOnly = !!pending;
         const save = element('button', 'button secondary compact', 'Save');
+        const resetDefault = element('button', 'button secondary compact', 'Default');
         const ready = () => !expired && !pending && input.value.trim() !== '' && input.value.trim() !== stored;
+        const canReset = () => !expired && !pending && (stored !== DEFAULT_SERVER_ADDRESS || input.value.trim() !== DEFAULT_SERVER_ADDRESS);
         save.disabled = !ready();
+        resetDefault.disabled = !canReset();
         input.oninput = () => {
             addressDraft = input.value;
             addressNote = null;
             save.disabled = !ready();
+            resetDefault.disabled = !canReset();
         };
         const submit = () => { if (ready()) send('address', '', input.value.trim()); };
         input.onkeydown = event => {
@@ -805,7 +811,53 @@
             submit();
         };
         save.onclick = submit;
-        line.append(input, save);
+        resetDefault.onclick = () => {
+            if (!canReset() || review.open) return;
+            const titleEl = byId('review-title');
+            const summaryEl = byId('review-summary');
+            const listEl = review.querySelector('.review-list');
+            const moreEl = byId('review-more');
+            const keepBtn = byId('review-keep');
+            const discardBtn = byId('review-discard');
+            const prevTitle = titleEl.textContent;
+            const prevKeep = keepBtn.textContent;
+            const prevDiscard = discardBtn.textContent;
+            const restore = () => {
+                titleEl.textContent = prevTitle;
+                keepBtn.textContent = prevKeep;
+                discardBtn.textContent = prevDiscard;
+                if (listEl) listEl.hidden = false;
+            };
+            titleEl.textContent = 'Reset Address?';
+            summaryEl.textContent = 'Set Server back to ' + DEFAULT_SERVER_ADDRESS + '?';
+            if (listEl) listEl.hidden = true;
+            if (moreEl) moreEl.hidden = true;
+            keepBtn.textContent = 'Cancel';
+            discardBtn.textContent = 'Use Default';
+            keepBtn.onclick = () => {
+                review.close();
+                restore();
+            };
+            discardBtn.onclick = () => {
+                if (!review.open) return;
+                review.close();
+                restore();
+                if (!canReset()) return;
+                addressDraft = DEFAULT_SERVER_ADDRESS;
+                input.value = DEFAULT_SERVER_ADDRESS;
+                addressNote = null;
+                if (stored !== DEFAULT_SERVER_ADDRESS) send('address', '', DEFAULT_SERVER_ADDRESS);
+                else {
+                    save.disabled = !ready();
+                    resetDefault.disabled = !canReset();
+                }
+            };
+            review.addEventListener('close', restore, { once: true });
+            hideHelp();
+            review.showModal();
+            keepBtn.focus();
+        };
+        line.append(input, save, resetDefault);
         row.append(element('span', '', 'Server'), line);
         if (addressNote) row.append(element('small', addressNote.error ? 'mcm-address-note error' : 'mcm-address-note', addressNote.text));
         card.append(element('h2', '', 'Server Address'), row);

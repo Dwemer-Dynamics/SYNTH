@@ -41,6 +41,7 @@ class GroqJsonDriver
     protected $_timeout;
     public $_extractedbuffer;
     protected $_lastStreamedObject;
+    protected ?array $_pendingContextLog = null;
 
     public function __construct()
     {
@@ -405,7 +406,7 @@ class GroqJsonDriver
 
         \Synth\Bootstrap::setAt('DEBUG_DATA', "full", ($data));
 
-        file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+        $this->_pendingContextLog = $data;
 
         $apiKey = strval(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["API_KEY"] ?? '');
         $headers = array(
@@ -429,6 +430,7 @@ class GroqJsonDriver
 
         $this->primary_handler = synth_provider_open($this->_url, $context);
         if (!$this->primary_handler) {
+            $this->flushContextSentLog();
             $error=error_get_last();
             Logger::error(trim(print_r($error,true)));
 
@@ -573,10 +575,29 @@ class GroqJsonDriver
                 }
         }
 
+        $this->flushContextSentLog();
         file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm.log", \Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$this->_buffer) . "\n"."\n== ".date(DATE_ATOM)." END\n\n", FILE_APPEND);
 
         return $this->_buffer;
 
+    }
+
+    protected function flushContextSentLog(): void
+    {
+        if ($this->_pendingContextLog === null) {
+            return;
+        }
+        $payload = $this->_pendingContextLog;
+        $this->_pendingContextLog = null;
+        $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if (!is_string($encoded)) {
+            $encoded = var_export($payload, true);
+        }
+        file_put_contents(
+            dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",
+            date(DATE_ATOM) . "\n=\n" . \Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile($encoded) . "\n=\n",
+            FILE_APPEND
+        );
     }
 
     public function processActions()

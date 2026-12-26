@@ -111,6 +111,14 @@ public:
         }
     }
 
+    // Stops the current vanilla dialogue sound of an explicitly held actor (e.g., pre-reply voice hold
+    // armed while waiting for an LLM/TTS reply) through the audited index-0 dialogue sound handle.
+    [[nodiscard]] static bool silence_actor(const runtime::RuntimeActorIdentity& identity) {
+        if (!supported()) return false;
+        if (owner_ && identity.form_id == owner_->speaker.form_id) return true;
+        return silence(identity);
+    }
+
     // An allocated dialogue sound (even pending), an unreadable slot or a mute hold vetoes a dub.
     [[nodiscard]] static bool permits_dub(RE::Actor& actor) {
         if (!dialogue_check_available() || !actor.currentProcess || owner_) return false;
@@ -208,6 +216,9 @@ private:
         if (!actor || actor == RE::PlayerCharacter::GetSingleton() || actor->IsDeleted() || actor->IsDisabled() ||
             actor->IsDead(false) || !actor->Get3D() || !actor->currentProcess ||
             commonlib::origin_plugin(*actor) != identity.origin_plugin) return false;
+        // Scene Safety: skip actors currently in a scene or vanilla dialogue so we do not cut the game's lines.
+        if (actor->GetCurrentScene() || actor->talkingToPlayer ||
+            actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage)) return false;
         const auto* native = dialogue_handle()(actor->currentProcess, 0);
         if (!native || native->soundID == std::numeric_limits<std::uint32_t>::max()) return true;
         auto sound = *native;

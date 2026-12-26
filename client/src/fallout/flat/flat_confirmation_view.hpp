@@ -54,8 +54,10 @@ bool pauses_game() noexcept;
 bool open_rollback(Kind kind, std::string title, std::string message,
                    core::RuntimeGeneration generation, RollbackCallback on_answer) noexcept;
 // Opens a dismiss-only warning dialog (version, incompatible, connection, plugin_issues) in PrismaUI.
+// on_failed runs if the view fails before becoming visible so the caller can fall back to a native box.
 bool open_warning(Kind kind, std::string message,
-                  core::RuntimeGeneration generation, WarningCallback on_closed = {}) noexcept;
+                  core::RuntimeGeneration generation, WarningCallback on_closed = {},
+                  WarningCallback on_failed = {}) noexcept;
 // True while the active confirmation is a save rollback dialog.
 bool rollback_active() noexcept;
 // Withdraws an active rollback dialog silently (used on combat/death without spending an opening retry).
@@ -69,7 +71,7 @@ inline bool available() noexcept { return false; }
 inline bool active() noexcept { return false; }
 inline bool pauses_game() noexcept { return false; }
 inline bool open_rollback(Kind, std::string, std::string, core::RuntimeGeneration, RollbackCallback) noexcept { return false; }
-inline bool open_warning(Kind, std::string, core::RuntimeGeneration, WarningCallback = {}) noexcept { return false; }
+inline bool open_warning(Kind, std::string, core::RuntimeGeneration, WarningCallback = {}, WarningCallback = {}) noexcept { return false; }
 inline bool rollback_active() noexcept { return false; }
 inline void close_rollback() noexcept {}
 inline void close() noexcept {}

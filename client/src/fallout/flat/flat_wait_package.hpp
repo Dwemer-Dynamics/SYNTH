@@ -856,5 +856,23 @@ public:
         if(queued&&!reset)lease.dirty=false;
         if(!queued)finished({},ticket,false);
     }
+
+    // Player reset hotkey: releases any active explicit or conversational SYNTH Wait hold on actor_form_id.
+    // Returns true only when an active Wait lease was actually held on this actor.
+    [[nodiscard]] static bool release_for_actor(std::uint32_t actor_form_id) {
+        if (!initialized_ || actor_form_id == 0) return false;
+        bool released_any = false;
+        for (auto& lease : leases_) {
+            if (!lease.actor || lease.form != actor_form_id || !lease.waiting) continue;
+            if (lease.conversational) {
+                close_conversational(lease, "player_reset", true);
+            } else {
+                lease.waiting = false;
+                lease.dirty = true;
+            }
+            released_any = true;
+        }
+        return released_any;
+    }
 };
 } // namespace synth::adapters::commonlib

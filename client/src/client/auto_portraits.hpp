@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -94,7 +95,7 @@ public:
         bool refresh{};
     };
 
-    // Canonical SYNTH actor key: playthrough|plugin|0xFFFFFFFF.
+    // Canonical SYNTH actor key: playthrough|lowercased_plugin|0xFFFFFFFF (matches wire_actor_key).
     [[nodiscard]] static std::string actor_key(std::string_view playthrough_id, std::string_view origin_plugin,
                                                std::uint32_t form_id) {
         char form[16]{};
@@ -103,9 +104,23 @@ public:
         key.reserve(playthrough_id.size() + origin_plugin.size() + 12);
         key.append(playthrough_id);
         key.push_back('|');
-        key.append(origin_plugin);
+        for (const unsigned char ch : origin_plugin) {
+            key.push_back(static_cast<char>(std::tolower(ch)));
+        }
         key.push_back('|');
         key.append(form);
+        return key;
+    }
+
+    [[nodiscard]] static std::string normalize_key(std::string_view raw_key) {
+        std::string key{raw_key};
+        const auto first = key.find('|');
+        const auto last = key.rfind('|');
+        if (first != std::string::npos && last != std::string::npos && last > first + 1) {
+            for (std::size_t i = first + 1; i < last; ++i) {
+                key[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(key[i])));
+            }
+        }
         return key;
     }
 
@@ -170,48 +185,106 @@ public:
         check_.reset();
     }
 
-    // Any thread: record a managed NPC's known portrait ID from the server, or empty to queue
-    // it for automatic Afterglow capture.
+    // Bind the current runtime session ID without wiping existing cache unless switching sessions.
+    void set_session(const std::string& session_id) {
+        if (session_id.empty()) return;
+        std::scoped_lock lock{mutex_};
+        switch_session_locked(session_id);
+    }
+
+    // Any thread: record a managed NPC's known portrait ID from the server, or empty to enroll it
+    // as unchecked (never marks confirmed_missing without a server status answer).
     void on_managed(const std::string& key, const std::string& session_id, const std::string& image_id,
                     Clock::time_point now = Clock::now()) {
         if (key.empty()) return;
+        const auto norm = normalize_key(key);
         std::scoped_lock lock{mutex_};
-        if (session_id != session_id_) {
-            session_id_ = session_id;
-            images_.clear();
-            waiting_.clear();
-            last_checked_.clear();
-            refreshes_.clear();
-            refresh_stale_retries_.clear();
-            cancel_locked();
-        }
+        switch_session_locked(session_id);
         if (!image_id.empty()) {
-            store_image_locked(key, image_id);
-            waiting_.erase(key);
-        } else if (!images_.contains(key)) {
-            if (auto it = waiting_.find(key); it != waiting_.end()) {
+            store_image_locked(norm, image_id);
+            waiting_.erase(norm);
+        } else if (!images_.contains(norm)) {
+            if (auto it = waiting_.find(norm); it != waiting_.end()) {
+                it->second.next_status_check_at = {};
+            } else if (waiting_.size() < MAX_WAITING) {
+                waiting_.emplace(norm, PendingPortrait{0, now + AUTOMATIC_PAUSE, false, {}});
+            }
+        }
+    }
+
+    // Any thread: apply a confirmed GET /api/v1/edit/npc/portrait/status response for an NPC.
+    void on_status_confirmed(const std::string& key, const std::string& session_id, bool has_portrait,
+                             const std::string& image_id, bool wants_refresh, bool registered,
+                             Clock::time_point now = Clock::now()) {
+        if (key.empty()) return;
+        const auto norm = normalize_key(key);
+        std::scoped_lock lock{mutex_};
+        switch_session_locked(session_id);
+        if (has_portrait) {
+            store_image_locked(norm, image_id.empty() ? std::string{"present"} : image_id);
+            waiting_.erase(norm);
+            if (wants_refresh &&
+                std::none_of(refreshes_.begin(), refreshes_.end(),
+                             [&](const auto& queued) { return queued.first == norm; })) {
+                refreshes_.emplace_back(norm, now + REFRESH_TIMEOUT);
+            }
+            return;
+        }
+        if (!registered) {
+            if (auto it = waiting_.find(norm); it != waiting_.end()) {
+                it->second.next_status_check_at = now + UNREGISTERED_RECHECK_INTERVAL;
+            }
+            return;
+        }
+        if (!images_.contains(norm)) {
+            if (auto it = waiting_.find(norm); it != waiting_.end()) {
                 it->second.confirmed_missing = true;
             } else if (waiting_.size() < MAX_WAITING) {
-                waiting_.emplace(key, PendingPortrait{0, now + AUTOMATIC_PAUSE, true, {}});
+                waiting_.emplace(norm, PendingPortrait{0, now + NEWCOMER_SETTLE, true, {}});
             }
+        }
+        if (wants_refresh &&
+            std::none_of(refreshes_.begin(), refreshes_.end(),
+                         [&](const auto& queued) { return queued.first == norm; })) {
+            refreshes_.emplace_back(norm, now + REFRESH_TIMEOUT);
+        }
+    }
+
+    // Server kept an existing non-media portrait under its row lock: always schedule a status read
+    // to cache its path, even if the actor already has a cached image in this session.
+    void recheck_after_kept(const std::string& key, Clock::time_point now = Clock::now()) {
+        if (key.empty()) return;
+        const auto norm = normalize_key(key);
+        std::scoped_lock lock{mutex_};
+        next_automatic_ = now + AUTOMATIC_PAUSE;
+        refresh_stale_retries_.erase(norm);
+        if (auto it = waiting_.find(norm); it != waiting_.end()) {
+            it->second.confirmed_missing = false;
+            it->second.next_status_check_at = now;
+            it->second.force_status_recheck = true;
+        } else if (waiting_.size() < MAX_WAITING) {
+            waiting_.emplace(norm, PendingPortrait{0, now + AUTOMATIC_PAUSE, false, {}, {}, now, true});
         }
     }
 
     // Game thread: prioritize replacing an NPC's portrait next (manual refresh).
     void request_refresh(const std::string& key, Clock::time_point now = Clock::now()) {
         if (key.empty()) return;
+        const auto norm = normalize_key(key);
         std::scoped_lock lock{mutex_};
-        refresh_stale_retries_.erase(key);
+        refresh_stale_retries_.erase(norm);
         if (std::none_of(refreshes_.begin(), refreshes_.end(),
-                         [&](const auto& queued) { return queued.first == key; })) {
-            refreshes_.emplace_back(key, now + REFRESH_TIMEOUT);
+                         [&](const auto& queued) { return queued.first == norm; })) {
+            refreshes_.emplace_back(norm, now + REFRESH_TIMEOUT);
         }
     }
 
     // Any thread: known portrait ID for key in the current session, or empty.
     [[nodiscard]] std::string image_for(const std::string& key) const {
+        if (key.empty()) return {};
+        const auto norm = normalize_key(key);
         std::scoped_lock lock{mutex_};
-        const auto found = images_.find(key);
+        const auto found = images_.find(norm);
         return found != images_.end() ? found->second : std::string{};
     }
 
@@ -264,6 +337,7 @@ public:
             } else if (check_->missing.load(std::memory_order_acquire)) {
                 if (auto it = waiting_.find(check_->key); it != waiting_.end()) {
                     it->second.confirmed_missing = true;
+                    it->second.force_status_recheck = false;
                 }
                 if (check_->refresh.load(std::memory_order_acquire) &&
                     std::none_of(refreshes_.begin(), refreshes_.end(),
@@ -274,6 +348,7 @@ public:
             } else if (check_->unregistered.load(std::memory_order_acquire)) {
                 if (auto it = waiting_.find(check_->key); it != waiting_.end()) {
                     // Defer unregistered NPCs longer without burning render attempts.
+                    it->second.force_status_recheck = false;
                     it->second.next_status_check_at = now + UNREGISTERED_RECHECK_INTERVAL;
                 }
                 cancel_locked();
@@ -288,7 +363,7 @@ public:
             if (!eligible(actor) || actor.playthrough_id() != snapshot.player().playthrough_id()) continue;
             if (targeting::distance(player_pos, actor.position()) > MAX_DISTANCE) continue;
             const auto key = actor_key(actor);
-            if (images_.contains(key)) continue;
+            if (images_.contains(key) && !waiting_.contains(key)) continue;
             Actor id{actor.form_id(), actor.base_form_id(), actor.origin_plugin(), actor.base_origin_plugin(), {}};
             auto it = waiting_.find(key);
             if (it == waiting_.end()) {
@@ -317,8 +392,9 @@ public:
             if (dist > MAX_DISTANCE) continue;
             const auto key = actor_key(actor);
             const auto it = waiting_.find(key);
-            const bool check_due = it != waiting_.end() && !it->second.confirmed_missing &&
-                it->second.attempts < MAX_ATTEMPTS &&
+            const bool check_due = it != waiting_.end() &&
+                (it->second.force_status_recheck ||
+                 (!it->second.confirmed_missing && it->second.attempts < MAX_ATTEMPTS)) &&
                 (it->second.next_status_check_at == Clock::time_point{} || now >= it->second.next_status_check_at);
             if (!check_due) {
                 continue;
@@ -428,34 +504,35 @@ public:
     void finish_render(const std::string& key, bool succeeded, std::string image_id = {},
                        Clock::time_point now = Clock::now(), bool retry_without_penalty = false,
                        bool was_refresh = false) {
+        const auto norm = normalize_key(key);
         std::scoped_lock lock{mutex_};
         if (succeeded) {
             next_automatic_ = now + AUTOMATIC_PAUSE;
-            store_image_locked(key, image_id.empty() ? std::string{"stored"} : std::move(image_id));
-            waiting_.erase(key);
-            refresh_stale_retries_.erase(key);
+            store_image_locked(norm, image_id.empty() ? std::string{"stored"} : std::move(image_id));
+            waiting_.erase(norm);
+            refresh_stale_retries_.erase(norm);
         } else if (retry_without_penalty) {
             constexpr auto STALE_RETRY_DELAY = std::chrono::seconds{3};
             next_automatic_ = now + STALE_RETRY_DELAY;
-            if (auto it = waiting_.find(key); it != waiting_.end()) {
+            if (auto it = waiting_.find(norm); it != waiting_.end()) {
                 it->second.ready_at = now + STALE_RETRY_DELAY;
             }
             if (was_refresh) {
-                auto& retries = refresh_stale_retries_[key];
+                auto& retries = refresh_stale_retries_[norm];
                 if (retries < MAX_REFRESH_STALE_RETRIES &&
                     std::none_of(refreshes_.begin(), refreshes_.end(),
-                                 [&](const auto& queued) { return queued.first == key; })) {
+                                 [&](const auto& queued) { return queued.first == norm; })) {
                     ++retries;
-                    refreshes_.emplace_back(key, now + REFRESH_TIMEOUT);
+                    refreshes_.emplace_back(norm, now + REFRESH_TIMEOUT);
                     next_check_ = std::max(next_check_, now + STALE_RETRY_DELAY);
                 } else if (retries >= MAX_REFRESH_STALE_RETRIES) {
-                    refresh_stale_retries_.erase(key);
+                    refresh_stale_retries_.erase(norm);
                 }
             }
         } else {
             next_automatic_ = now + AUTOMATIC_PAUSE;
-            refresh_stale_retries_.erase(key);
-            if (auto it = waiting_.find(key); it != waiting_.end()) {
+            refresh_stale_retries_.erase(norm);
+            if (auto it = waiting_.find(norm); it != waiting_.end()) {
                 ++it->second.attempts;
                 it->second.ready_at = now + AUTOMATIC_PAUSE;
             }
@@ -490,7 +567,25 @@ private:
         Actor actor;
         std::string actor_name;
         Clock::time_point next_status_check_at{};
+        bool force_status_recheck{};
     };
+
+    void switch_session_locked(const std::string& session_id) {
+        if (session_id.empty()) return;
+        if (session_id_.empty()) {
+            session_id_ = session_id;
+            return;
+        }
+        if (session_id != session_id_) {
+            session_id_ = session_id;
+            images_.clear();
+            waiting_.clear();
+            last_checked_.clear();
+            refreshes_.clear();
+            refresh_stale_retries_.clear();
+            cancel_locked();
+        }
+    }
 
     void store_image_locked(const std::string& key, std::string id) {
         if (id.empty()) return;

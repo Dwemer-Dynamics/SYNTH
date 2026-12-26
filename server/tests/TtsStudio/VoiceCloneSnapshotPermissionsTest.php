@@ -148,6 +148,129 @@ final class VoiceCloneSnapshotPermissionsTest extends TestCase
         }
     }
 
+    public function testMediaStoreVoiceManifestAndJobInputPathEnforceExpectedModesAndEuidIsolation(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('POSIX file mode assertions require Linux/WSL.');
+        }
+
+        require_once dirname(__DIR__, 2) . '/managers/TtsStudio/Native/synth_tts_jobs.php';
+
+        $wavBytes = $this->makeAudibleWavBytes(480);
+        $previousUmask = umask(0077);
+        try {
+            $published = synth_media_publish_bytes($this->tempRoot, $wavBytes, 'audio/wav');
+            clearstatcache();
+            self::assertSame(0750, fileperms($this->tempRoot . '/soundcache/media') & 0777);
+            self::assertSame(0640, fileperms($published['path']) & 0777);
+            self::assertSame(0640, fileperms($published['path'] . '.json') & 0777);
+
+            $voiceDir = $this->tempRoot . '/data/voices';
+            $manifest = new \Synth\Managers\TtsStudio\VoiceTypeManifest($voiceDir);
+            $manifest->record(['maleadult01', 'femaleadult01'], 0, 'hash-test-1');
+            clearstatcache();
+            self::assertSame(02770, fileperms($voiceDir) & 02777);
+            self::assertSame(0660, fileperms($manifest->manifestPath()) & 0777);
+            self::assertSame(0660, fileperms($voiceDir . '/' . \Synth\Managers\TtsStudio\VoiceTypeManifest::LOCK_FILE) & 0777);
+
+            $jobPath = synth_tts_job_input_path($this->tempRoot, str_repeat('a', 32), true);
+            $expectedSuffix = function_exists('posix_geteuid') ? '-' . posix_geteuid() : '';
+            self::assertStringContainsString($expectedSuffix . '/', $jobPath);
+            @rmdir(dirname($jobPath));
+        } finally {
+            umask($previousUmask);
+        }
+    }
+
+    public function testPocketTtsPerConnectorModeEnvelopeBudgetAndExplicitSampleErrors(): void
+    {
+        \Synth\Drivers\Tts\TtsProviderRegistry::load('pockettts');
+
+        $prevTts = \Synth\Bootstrap::config('TTS');
+        try {
+            // Process-level api_format must not override explicit per-connector endpoint checks.
+            \Synth\Bootstrap::set('TTS', ['POCKETTTS' => ['api_format' => 'legacy', 'endpoint' => 'http://127.0.0.1:8024']]);
+            self::assertTrue(pockettts_is_audio_cpp('http://127.0.0.1:8086'));
+            self::assertFalse(pockettts_is_audio_cpp('http://127.0.0.1:8086', 'legacy'));
+            self::assertTrue(pockettts_is_audio_cpp('http://127.0.0.1:8024', 'audio_cpp'));
+
+            // Invalid explicit sample must throw rather than silently falling back.
+            $badWav = $this->tempRoot . '/corrupt.wav';
+            file_put_contents($badWav, 'not-a-wave-file');
+            try {
+                pockettts_sample_voice_ref($badWav, 'http://127.0.0.1:8086', [], 'corrupt');
+                self::fail('Expected invalid WAV sample to throw.');
+            } catch (\RuntimeException $error) {
+                self::assertStringContainsString('not a valid WAV file', $error->getMessage());
+            }
+
+            // Remote inline sample must budget the encoded JSON envelope (1 MiB minus envelope * 3/4).
+            $validWav = $this->tempRoot . '/valid.wav';
+            file_put_contents($validWav, $this->makeAudibleWavBytes(440));
+            $hugeBody = ['model' => 'pocket-tts', 'input' => str_repeat('x', 1048500), 'language' => 'en', 'response_format' => 'wav'];
+            try {
+                pockettts_sample_voice_ref($validWav, 'http://10.0.0.5:8086', $hugeBody, 'valid');
+                self::fail('Expected sample exceeding envelope budget to throw.');
+            } catch (\RuntimeException $error) {
+                self::assertStringContainsString('too long for the remote audio.cpp request limit', $error->getMessage());
+            }
+
+            // Route suffix stripping works regardless of which known suffix is present on the configured endpoint.
+            $audioCppReq = pockettts_build_request('http://127.0.0.1:8086/tts_to_audio', 'Hello.', 'alba', 'en', 'audio_cpp');
+            self::assertSame('http://127.0.0.1:8086/v1/audio/speech', $audioCppReq['url']);
+            self::assertIsString($audioCppReq['body'] ?? null);
+
+            $legacyReq = pockettts_build_request('http://127.0.0.1:8086/v1/audio/speech', 'Hello.', 'alba', 'en', 'legacy');
+            self::assertSame('http://127.0.0.1:8086/tts_to_audio', $legacyReq['url']);
+            self::assertIsString($legacyReq['body'] ?? null);
+
+            // Schema-shaped entries are stripped while existing scalar connector metadata values (including voicelogic) stay intact.
+            $connector = new \Synth\Core\DbManager\Connectors\TTSConnector();
+            $cleaned = $connector->repairSchemaSeedMetadata('pockettts', [
+                'endpoint' => ['type' => 'url', 'description' => 'schema'],
+                'language' => 'fr',
+                'voicelogic' => 'custom_logic',
+                'custom_scalar' => 'keep-me',
+            ]);
+            self::assertArrayNotHasKey('endpoint', $cleaned);
+            self::assertSame('fr', $cleaned['language']);
+            self::assertSame('custom_logic', $cleaned['voicelogic']);
+            self::assertSame('keep-me', $cleaned['custom_scalar']);
+            self::assertSame('maleadult02', $cleaned['fallback_male']);
+            self::assertSame('femaleadult02', $cleaned['fallback_female']);
+
+            // TranscriptGuard reads conf_schema.json defaults when unset while honoring an explicit saved false.
+            $prevFiller = \Synth\Bootstrap::config('SPEECH_FILLER_FILTER');
+            $prevEcho = \Synth\Bootstrap::config('SPEECH_ECHO_GUARD');
+            try {
+                \Synth\Bootstrap::forget('SPEECH_FILLER_FILTER');
+                \Synth\Bootstrap::forget('SPEECH_ECHO_GUARD');
+                self::assertTrue(\Synth\Drivers\Stt\TranscriptGuard::drops('...', null, ''));
+
+                \Synth\Bootstrap::set('SPEECH_FILLER_FILTER', false);
+                \Synth\Bootstrap::set('SPEECH_ECHO_GUARD', false);
+                self::assertFalse(\Synth\Drivers\Stt\TranscriptGuard::drops('...', null, ''));
+            } finally {
+                if ($prevFiller === null) {
+                    \Synth\Bootstrap::forget('SPEECH_FILLER_FILTER');
+                } else {
+                    \Synth\Bootstrap::set('SPEECH_FILLER_FILTER', $prevFiller);
+                }
+                if ($prevEcho === null) {
+                    \Synth\Bootstrap::forget('SPEECH_ECHO_GUARD');
+                } else {
+                    \Synth\Bootstrap::set('SPEECH_ECHO_GUARD', $prevEcho);
+                }
+            }
+        } finally {
+            if ($prevTts === null) {
+                \Synth\Bootstrap::forget('TTS');
+            } else {
+                \Synth\Bootstrap::set('TTS', $prevTts);
+            }
+        }
+    }
+
     private function makeAudibleWavBytes(int $frequency = 440): string
     {
         $rate = 22050;

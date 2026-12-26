@@ -51,7 +51,7 @@
     // Active form data, row handles by key, unsaved edits by key, and server field errors by key.
     var form = null, rows = {}, edits = {}, errors = {};
     var saving = false, fenced = false, toggling = '', scanning = false;
-    var waitingForm = [], waitingSave = null, frame = null, routeCalls = {}, nextCall = 0;
+    var waitingForm = [], waitingSave = null, frame = null;
     var afterDiscard = null;
 
     function byId(id) { return document.getElementById(id); }
@@ -672,10 +672,6 @@
         waitingForm = [];
         if (waitingSave) { waitingSave({outcome: 'not_sent', error: '', fields: {}, form: null}); }
         waitingSave = null;
-        Object.keys(routeCalls).forEach(function (call) {
-            routeCalls[call]({status: 0, body: null, error: 'Page closed.'});
-        });
-        routeCalls = {};
         byId('author-slot').textContent = '';
     }
 
@@ -704,33 +700,6 @@
                 return;
             }
             waitingSave = reply;
-        } else if (message.type === 'callRoute') {
-            var method = typeof message.method === 'string' ? message.method.toUpperCase() : 'GET';
-            var path = typeof message.path === 'string' ? message.path : '';
-            var validPath = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,255}$/.test(path) && path.indexOf('..') < 0 && path.indexOf('//') < 0;
-            if (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].indexOf(method) < 0 || !validPath) {
-                reply({status: 0, body: null, error: 'Invalid plugin route call.'});
-                return;
-            }
-            var callId = String(++nextCall);
-            var routeCmd = {plugin: current, call: callId, method: method, path: path};
-            if (typeof message.query === 'string' && message.query.length <= 1024 && !/[\r\n]/.test(message.query)) {
-                routeCmd.query = message.query;
-            }
-            if (message.body !== undefined) { routeCmd.body = message.body; }
-            if (!command('route', routeCmd)) {
-                reply({status: 0, body: null, error: 'Route call could not be sent.'});
-                return;
-            }
-            routeCalls[callId] = function (answer) {
-                delete routeCalls[callId];
-                reply(answer);
-            };
-            window.clearTimeout(timer);
-            timer = window.setTimeout(function () {
-                delete routeCalls[callId];
-                reply({status: 0, body: null, error: 'Plugin route call timed out.'});
-            }, BRIDGE_TIMEOUT_MS);
         } else if (message.type === 'back') {
             reply(true);
             backToList();
@@ -781,17 +750,6 @@
         var data = state.data || {};
         if (state.kind === 'closed') {
             retire();
-            return;
-        }
-        if (state.kind === 'route') {
-            var callId = typeof data.call === 'string' ? data.call : '';
-            if (callId && routeCalls[callId]) {
-                routeCalls[callId]({
-                    status: typeof data.status === 'number' ? data.status : 0,
-                    body: data.body !== undefined ? data.body : null,
-                    error: typeof data.error === 'string' ? data.error : ''
-                });
-            }
             return;
         }
         if (state.kind === 'save' || state.kind === 'toggle') {

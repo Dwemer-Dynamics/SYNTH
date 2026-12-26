@@ -68,11 +68,18 @@ function synth_capture_tts_plan(string $root, string $speaker, string $cacheText
                 'root' => $root, 'sync_sample' => false, 'allow_game_scan' => false,
             ]);
             $endpoint = strval($inputs['TTS']['POCKETTTS']['endpoint'] ?? '');
-            if ($driver === 'pockettts' && $sample === '' && (preg_match('/\:8086(?:\/|$)/', $endpoint) || str_contains($endpoint, '/v1/audio/speech'))) {
-                // Preserve audio.cpp's existing backend-local speaker search at capture time, not worker time.
-                foreach (['/home/dwemer/pocket-tts/speakers/', '/home/dwemer/audio.cpp/speakers/'] as $directory) {
-                    $candidatePath = $directory . basename($candidate, '.wav') . '.wav';
-                    if (is_readable($candidatePath)) { $sample = $candidatePath; break; }
+            if ($driver === 'pockettts' && $sample === '') {
+                require_once dirname(__DIR__, 3) . '/drivers/tts/TtsProviderRegistry.php';
+                \Synth\Drivers\Tts\TtsProviderRegistry::load('pockettts');
+                $apiFormat = is_scalar($inputs['TTS']['POCKETTTS']['api_format'] ?? null)
+                    ? strval($inputs['TTS']['POCKETTTS']['api_format'])
+                    : '';
+                if (function_exists('pockettts_is_audio_cpp') && pockettts_is_audio_cpp($endpoint, $apiFormat)) {
+                    // Preserve audio.cpp's existing backend-local speaker search at capture time, not worker time.
+                    foreach (['/home/dwemer/pocket-tts/speakers/', '/home/dwemer/audio.cpp/speakers/'] as $directory) {
+                        $candidatePath = $directory . basename($candidate, '.wav') . '.wav';
+                        if (is_readable($candidatePath)) { $sample = $candidatePath; break; }
+                    }
                 }
             }
             $snapshot = $sample === '' ? null : synth_voice_clone_snapshot($sample, $root);

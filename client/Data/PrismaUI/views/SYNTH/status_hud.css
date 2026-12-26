@@ -39,7 +39,7 @@ body {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    width: min(clamp(170px, 190px, 280px), calc(100vw - 24px));
+    width: min(clamp(170px, var(--synth-hud-width, 190px), 280px), calc(100vw - 24px));
     animation: fadeIn 0.25s ease;
     box-shadow: 0 4px 20px rgba(var(--synth-shade), 0.45);
 }

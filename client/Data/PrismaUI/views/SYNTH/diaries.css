@@ -475,5 +475,19 @@
 #synth-diaries-panel .diaries-author .list-portrait img { object-fit: cover; object-position: center 20%; }
 #synth-diaries-panel .diaries-author-date { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #synth-diaries-panel .diaries-author[aria-disabled="true"] { cursor: progress; }
-#synth-diaries-panel #player-diary[aria-pressed="true"] { background: var(--wash); color: var(--fo); box-shadow: inset 0 -3px var(--fo); }
-#synth-diaries-panel #player-diary[aria-pressed="true"]:is(:hover, :focus) { background: var(--fo); color: var(--fo-ink); }
+#synth-diaries-panel #player-diary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+#synth-diaries-panel #player-diary img {
+    width: 20px;
+    height: 22px;
+    object-fit: cover;
+    object-position: center 20%;
+    border: 1px solid var(--frame);
+}
+#synth-diaries-panel #player-diary[aria-pressed="true"],
+#synth-diaries-panel #narrator-diary[aria-pressed="true"] { background: var(--wash); color: var(--fo); box-shadow: inset 0 -3px var(--fo); }
+#synth-diaries-panel #player-diary[aria-pressed="true"]:is(:hover, :focus),
+#synth-diaries-panel #narrator-diary[aria-pressed="true"]:is(:hover, :focus) { background: var(--fo); color: var(--fo-ink); }

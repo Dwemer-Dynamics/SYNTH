@@ -633,7 +633,9 @@ public:
         if (!snapshot || snapshot->generation() != session_.generation() || suspended || microphone_.recording()) {
             return false;
         }
-        const auto started = microphone_.start(120, configuration_.audio.microphone_device);
+        const auto max_seconds = static_cast<std::uint32_t>(std::clamp(
+            std::lround(std::ceil(configuration_.extended.voice_max_recording_seconds)), 1L, 120L));
+        const auto started = microphone_.start(max_seconds, configuration_.audio.microphone_device);
         if (started) {
             open_mic_passive_recording_ = false;
             ptt_started_at_ = core::SnapshotClock::now();
@@ -769,12 +771,21 @@ public:
             notify_("SYNTH voice capture was empty");
             return std::nullopt;
         }
-        // PushToTalk guards: reject accidental short taps (< 300ms) and silence (< SILENCE_PEAK) before STT upload.
+        // PushToTalk guards: reject accidental short taps (< 300ms), recordings past MaxRecordingSeconds,
+        // and silence (< SILENCE_PEAK) before STT upload.
         if (!was_open_mic && ptt_started != core::SnapshotClock::time_point{}) {
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                 core::SnapshotClock::now() - ptt_started);
             if (ptt_recording_too_short(elapsed)) {
                 clear_aborted_whisper();
+                return std::nullopt;
+            }
+            const auto max_ms = std::chrono::milliseconds{
+                static_cast<std::int64_t>(std::llround(
+                    std::clamp(configuration_.extended.voice_max_recording_seconds, 1.0, 120.0) * 1000.0))};
+            if (elapsed > max_ms) {
+                clear_aborted_whisper();
+                notify_("SYNTH voice recording exceeded maximum length and was discarded");
                 return std::nullopt;
             }
         }
@@ -1324,8 +1335,8 @@ public:
             const auto key = actor_key(identity(actor));
             if (!permit_deactivated && is_deactivated(key)) return false;
             if (on_cooldown(key, now)) return false;
-            if (!automatic || configuration_.activation.include_creatures) return true;
-            return targeting::automatic_actor_class_supported(actor.race(), false);
+            if (!automatic) return true;
+            return targeting::extended_activation_allowed(actor, configuration_.activation, configuration_.extended, true);
         };
         const auto eligible = [&](const core::ActorSnapshot& actor) { return eligible_base(actor, false); };
         const auto direct_eligible = [&](const core::ActorSnapshot& actor) {

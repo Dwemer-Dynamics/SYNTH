@@ -214,22 +214,161 @@ final class SceneVisionParityTest extends \DatabaseTestCase
             'visual_type' => 'actor',
             'visual_key' => '',
             'context_sequence' => 1,
+            'only_if_missing' => true,
         ];
 
+        $validated = synth_visual_validate_request($request);
         $recordId = 0;
-        [$status, $ok, $extra] = (new CaptureProcessor($enginePath, $db))->process($request, $recordId);
+        [$status, $ok, $extra] = (new CaptureProcessor($enginePath, $db))->process($validated, $recordId);
 
         self::assertSame(200, $status);
         self::assertTrue($ok);
         self::assertGreaterThan(0, $recordId);
-        self::assertNotEmpty($extra['portrait_media']['media_id'] ?? '');
+        $committedMediaId = (string) ($extra['portrait_media']['media_id'] ?? '');
+        self::assertNotEmpty($committedMediaId);
+        self::assertArrayNotHasKey('code', $extra);
 
         // Track the cropped portrait media file for cleanup.
         try {
-            $portraitResolved = synth_media_resolve($enginePath, (string) $extra['portrait_media']['media_id'], ['image/jpeg']);
+            $portraitResolved = synth_media_resolve($enginePath, $committedMediaId, ['image/jpeg']);
             $this->tempFiles[] = $portraitResolved['path'];
             $this->tempFiles[] = $portraitResolved['path'] . '.json';
-        } catch (\Throwable) {
+        } catch (\Throwable $cleanupError) {
+            self::assertNotSame('', $cleanupError->getMessage());
+        }
+
+        // A second isolated capture with only_if_missing=true must keep the existing portrait under the NPC row lock,
+        // return portrait_kept with the original committed portrait_media.media_id, publish no derivative JPEG,
+        // release the unused uploaded capture image, and add no PipVision gallery row.
+        $galleryBefore = count((new \Synth\Managers\VisualContext\PipVisionGallery($enginePath))->items());
+        $secondBytes = $this->makeTestJpeg(512, 768);
+        // Make distinct bytes so the second upload has a distinct media_id from the first upload and committed portrait.
+        $secondImg = imagecreatetruecolor(512, 768);
+        imagefilledrectangle($secondImg, 0, 0, 511, 767, imagecolorallocate($secondImg, 180, 60, 40));
+        ob_start();
+        imagejpeg($secondImg, null, 72);
+        $secondBytes = (string) ob_get_clean();
+        imagedestroy($secondImg);
+        $secondPublished = synth_media_publish_bytes($enginePath, $secondBytes, 'image/jpeg');
+        $this->tempFiles[] = $secondPublished['path'];
+        $this->tempFiles[] = $secondPublished['path'] . '.json';
+        synth_media_register($db, $secondPublished, [
+            'request_id' => 'req-iso-2',
+            'turn_id' => 'turn-iso-1',
+            'generation' => 1,
+            'speaker_identity_id' => $npc['actor_identity_id'],
+        ]);
+        $secondCaptureId = 'cap-isolated-piper-kept-2';
+        $conn->executeStatement(
+            "INSERT INTO public.core_portrait_upload (session_id, generation, capture_id, media_id, active, expires_at)
+             VALUES (?, 1, ?, ?, TRUE, clock_timestamp() + interval '5 minutes')",
+            [$sessionId, $secondCaptureId, $secondPublished['media_id']]
+        );
+        $mediaCountBeforeKept = (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_media_object');
+        $keptRequest = $request;
+        $keptRequest['capture_id'] = $secondCaptureId;
+        $keptRequest['request_id'] = 'req-iso-2';
+        $keptRequest['turn_id'] = 'turn-iso-1';
+        $keptRequest['media'] = [
+            'schema' => 'synth.media.v1',
+            'media_id' => $secondPublished['media_id'],
+            'content_type' => 'image/jpeg',
+            'sha256' => $secondPublished['sha256'],
+            'size' => $secondPublished['size'],
+        ];
+        $keptValidated = synth_visual_validate_request($keptRequest);
+        $keptRecordId = 0;
+        [$keptStatus, $keptOk, $keptExtra] = (new CaptureProcessor($enginePath, $db))->process($keptValidated, $keptRecordId);
+
+        self::assertSame(200, $keptStatus);
+        self::assertTrue($keptOk);
+        self::assertSame('portrait_kept', $keptExtra['code'] ?? null);
+        self::assertSame($committedMediaId, $keptExtra['portrait_media']['media_id'] ?? null);
+        self::assertFalse(\Synth\Managers\VisualContext\PortraitAppearance::applies($keptValidated, $keptExtra));
+        // No new PipVision gallery row and unused upload released without publishing any derivative.
+        self::assertSame($galleryBefore, count((new \Synth\Managers\VisualContext\PipVisionGallery($enginePath))->items()));
+        self::assertLessThan($mediaCountBeforeKept, (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_media_object'));
+        self::assertFalse(is_file($secondPublished['path']));
+        // Replay of the kept capture_id still returns the stored portrait_kept answer.
+        $replayRecordId = 0;
+        [$replayStatus, $replayOk, $replayExtra] = (new CaptureProcessor($enginePath, $db))->process($keptValidated, $replayRecordId);
+        self::assertSame(200, $replayStatus);
+        self::assertTrue($replayOk);
+        self::assertTrue($replayExtra['replayed'] ?? false);
+        self::assertSame('portrait_kept', $replayExtra['code'] ?? null);
+        self::assertSame($committedMediaId, $replayExtra['portrait_media']['media_id'] ?? null);
+
+        // Flat first-person only_if_missing=true still reports HTTP 409 portrait_exists (unchanged contract).
+        $fpRequest = $request;
+        $fpRequest['capture_id'] = 'cap-fp-piper-exists-3';
+        $fpRequest['request_id'] = 'req-fp-3';
+        $fpRequest['perspective'] = 'first_person';
+        $fpValidated = synth_visual_validate_request($fpRequest);
+        try {
+            $fpRecordId = 0;
+            (new CaptureProcessor($enginePath, $db))->process($fpValidated, $fpRecordId);
+            self::fail('Expected 409 portrait_exists for flat first_person only_if_missing');
+        } catch (\SynthVisualRequestException $e) {
+            self::assertSame(409, $e->httpStatus);
+            self::assertSame('portrait_exists', $e->errorCode);
+        }
+
+        $storedMeta = json_decode((string) $conn->fetchOne(
+            'SELECT metadata FROM public.core_npc WHERE id = ?',
+            [$npc['npc_id']]
+        ), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame($committedMediaId, $storedMeta['portrait_media_id'] ?? null);
+
+        // Kept-media lookup must require a valid file on disk AND a ready registry row (same check as media delivery).
+        if (isset($portraitResolved['path']) && is_file($portraitResolved['path'])) {
+            $galleryBeforeMissing = count((new \Synth\Managers\VisualContext\PipVisionGallery($enginePath))->items());
+            $missingBackup = $portraitResolved['path'] . '.missing-check';
+            self::assertTrue(rename($portraitResolved['path'], $missingBackup));
+            try {
+                $thirdImg = imagecreatetruecolor(512, 768);
+                imagefilledrectangle($thirdImg, 0, 0, 511, 767, imagecolorallocate($thirdImg, 90, 140, 60));
+                ob_start();
+                imagejpeg($thirdImg, null, 74);
+                $thirdBytes = (string) ob_get_clean();
+                imagedestroy($thirdImg);
+                $thirdPublished = synth_media_publish_bytes($enginePath, $thirdBytes, 'image/jpeg');
+                $this->tempFiles[] = $thirdPublished['path'];
+                $this->tempFiles[] = $thirdPublished['path'] . '.json';
+                synth_media_register($db, $thirdPublished, [
+                    'request_id' => 'req-iso-4',
+                    'turn_id' => 'turn-iso-1',
+                    'generation' => 1,
+                    'speaker_identity_id' => $npc['actor_identity_id'],
+                ]);
+                $thirdCaptureId = 'cap-isolated-piper-kept-missing-4';
+                $conn->executeStatement(
+                    "INSERT INTO public.core_portrait_upload (session_id, generation, capture_id, media_id, active, expires_at)
+                     VALUES (?, 1, ?, ?, TRUE, clock_timestamp() + interval '5 minutes')",
+                    [$sessionId, $thirdCaptureId, $thirdPublished['media_id']]
+                );
+                $missingReq = $request;
+                $missingReq['capture_id'] = $thirdCaptureId;
+                $missingReq['request_id'] = 'req-iso-4';
+                $missingReq['media'] = [
+                    'schema' => 'synth.media.v1',
+                    'media_id' => $thirdPublished['media_id'],
+                    'content_type' => 'image/jpeg',
+                    'sha256' => $thirdPublished['sha256'],
+                    'size' => $thirdPublished['size'],
+                ];
+                $missingRecordId = 0;
+                [$missingStatus, $missingOk, $missingExtra] = (new CaptureProcessor($enginePath, $db))->process(
+                    synth_visual_validate_request($missingReq),
+                    $missingRecordId
+                );
+                self::assertSame(200, $missingStatus);
+                self::assertTrue($missingOk);
+                self::assertSame('portrait_kept', $missingExtra['code'] ?? null);
+                self::assertArrayNotHasKey('portrait_media', $missingExtra);
+                self::assertSame($galleryBeforeMissing, count((new \Synth\Managers\VisualContext\PipVisionGallery($enginePath))->items()));
+            } finally {
+                rename($missingBackup, $portraitResolved['path']);
+            }
         }
 
         // Background place_describe is still properly gated with 409 when VISION_BACKGROUND_PLACES=false.

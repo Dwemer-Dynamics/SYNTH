@@ -265,11 +265,13 @@ class VisualContextDao
         return true;
     }
 
-    /** Gallery rows: locked first, newest first. @return list<array<string, mixed>> */
+    /** Gallery rows: locked first, newest first; excludes kept-portrait replay tombstones. @return list<array<string, mixed>> */
     public function listRecent(int $limit): array
     {
         return $this->connection()->fetchAllAssociative(
-            'SELECT * FROM public.core_visual_context ORDER BY locked DESC, captured_at DESC LIMIT '.max(1, $limit)
+            "SELECT * FROM public.core_visual_context
+             WHERE COALESCE(response_payload->'extra'->>'code', '') <> 'portrait_kept'
+             ORDER BY locked DESC, captured_at DESC LIMIT ".max(1, $limit)
         );
     }
 

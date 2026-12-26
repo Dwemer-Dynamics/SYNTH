@@ -78,6 +78,20 @@ class FlatGesture final {
         return "ok";
     }
 
+    // Allow bipedal humanoid races (Human, Ghoul, Synth — e.g. Hancock, Nick Valentine, Curie) via ActorTypeNPC
+    // keyword and canonical Fallout4.esm humanoid race FormIDs. attempt() also verifies actor.CanUseIdle(idle).
+    [[nodiscard]] static bool is_bipedal_humanoid(const RE::Actor& actor) {
+        if (!actor.race) return false;
+        const auto race_id = actor.race->GetFormID();
+        if (race_id == 0x00013746U || race_id == 0x000EAFB6U || // HumanRace, GhoulRace
+            race_id == 0x000E8D09U || race_id == 0x0010BD65U) { // SynthGen1Race, SynthGen2Race
+            return true;
+        }
+        if (actor.race->HasKeywordString("ActorTypeNPC")) return true;
+        if (const auto* npc = actor.GetNPC(); npc && npc->HasKeywordString("ActorTypeNPC")) return true;
+        return false;
+    }
+
     // Refuse replaced bases, other saves, dynamic references and native scene or mouth owners.
     static RE::Actor* resolve(const presentation::DialogueCaption& line) {
         const auto& gesture = *line.gesture;
@@ -96,7 +110,7 @@ class FlatGesture final {
         auto* actor = RE::TESForm::GetFormByID<RE::Actor>(owner.form_id);
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!actor || !player || actor == player || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead(false) ||
-            !actor->Get3D() || !actor->race || actor->race->GetFormID() != 0x13746 ||
+            !actor->Get3D() || !is_bipedal_humanoid(*actor) ||
             !actor->currentProcess || !actor->currentProcess->middleHigh || !actor->GetParentCell() ||
             actor->GetParentCell() != player->GetParentCell() || player->IsDead(false) || player->IsInCombat() ||
             !(actor->GetPosition().GetDistance(player->GetPosition()) <= 3000.0F) ||
