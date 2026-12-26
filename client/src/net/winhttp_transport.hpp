@@ -128,14 +128,9 @@ private:
 class AsyncRequest final {
 public:
     explicit AsyncRequest(HINTERNET handle, const core::CancellationToken& cancellation = {})
-        : handle_{handle}, state_{std::make_shared<State>()} {
-        DWORD_PTR context = reinterpret_cast<DWORD_PTR>(this);
-        if (!WinHttpSetOption(handle_.get(), WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)))
-            throw std::runtime_error{"WinHTTP request context setup failed"};
-        if (WinHttpSetStatusCallback(handle_.get(), &callback,
-                WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0)
-                == WINHTTP_INVALID_STATUS_CALLBACK)
-            throw std::runtime_error{"WinHTTP request callback setup failed"};
+        : state_{std::make_shared<State>()}, handle_{handle} {
+        // Register cancellation hook BEFORE installing the WinHTTP status callback so any
+        // allocation failure exits cleanly without leaving a callback pointing at `this`.
         if (cancellation.generation().valid()) {
             has_token_wakeup_ = true;
             cancel_registration_ = cancellation.on_cancel([weak = std::weak_ptr<State>{state_}] {
@@ -148,6 +143,13 @@ public:
                 }
             });
         }
+        DWORD_PTR context = reinterpret_cast<DWORD_PTR>(this);
+        if (!WinHttpSetOption(handle_.get(), WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)))
+            throw std::runtime_error{"WinHTTP request context setup failed"};
+        if (WinHttpSetStatusCallback(handle_.get(), &callback,
+                WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0)
+                == WINHTTP_INVALID_STATUS_CALLBACK)
+            throw std::runtime_error{"WinHTTP request callback setup failed"};
     }
 
     ~AsyncRequest() {
@@ -227,8 +229,8 @@ private:
         state.changed.notify_all();
     }
 
-    InternetHandle handle_;
     std::shared_ptr<State> state_;
+    InternetHandle handle_;
     core::CancellationRegistration cancel_registration_;
     bool has_token_wakeup_{};
 };

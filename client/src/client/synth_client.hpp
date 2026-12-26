@@ -2683,11 +2683,14 @@ public:
             }
             outcome.capture_id = isolated ? std::exchange(isolated->binding_.capture, {}) : next_id("capture");
             generation = generation_;
+            // Only foreground dialogue-bound visual turns ("describe" / "action_describe") own active_turn_anchor_;
+            // background portrait/vision captures run without dialogue_turn_mutex_ and must never clobber a live turn.
+            const bool owns_visual_turn = (interaction_mode == "describe" || interaction_mode == "action_describe");
             body = protocol_native::encode_visual_capture(
                 context(outcome.request_id, outcome.turn_id, binding), outcome.capture_id,
                 std::move(interaction_mode), std::move(perspective), media, world, subject,
                 nearby_actors, std::move(action_id), only_if_missing);
-            if (!binding.context_request_id.empty() && binding.cancellation.generation().valid()
+            if (owns_visual_turn && !binding.context_request_id.empty() && binding.cancellation.generation().valid()
                 && options_.protocol_version == 2 && !capture_cancelled()
                 && std::ranges::find(options_.capabilities, "dialogue.turn_cancel") != options_.capabilities.end()) {
                 active_turn_anchor_ = InterruptedTurn{binding.context_request_id, generation, binding.cancellation};
@@ -2929,13 +2932,11 @@ public:
             request_id = next_id("cancel");
             turn_id = next_id("turn");
             generation = generation_;
-            const bool cancels_pending_context = published_context_ &&
-                published_context_->context_request_id == cancel_request_id &&
-                published_context_->sequence != context_sequence_;
+            const bool cancels_context = published_context_ &&
+                published_context_->context_request_id == cancel_request_id;
             body = protocol_native::encode_cancel(context(request_id, turn_id), std::move(cancel_request_id));
-            // Only revoke an in-flight context publication that was not yet accepted by the server;
-            // an already-accepted context stays valid for subsequent turns.
-            if (cancels_pending_context) {
+            // The server can revoke a completed context even if the cancel response is lost.
+            if (cancels_context) {
                 std::scoped_lock receipt_lock{context_receipt_mutex_};
                 published_context_.reset();
                 if (!context_refresh_attempts_) context_refresh_attempts_ = 2;

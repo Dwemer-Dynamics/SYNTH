@@ -283,7 +283,7 @@ public:
         if (filler_.load() != admission) return;
         if (const auto turn = admission->request.load()) {
             turn->play(playback_, current, generation, live_eligible && !terminal_.load() && !session_.is_cancelled()
-                && current.child_of(session_) && !jobs_active() && playback_idle() && captions_idle()
+                && current.child_of(session_) && !jobs_active() && playback_idle() && captions_idle_for_filler()
                 && !failed_playback_caption_, audio_.voice_volume_percent / 100.0F);
         }
     }
@@ -357,6 +357,7 @@ public:
     [[nodiscard]] bool jobs_active() const noexcept { return speech_jobs_.load(std::memory_order_acquire) != 0; }
     [[nodiscard]] bool playback_idle() const noexcept { return playback_.idle() && rechat_voice_.idle(); }
     [[nodiscard]] bool captions_idle() { return captions_.idle(); }
+    [[nodiscard]] bool captions_idle_for_filler() { return captions_.idle_for_filler(); }
     [[nodiscard]] std::optional<audio::PlaybackFrame> playback_frame() const noexcept {
         // Fallout presents a single mouth/subtitle at a time. The new audible voice owns both.
         if (auto incoming = rechat_voice_.active_frame()) return incoming;
@@ -661,6 +662,9 @@ public:
             if (caption) caption->mark_delivery(presentation::DialogueDelivery::discarded);
             return;
         }
+        const bool is_player_speaker = snapshot &&
+            std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
+            wire_actor_key(std::get<protocol_native::Identity>(dialogue.speaker)) == wire_actor_key(wire_identity(snapshot->player()));
         if (!dialogue.speech || dialogue.speech->status == "failed") {
             const auto local_sent_at = (caption && caption->silent_player_echo)
                 ? consume_typed_echo(cancellation, caption->text)
@@ -678,11 +682,18 @@ public:
                     caption->mark_delivery(presentation::DialogueDelivery::text_complete);
                 } else {
                     if (local_sent_at && caption) {
-                        // Prevent VR HUD from reposting the exact line already posted on Send.
+                        // Compute reading expiration from Send time (avoiding a doubled hold) and prevent
+                        // VR HUD from reposting the exact line already posted on Send.
+                        caption->started_at = *local_sent_at;
                         caption->posted->store(true, std::memory_order_release);
                     }
                     captions_.enqueue(caption);
                 }
+            }
+        } else if (is_player_speaker && caption && !caption->hide_subtitle) {
+            // Voiced player clip for a typed line already shown locally on Send: prevent VR HUD double-post.
+            if (consume_typed_echo(cancellation, caption->text).has_value()) {
+                caption->posted->store(true, std::memory_order_release);
             }
         }
         if (dialogue.speech) {
@@ -1231,7 +1242,12 @@ private:
 
     [[nodiscard]] bool wait_speech_order(const SpeechOrderTicket& ticket,
                                          const core::CancellationToken& cancellation) {
-        auto wake = [state = ticket.state] { state->cv.notify_all(); };
+        auto wake = [state = ticket.state] {
+            {
+                std::scoped_lock lock{state->mutex};
+            }
+            state->cv.notify_all();
+        };
         auto reg_turn = cancellation.on_cancel(wake);
         auto reg_session = session_.on_cancel(wake);
         std::unique_lock lock{ticket.state->mutex};

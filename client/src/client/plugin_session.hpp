@@ -3993,15 +3993,24 @@ private:
     void schedule_acknowledgement_flush() noexcept {
         if (terminal_.load(std::memory_order_acquire) || cancellation_.is_cancelled()) return;
         if (ack_flush_queued_.exchange(true, std::memory_order_acq_rel)) return;
-        const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::seconds{10};
-        const auto accepted = network_.try_submit(
-            "network", tasks::TaskClass::background, deadline, cancellation_.token(),
-            [this](const core::CancellationToken& cancellation) {
+        try {
+            struct FlagGuard final {
+                std::atomic_bool& flag;
+                ~FlagGuard() { flag.store(false, std::memory_order_release); }
+            };
+            auto guard = std::make_shared<FlagGuard>(ack_flush_queued_);
+            const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::seconds{10};
+            const auto accepted = network_.try_submit(
+                "network", tasks::TaskClass::background, deadline, cancellation_.token(),
+                [this, guard = std::move(guard)](const core::CancellationToken& cancellation) mutable {
+                    guard.reset();
+                    if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                    client_.flush_acknowledgements();
+                });
+            if (accepted != tasks::SubmitResult::accepted) {
                 ack_flush_queued_.store(false, std::memory_order_release);
-                if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
-                client_.flush_acknowledgements();
-            });
-        if (accepted != tasks::SubmitResult::accepted) {
+            }
+        } catch (...) {
             ack_flush_queued_.store(false, std::memory_order_release);
         }
     }
@@ -4014,10 +4023,8 @@ private:
                                                    const std::shared_ptr<const ActorEventDelivery::Prepared>& actor_events = {},
                                                    const protocol_native::ControlSelection& controls = {},
                                                    const runtime::SocialTaskDescriptor* social_pair = nullptr) {
-        const bool allow_reuse = !published_audience && !quest_events && !player_event &&
-            !actor_events && !social_pair && !controls.mode.empty();
         return context_.publish(owned_snapshot, target, std::move(cancellation), published_audience, quest_events,
-                                player_event, actor_events, controls, social_pair, {}, {}, {}, allow_reuse);
+                                player_event, actor_events, controls, social_pair);
     }
 
     void handle_line(const protocol_native::Line& line, const Snapshot& snapshot,

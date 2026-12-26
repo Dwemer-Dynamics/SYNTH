@@ -208,7 +208,8 @@ public:
     // Blocks for one complete text frame; closed and failed both end the connection. abort() may be called from
     // another thread and must make a blocked receive return promptly.
     [[nodiscard]] virtual ReceiveResult receive(std::string& frame) = 0;
-    // Sends one text frame from the thread that also receives (game RPC only; the wake-up channel itself sends nothing).
+    // Sends one text frame (game RPC only; the wake-up channel itself sends nothing). May be invoked from
+    // the reader thread or the dedicated RPC worker thread (serialized by NotifyChannel::LiveConnection::send_mutex).
     // A transport that cannot send reports false, and the RPC part then stays unused.
     [[nodiscard]] virtual bool send(std::string_view /*frame*/) { return false; }
     virtual void abort() noexcept = 0;
@@ -245,6 +246,7 @@ public:
         if (closed_) return;
         if (thread_.joinable() && host_ == host && port_ == port) return;
         stop_locked(lock);
+        if (closed_) return;
         host_ = std::move(host);
         port_ = port;
         stopping_ = false;

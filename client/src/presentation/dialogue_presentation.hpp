@@ -109,6 +109,8 @@ struct DialogueCaption final {
     bool silent_player_echo{}; // Text-only player echo (no TTS audio).
     bool echo_holds_reply{};   // speak_player_lines=true: hold echo for full reading time and gate NPC replies.
     bool hide_subtitle{};      // Cheat Mode / compliance direction: never display as an in-world subtitle.
+    // Optional origin timestamp when a local typed echo already began displaying at Send (avoids doubling hold).
+    mutable std::optional<std::chrono::steady_clock::time_point> started_at{};
 
     // Both playback and captions check this without blocking the game thread or the media worker.
     [[nodiscard]] bool waiting_for_player() const noexcept {
@@ -284,9 +286,11 @@ public:
             return (paused || (spoken && spoken->hide_subtitle)) ? Caption{} : spoken;
         }
         if (active_ && !active_->scene_ready(now)) { expires_ += delta; return {}; }
-        // A ready non-echo reply preempts a non-holding silent player echo immediately so text-only replies never stall.
+        // A ready non-echo reply or a server-confirmed echo_holds_reply preempts a non-holding silent player echo
+        // immediately so text-only replies never stall and held echoes take over cleanly.
         if (active_ && active_->silent_player_echo && !active_->echo_holds_reply &&
-            !pending_.empty() && !pending_.front()->silent_player_echo && pending_.front()->scene_ready(now)) {
+            !pending_.empty() && (!pending_.front()->silent_player_echo || pending_.front()->echo_holds_reply) &&
+            pending_.front()->scene_ready(now)) {
             active_->mark_delivery(DialogueDelivery::text_complete);
             active_.reset();
         }
@@ -299,7 +303,13 @@ public:
             pending_.pop_front();
             active_->mark_delivery(DialogueDelivery::reading);
             // Byte count is conservative for non-ASCII; preserve the complete text.
-            expires_ = now + reading_duration();
+            const auto start_base = (active_->started_at && *active_->started_at <= now)
+                ? *active_->started_at : now;
+            expires_ = start_base + reading_duration();
+            if (now >= expires_) {
+                active_->mark_delivery(DialogueDelivery::text_complete);
+                active_.reset();
+            }
         }
         if (active_ && active_->gesture) {
             active_->reading_fraction = std::clamp(1.0 - std::chrono::duration<double, std::milli>(expires_ - now).count()
@@ -312,6 +322,14 @@ public:
     [[nodiscard]] bool idle() {
         std::unique_lock lock{mutex_, std::try_to_lock};
         return lock.owns_lock() && !active_ && pending_.empty();
+    }
+
+    // Filler admission treats an active non-holding silent player echo preview (with no queued replies)
+    // as idle so instant local typed echo never cancels FillerTurn on frame 1.
+    [[nodiscard]] bool idle_for_filler() {
+        std::unique_lock lock{mutex_, std::try_to_lock};
+        if (!lock.owns_lock() || !pending_.empty()) return false;
+        return !active_ || (active_->silent_player_echo && !active_->echo_holds_reply);
     }
 
 private:

@@ -91,7 +91,8 @@ public:
               std::size_t reserved_current_turn_workers = 0)
         : now_{std::move(now)},
           reserved_current_turn_workers_{reserved_current_turn_workers} {
-        if (configs.empty() || !now_ || reserved_current_turn_workers > worker_count) {
+        if (configs.empty() || !now_ || reserved_current_turn_workers > worker_count ||
+            (worker_count > 0 && reserved_current_turn_workers >= worker_count)) {
             throw std::invalid_argument{"task lanes require configurations and a clock"};
         }
 

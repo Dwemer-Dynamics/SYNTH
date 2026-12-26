@@ -4140,13 +4140,23 @@ void test_p6_client_dialogue_parity() {
         transport.bg_release.set_value();
         CHECK(bg_future.get().status == client::RequestStatus::complete);
 
-        // cancel() on an already-accepted context request ID must NOT wipe published_context_.
+        // cancel() on an anchor context request ID MUST revoke published_context_ and arm context refresh
+        // because the server marks cancelled context rows state='cancelled'.
         const auto before_cancel = client.latest_context(RuntimeGeneration::initial());
         CHECK(before_cancel != nullptr && before_cancel->sequence == 1);
         CHECK(client.cancel(before_cancel->context_request_id, 1).status == client::RequestStatus::complete);
-        const auto after_cancel = client.latest_context(RuntimeGeneration::initial());
-        CHECK(after_cancel != nullptr && after_cancel->sequence == 1 &&
-              after_cancel->context_request_id == before_cancel->context_request_id);
+        CHECK(client.latest_context(RuntimeGeneration::initial()) == nullptr);
+        CHECK(client.cancelled_context_refresh_due(1, false));
+
+        // TaskLanes rejects reserving all workers (must keep at least 1 general worker for background work).
+        bool rejected_all_reserved = false;
+        try {
+            tasks::TaskLanes bad({tasks::LaneConfig{"network", 4, 1, 3}}, 2,
+                                 [] { return tasks::TaskLanes::Clock::now(); }, 2);
+        } catch (const std::invalid_argument&) {
+            rejected_all_reserved = true;
+        }
+        CHECK(rejected_all_reserved);
 
         // TaskLanes reserved current_turn worker must never be starved by 2 blocked background tasks.
         tasks::TaskLanes lanes({tasks::LaneConfig{"network", 8, 2, 3}}, 3,
@@ -4367,9 +4377,42 @@ void test_p6_client_dialogue_parity() {
         CHECK(captions.frame(gen.value(), {}, false, t1 + 1900ms) == held_echo);
         CHECK(!captions.frame(gen.value(), {}, false, t1 + 2050ms));
         CHECK(held_echo->delivered());
+
+        // P1-1: a pending echo_holds_reply immediately replaces a non-holding local echo and computes
+        // expiration from started_at (Send time) instead of doubling the hold.
+        auto local_preview = std::make_shared<presentation::DialogueCaption>();
+        local_preview->generation = gen.value();
+        local_preview->cancellation = cancel.token();
+        local_preview->speaker = "RANGROO";
+        local_preview->text = "Hold this echo properly.";
+        local_preview->silent_player_echo = true;
+        local_preview->echo_holds_reply = false;
+        captions.enqueue(local_preview);
+        const auto t_send = t0 + 5000ms;
+        CHECK(captions.frame(gen.value(), {}, false, t_send) == local_preview);
+        CHECK(captions.idle_for_filler());
+
+        // Server echo_holds_reply arrives 1000ms after Send with started_at = t_send.
+        // Reading time for 24 chars = 1500 + 24*55 = 2820ms from t_send -> expires at t_send + 2820ms.
+        auto server_held = std::make_shared<presentation::DialogueCaption>();
+        server_held->generation = gen.value();
+        server_held->cancellation = cancel.token();
+        server_held->speaker = "RANGROO";
+        server_held->text = "Hold this echo properly.";
+        server_held->silent_player_echo = true;
+        server_held->echo_holds_reply = true;
+        server_held->started_at = t_send;
+        captions.enqueue(server_held);
+        CHECK(captions.frame(gen.value(), {}, false, t_send + 1000ms) == server_held);
+        CHECK(local_preview->delivered());
+        CHECK(!captions.idle_for_filler());
+        CHECK(captions.frame(gen.value(), {}, false, t_send + 2700ms) == server_held);
+        CHECK(!captions.frame(gen.value(), {}, false, t_send + 2850ms));
+        CHECK(server_held->delivered());
     }
 
-    // 5. FillerTurn::prepare accepts "input_audio" (voice turns) as well as "input_text", and rejects "input_voice".
+    // 5. FillerTurn::prepare accepts "input_audio" (voice turns) as well as "input_text", rejects "input_voice",
+    //    and coexists with an active instant local typed echo (captions.idle_for_filler()) without cancelling on frame 1.
     {
         const auto gen = RuntimeGeneration::initial();
         core::CancellationSource turn_src{gen};
@@ -4388,6 +4431,39 @@ void test_p6_client_dialogue_parity() {
         const auto dead_voice_filler = client::FillerTurn::prepare(
             make_wire("input_voice"), "sess:p6", "req:1", "turn:1", 1, turn_src.token());
         CHECK(dead_voice_filler == nullptr);
+
+        // P0-3: Instant local typed echo active in DialogueCaptions must NOT cancel FillerTurn on frame 1.
+        presentation::DialogueCaptions filler_captions;
+        auto typed_preview = std::make_shared<presentation::DialogueCaption>();
+        typed_preview->generation = gen.value();
+        typed_preview->cancellation = turn_src.token();
+        typed_preview->speaker = "RANGROO";
+        typed_preview->text = "How is Diamond City today?";
+        typed_preview->silent_player_echo = true;
+        typed_preview->echo_holds_reply = false;
+        filler_captions.enqueue(typed_preview);
+        CHECK(filler_captions.frame(gen.value(), {}, false, presentation::DialogueCaptions::Clock::now()) == typed_preview);
+        CHECK(!filler_captions.idle());
+        CHECK(filler_captions.idle_for_filler());
+
+        struct StubPlayback final {
+            bool start_filler(const core::CancellationToken&, std::uint64_t, audio::FillerSamples, float) noexcept {
+                return true;
+            }
+        } stub_playback;
+        // Pumping filler on frame 1 while typed_preview is active returns false (not yet due) WITHOUT cancelling!
+        CHECK(!text_filler->play(stub_playback, turn_src.token(), gen.value(), filler_captions.idle_for_filler(), 1.0F));
+        CHECK(!text_filler->token.is_cancelled());
+        // Pumping filler with ineligible (e.g. non-echo reply active -> idle_for_filler() == false) cancels it.
+        auto npc_text = std::make_shared<presentation::DialogueCaption>();
+        npc_text->generation = gen.value();
+        npc_text->cancellation = turn_src.token();
+        npc_text->speaker = "Piper";
+        npc_text->text = "Busy as ever.";
+        filler_captions.enqueue(npc_text);
+        CHECK(!filler_captions.idle_for_filler());
+        CHECK(!text_filler->play(stub_playback, turn_src.token(), gen.value(), filler_captions.idle_for_filler(), 1.0F));
+        CHECK(text_filler->token.is_cancelled());
     }
 }
 
