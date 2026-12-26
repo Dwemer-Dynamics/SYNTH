@@ -191,12 +191,16 @@ struct PendingPipVision final {
     bool isolated{};
     bool camera_retry{};
     bool crosshair_portrait{};
+    std::uint8_t isolated_retries{};
+    synth::core::SnapshotClock::time_point retry_after{};
     std::future<std::shared_ptr<const synth::media_capture::CapturedImage>> encoded;
 };
 std::optional<PendingPipVision> pip_vision_pending;
 // The flat menu's Activate, New portrait, Continue Speaking or Stop, run once on the first menu-free pump after it closed.
 std::optional<synth::adapters::flat_menu::MenuRequest> menu_request;
 synth::core::SnapshotClock::time_point wheel_portrait_after{};
+synth::core::SnapshotClock::time_point wheel_portrait_deadline{};
+std::uint64_t wheel_portrait_gen{};
 struct PendingExchange final {
     synth::adapters::flat_menu::MenuRequest request;
     synth::core::RuntimeGeneration generation{};
@@ -949,11 +953,20 @@ void pump_runtime_impl(bool& dub_checked) {
     synth::adapters::commonlib::FlatInteractInspection::reconcile();
     if (!session || lifecycle.state() != synth::adapters::LifecycleState::ready) runtime->restore_music_safely();
     if (pip_vision_pending) {
-        if (lifecycle.state() != synth::adapters::LifecycleState::ready || !runtime || session.get() != pip_vision_pending->owner ||
-            runtime->generation().value() != pip_vision_pending->generation || synth::adapters::commonlib::menu_mode_active() ||
-            (pip_vision_pending->retained && pip_vision_pending->retained->session.is_cancelled()) ||
-            synth::core::SnapshotClock::now() >= pip_vision_pending->deadline) {
-            if (pip_vision_pending->isolated) REX::INFO("SYNTH PipVision: cancelled pending isolated portrait");
+        const char* cancel_reason = nullptr;
+        if (lifecycle.state() != synth::adapters::LifecycleState::ready) cancel_reason = "lifecycle_not_ready";
+        else if (!runtime || session.get() != pip_vision_pending->owner) cancel_reason = "session_changed";
+        else if (runtime->generation().value() != pip_vision_pending->generation) cancel_reason = "generation_changed";
+        else if (synth::adapters::commonlib::menu_mode_active()) cancel_reason = "menu_mode_active";
+        else if (pip_vision_pending->retained && pip_vision_pending->retained->session.is_cancelled()) cancel_reason = "retained_session_cancelled";
+        else if (synth::core::SnapshotClock::now() >= pip_vision_pending->deadline) cancel_reason = "deadline_expired";
+        if (cancel_reason) {
+            if (pip_vision_pending->isolated) {
+                REX::WARN("SYNTH PipVision: cancelled pending isolated portrait (mode={} reason={} detail={} polls={} elapsed_ms={} req_gen={} cur_gen={})",
+                    pip_vision_pending->mode, cancel_reason, isolated_portrait.last_poll_detail(),
+                    isolated_portrait.poll_count(), isolated_portrait.last_elapsed_ms(),
+                    isolated_portrait.last_request_generation(), isolated_portrait.last_observed_generation());
+            }
             drop_pip_vision_capture();
         } else if (pip_vision_pending->frames != 0) {
             --pip_vision_pending->frames;
@@ -1464,7 +1477,7 @@ void pump_runtime_impl(bool& dub_checked) {
             !caption->cancellation.is_cancelled() && !caption->scene_rejected()) {
             caption->recent_npc_pending = false;
             synth::ChatPanel::get().addRecent(caption->generation, false, caption->speaker, caption->text,
-                                               caption->cancellation);
+                                               session->recent_context_token(caption->spectator_revision));
         }
         const auto facing_request = playback_frame ? playback_frame->facing : caption ? caption->facing : nullptr;
         if (const auto result = speech_facing.pump(facing_request, *runtime)) {
@@ -2198,9 +2211,13 @@ void pump_runtime_impl(bool& dub_checked) {
                 }
                 return;
             }
-            // The focus menu closes asynchronously. Its final hide event invalidates in-flight renders.
-            if (request->kind == flat_menu::MenuRequest::Kind::portrait)
-                wheel_portrait_after = now + std::chrono::milliseconds{150};
+            // The focus menu closes asynchronously. Wait for SYNTHPause to finish closing and
+            // Afterglow's generation to settle before starting a manual isolated portrait.
+            if (request->kind == flat_menu::MenuRequest::Kind::portrait) {
+                wheel_portrait_after = now + std::chrono::milliseconds{250};
+                wheel_portrait_deadline = now + std::chrono::seconds{3};
+                wheel_portrait_gen = IsolatedPortrait::current_generation();
+            }
             menu_request = std::move(request);
         }
         // The flat chat's Speech, Mode, Audience and Model pickers mirror SYNTH Control: the same acknowledged state and requests.
@@ -2385,9 +2402,17 @@ void pump_runtime_impl(bool& dub_checked) {
         const auto hotkey_pressed = [](auto code) { return desktop_input.pressed(code); };
         using MenuKind = flat_menu::MenuRequest::Kind;
         std::optional<flat_menu::MenuRequest> menu_action;
-        if (menu_request && menu_request->kind == MenuKind::portrait &&
-            (now > wheel_portrait_after + std::chrono::seconds{1} || (!menu_input && external_dialogue_blocked)))
-            menu_request.reset();
+        if (menu_request && menu_request->kind == MenuKind::portrait) {
+            if (now > wheel_portrait_deadline || (!menu_input && external_dialogue_blocked)) {
+                menu_request.reset();
+            } else {
+                const auto cur_gen = IsolatedPortrait::current_generation();
+                if (menu_mode || flat_menu::active() || cur_gen != wheel_portrait_gen) {
+                    wheel_portrait_gen = cur_gen;
+                    wheel_portrait_after = now + std::chrono::milliseconds{250};
+                }
+            }
+        }
         if (menu_request && !menu_input && (menu_request->kind != MenuKind::portrait || now >= wheel_portrait_after)) {
             const bool immediate_kind = menu_request->kind == MenuKind::halt ||
                 menu_request->kind == MenuKind::continue_speaking;
@@ -2665,7 +2690,27 @@ void pump_runtime_impl(bool& dub_checked) {
                 const bool is_player = pending.mode == "player_portrait";
                 const bool retained_ok = is_player || (pending.retained && !pending.retained->session.is_cancelled());
                 auto state = IsolatedPortrait::State::stale;
-                if (session->isolated_portrait_ready() && retained_ok) {
+                if (pending.retry_after != synth::core::SnapshotClock::time_point{}) {
+                    if (!session->isolated_portrait_ready() || !retained_ok) {
+                        state = IsolatedPortrait::State::stale;
+                    } else if (now < pending.retry_after) {
+                        state = IsolatedPortrait::State::pending;
+                    } else {
+                        pending.retry_after = {};
+                        if (!is_player && IsolatedPortrait::installed() &&
+                            isolated_portrait.begin(pending.retained->form_id, pending.retained->base_form_id, 1)) {
+                            REX::INFO("SYNTH PipVision: Afterglow retry {}/2 started (ref={:08X} base={:08X} gen={})",
+                                pending.isolated_retries, pending.retained->form_id, pending.retained->base_form_id,
+                                isolated_portrait.last_request_generation());
+                            pending.deadline = now + std::chrono::seconds{30};
+                            state = IsolatedPortrait::State::pending;
+                        } else {
+                            REX::WARN("SYNTH PipVision: Afterglow retry {}/2 begin() rejected (detail={}); falling back to camera",
+                                pending.isolated_retries, isolated_portrait.last_poll_detail());
+                            state = IsolatedPortrait::State::failed;
+                        }
+                    }
+                } else if (session->isolated_portrait_ready() && retained_ok) {
                     // The future comes from a packaged task. Dropping it never joins the encoder.
                     if (pending.encoded.valid()) {
                         state = IsolatedPortrait::State::pending;
@@ -2684,6 +2729,8 @@ void pump_runtime_impl(bool& dub_checked) {
                         synth::media_capture::CapturedPixels pixels;
                         state = isolated_portrait.poll_batch(pixels);
                         if (state == IsolatedPortrait::State::ready) {
+                            REX::INFO("SYNTH PipVision: Afterglow render ready (mode={} polls={} elapsed_ms={}), encoding...",
+                                pending.mode, isolated_portrait.poll_count(), isolated_portrait.last_elapsed_ms());
                             pending.deadline = now + std::chrono::seconds{2};
                             const auto encode_turn = is_player ? session->background_turn() : pending.retained->session;
                             pending.encoded = session->encode_isolated_portrait(
@@ -2692,26 +2739,56 @@ void pump_runtime_impl(bool& dub_checked) {
                         }
                     }
                 }
-                if (state == IsolatedPortrait::State::failed && !isolated_portrait.current())
+                if (pending.retry_after == synth::core::SnapshotClock::time_point{} &&
+                    state == IsolatedPortrait::State::failed && isolated_portrait.active() && !isolated_portrait.current()) {
                     state = IsolatedPortrait::State::stale;
-                if (state == IsolatedPortrait::State::stale || (is_player && state == IsolatedPortrait::State::failed)) {
+                }
+                const auto begin_camera_fallback = [&] {
+                    REX::WARN("SYNTH PipVision: isolated portrait switching to camera fallback on original target (ref={:08X} detail={} polls={} elapsed_ms={})",
+                        pending.retained ? pending.retained->form_id : 0U, isolated_portrait.last_poll_detail(),
+                        isolated_portrait.poll_count(), isolated_portrait.last_elapsed_ms());
+                    isolated_portrait.reset();
+                    pending.encoded = {};
+                    pending.retry_after = {};
+                    pending.isolated = false;
+                    pending.camera_retry = true;
+                    const auto& behavior = session->configuration().behavior;
+                    if (pip_vision_presentation.begin(behavior.pip_vision_hide_hud, behavior.pip_vision_portrait_fov)) {
+                        pending.frames = 2;
+                        pending.deadline = now + std::chrono::seconds{2};
+                    }
+                };
+                if (is_player && (state == IsolatedPortrait::State::stale || state == IsolatedPortrait::State::failed)) {
                     const char* reason = state == IsolatedPortrait::State::failed ? "afterglow_failed" : "stale";
-                    REX::INFO("SYNTH PipVision: discarded {} isolated portrait (state={})",
-                        is_player ? "player" : "stale", reason);
-                    if (is_player) session->on_player_portrait_result(false, reason, now);
+                    REX::WARN("SYNTH PipVision: discarded player isolated portrait (state={} detail={} polls={} elapsed_ms={} req_gen={} cur_gen={})",
+                        reason, isolated_portrait.last_poll_detail(), isolated_portrait.poll_count(),
+                        isolated_portrait.last_elapsed_ms(), isolated_portrait.last_request_generation(),
+                        isolated_portrait.last_observed_generation());
+                    session->on_player_portrait_result(false, isolated_portrait.last_poll_detail(), now);
                     drop_pip_vision_capture();
+                } else if (state == IsolatedPortrait::State::stale) {
+                    REX::WARN("SYNTH PipVision: manual isolated portrait stale (ref={:08X} detail={} polls={} elapsed_ms={} req_gen={} cur_gen={} retry={}/2)",
+                        pending.retained ? pending.retained->form_id : 0U, isolated_portrait.last_poll_detail(),
+                        isolated_portrait.poll_count(), isolated_portrait.last_elapsed_ms(),
+                        isolated_portrait.last_request_generation(), isolated_portrait.last_observed_generation(),
+                        pending.isolated_retries);
+                    if (!pending.automatic && retained_ok && pending.isolated_retries < 2 &&
+                        session->isolated_portrait_ready() && IsolatedPortrait::installed()) {
+                        isolated_portrait.reset();
+                        pending.encoded = {};
+                        ++pending.isolated_retries;
+                        pending.retry_after = now + std::chrono::milliseconds{300};
+                        pending.deadline = now + std::chrono::seconds{30};
+                        REX::INFO("SYNTH PipVision: scheduling Afterglow retry {}/2 in 300ms", pending.isolated_retries);
+                    } else if (!pending.automatic && retained_ok) {
+                        begin_camera_fallback();
+                    } else {
+                        drop_pip_vision_capture();
+                    }
                 } else if (state == IsolatedPortrait::State::ready) {
                     pending.isolated = false;
                 } else if (state == IsolatedPortrait::State::failed) {
-                    REX::INFO("SYNTH PipVision: isolated portrait failed, retrying camera on original target");
-                    isolated_portrait.reset();
-                    pip_vision_pending->isolated = false;
-                    pip_vision_pending->camera_retry = true;
-                    const auto& behavior = session->configuration().behavior;
-                    if (pip_vision_presentation.begin(behavior.pip_vision_hide_hud, behavior.pip_vision_portrait_fov)) {
-                        pip_vision_pending->frames = 2;
-                        pip_vision_pending->deadline = now + std::chrono::seconds{2};
-                    }
+                    begin_camera_fallback();
                 }
             }
             if (pip_vision_pending && !pip_vision_pending->isolated && pip_vision_pending->frames == 0) {
@@ -2742,10 +2819,16 @@ void pump_runtime_impl(bool& dub_checked) {
                 if (auto target = session->prepare_manual_portrait(snapshot, pip_vision_retained ? &*pip_vision_retained : nullptr)) {
                     if (session->isolated_portrait_ready() && IsolatedPortrait::installed() &&
                         isolated_portrait.begin(target->form_id, target->base_form_id)) {
-                        REX::INFO("SYNTH PipVision: isolated portrait accepted via {}", pip_vision_retained ? "wheel" : "crosshair");
+                        REX::INFO("SYNTH PipVision: isolated portrait accepted via {} (ref={:08X} base={:08X} gen={})",
+                            pip_vision_retained ? "wheel" : "crosshair", target->form_id, target->base_form_id,
+                            isolated_portrait.last_request_generation());
                         pip_vision_pending = PendingPipVision{mode, std::move(target), owner, generation.value(),
-                            0, now + std::chrono::seconds{25}, false, true, false, !pip_vision_retained};
+                            0, now + std::chrono::seconds{30}, false, true, false, !pip_vision_retained};
                     } else {
+                        if (session->isolated_portrait_ready() && IsolatedPortrait::installed()) {
+                            REX::WARN("SYNTH PipVision: Afterglow begin() rejected manual portrait (ref={:08X} base={:08X} detail={}); using camera fallback",
+                                target->form_id, target->base_form_id, isolated_portrait.last_poll_detail());
+                        }
                         // Admission can fail before a ticket exists. Keep the same recipient through camera settling.
                         camera_retry = true;
                         crosshair_portrait = !pip_vision_retained;
@@ -2800,14 +2883,16 @@ void pump_runtime_impl(bool& dub_checked) {
                     const auto readiness = IsolatedPortrait::inspect_player();
                     if (player_ref != 0 && player_base != 0 && isolated_portrait.begin(player_ref, player_base)) {
                         REX::INFO("SYNTH PipVision: automatic isolated player portrait queued via Afterglow "
-                                  "(ref={:08X} base={:08X} camera={} radius={:.1f})",
-                            player_ref, player_base, readiness.camera_state, readiness.state.bound_radius);
+                                  "(ref={:08X} base={:08X} camera={} radius={:.1f} gen={})",
+                            player_ref, player_base, readiness.camera_state, readiness.state.bound_radius,
+                            isolated_portrait.last_request_generation());
                         pip_vision_pending = PendingPipVision{"player_portrait", std::nullopt, session.get(),
-                            runtime->generation().value(), 0, now + std::chrono::seconds{25}, false, true};
+                            runtime->generation().value(), 0, now + std::chrono::seconds{30}, false, true};
                     } else {
                         REX::WARN("SYNTH PipVision: Afterglow begin() rejected player portrait "
-                                  "(ref={:08X} base={:08X} camera={} radius={:.1f} reason={})",
-                            player_ref, player_base, readiness.camera_state, readiness.state.bound_radius, readiness.reason);
+                                  "(ref={:08X} base={:08X} camera={} radius={:.1f} reason={} detail={})",
+                            player_ref, player_base, readiness.camera_state, readiness.state.bound_radius,
+                            readiness.reason, isolated_portrait.last_poll_detail());
                         session->on_player_portrait_result(false, "afterglow_begin_rejected", now);
                     }
                 }
@@ -2863,7 +2948,14 @@ void pump_runtime_impl(bool& dub_checked) {
             } else {
                 // A delayed camera retry must still point at the original recipient.
                 if (camera_retry && (!snapshot || !pip_vision_retained ||
-                    snapshot->picked_actor_form_id() != pip_vision_retained->form_id)) return;
+                    snapshot->picked_actor_form_id() != pip_vision_retained->form_id)) {
+                    REX::WARN("SYNTH PipVision: camera fallback aborted; player no longer pointing at target {:08X}",
+                        pip_vision_retained ? pip_vision_retained->form_id : 0U);
+                    if (*pip_vision_mode == "npc_portrait") {
+                        present_notification("SYNTH PipVision: portrait capture failed; look at the NPC and try again");
+                    }
+                    return;
+                }
                 synth::client::VisualCapture::IsolatedFrame frame;
                 if (portrait_image) {
                     frame.image = std::move(portrait_image);
