@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\ExtensionManager;
 
-foreach (['Hooks', 'HookResults', 'ExtensionInterface', 'DeferredEventSink', 'ExtensionStoreInterface', 'ExtensionStore',
+foreach (['Hooks', 'HookResults', 'PromptSections', 'ExtensionInterface', 'DeferredEventSink', 'ExtensionStoreInterface', 'ExtensionStore',
     'DatabaseExtensionStore', 'MigrationChecker', 'ExtensionDatabase', 'ExtensionMigrator', 'ExtensionAutomations', 'ExtensionContext', 'ExtensionRegistrar',
     'ExtensionRoute', 'GuardedWorker', 'SettingsInvalidException', 'ExtensionSettings', 'ManifestValidator', 'ExtensionState', 'FileEventQueue'] as $__file) require_once __DIR__.'/'.$__file.'.php';
 unset($__file);
@@ -78,12 +78,48 @@ final class ExtensionManager
         self::$shared = $manager;
     }
 
-    // Runs the section and prompt filters over a built message list; returns it unchanged on any failure.
+    // Runs the section and prompt filters over a built message list; logs and returns it unchanged on any failure.
     // $context: character_key, npc_name, player_name, world (the turn's bounded situation values).
-    public static function dialoguePrompt(array $messages, array $context): array
+    public static function dialoguePrompt(array $messages, array $context, array $reserved = []): array
     {
-        try { return self::instance()->applyPrompt($messages, $context); }
-        catch (\Throwable) { return $messages; }
+        try {
+            return self::instance()->applyPrompt($messages, $context, $reserved);
+        } catch (\Throwable $error) {
+            self::logStaticFailure('dialoguePrompt', $error);
+            return $messages;
+        }
+    }
+
+    // Collects validated extension prompt sections for a turn; logs and returns [] on any failure.
+    /**
+     * @param array<string, mixed> $context
+     * @param list<string> $reserved
+     * @return array<string, mixed>
+     */
+    public static function dialogueContextSections(array $context, array $reserved = []): array
+    {
+        try {
+            return self::instance()->collectPromptSections($context, $reserved);
+        } catch (\Throwable $error) {
+            self::logStaticFailure('dialogueContextSections', $error);
+            return [];
+        }
+    }
+
+    // Runs dialogue.prompt.messages over an assembled message list; logs and returns it unchanged on any failure.
+    /**
+     * @param list<array<string, mixed>> $messages
+     * @param array<string, mixed> $context
+     * @return list<array<string, mixed>>
+     */
+    public static function dialoguePromptMessages(array $messages, array $context): array
+    {
+        try {
+            return self::instance()->filterPromptMessages($messages, $context);
+        } catch (\Throwable $error) {
+            self::logStaticFailure('dialoguePromptMessages', $error);
+            return $messages;
+        }
     }
 
     public static function publish(string $hook, array $payload): void
@@ -137,20 +173,57 @@ final class ExtensionManager
 
     // ---- Hook points ----
 
-    // Extension sections are appended to the system message as escaped XML-style blocks, then the final message
-    // list goes through dialogue.prompt.messages. Each result is checked; an invalid one is discarded.
-    public function applyPrompt(array $messages, array $context): array
+    // Collects validated extension prompt sections without mutating any prompt messages.
+    /**
+     * @param array<string, mixed> $context
+     * @param list<string> $reserved
+     * @return array<string, mixed>
+     */
+    public function collectPromptSections(array $context, array $reserved = []): array
     {
-        if (!$this->hasHandlers(Hooks::DIALOGUE_CONTEXT_SECTIONS) && !$this->hasHandlers(Hooks::DIALOGUE_PROMPT_MESSAGES)) return $messages;
-        $sections = $this->filter(Hooks::DIALOGUE_CONTEXT_SECTIONS, $context + ['sections' => []], self::validSections(...))['sections'] ?? [];
-        $block = '';
-        foreach ($sections as $name => $lines) {
-            $block .= "\n<{$name}>\n".implode("\n", array_map(static fn(string $line): string => htmlspecialchars($line,
-                ENT_QUOTES | ENT_XML1 | ENT_SUBSTITUTE, 'UTF-8'), $lines))."\n</{$name}>";
+        if (!$this->hasHandlers(Hooks::DIALOGUE_CONTEXT_SECTIONS)) {
+            return [];
         }
-        if ($block !== '' && ($messages[0]['role'] ?? '') === 'system') $messages[0]['content'] = strval($messages[0]['content']).$block;
-        $filtered = $this->filter(Hooks::DIALOGUE_PROMPT_MESSAGES, ['messages' => $messages] + $context, self::validMessages(...));
-        return $filtered['messages'] ?? $messages;
+        $filtered = $this->filter(
+            Hooks::DIALOGUE_CONTEXT_SECTIONS,
+            $context + ['sections' => []],
+            static fn (array $result): bool => self::validSections($result, $reserved)
+        );
+        return is_array($filtered['sections'] ?? null) ? $filtered['sections'] : [];
+    }
+
+    // Runs dialogue.prompt.messages over an assembled message list; an invalid result is logged and discarded.
+    /**
+     * @param list<array<string, mixed>> $messages
+     * @param array<string, mixed> $context
+     * @return list<array<string, mixed>>
+     */
+    public function filterPromptMessages(array $messages, array $context): array
+    {
+        if ($messages === [] || !$this->hasHandlers(Hooks::DIALOGUE_PROMPT_MESSAGES)) {
+            return $messages;
+        }
+        $filtered = $this->filter(
+            Hooks::DIALOGUE_PROMPT_MESSAGES,
+            ['messages' => $messages] + $context,
+            self::validMessages(...)
+        );
+        return is_array($filtered['messages'] ?? null) ? $filtered['messages'] : $messages;
+    }
+
+    // Renders validated extension sections at the volatile section boundary (never mutating messages[0]),
+    // then passes the finished message list through dialogue.prompt.messages. Each result is checked;
+    // an invalid one is logged and discarded.
+    public function applyPrompt(array $messages, array $context, array $reserved = []): array
+    {
+        if (!$this->hasHandlers(Hooks::DIALOGUE_CONTEXT_SECTIONS) && !$this->hasHandlers(Hooks::DIALOGUE_PROMPT_MESSAGES)) {
+            return $messages;
+        }
+        $sections = $this->collectPromptSections($context, $reserved);
+        if ($sections !== [] && $messages !== []) {
+            $messages = PromptSections::injectIntoMessages($messages, $sections, $reserved);
+        }
+        return $this->filterPromptMessages($messages, $context);
     }
 
     // Runs one filter through every enabled extension in id order. A handler that throws, returns a non-array or
@@ -170,7 +243,10 @@ final class ExtensionManager
                     }
                     $payload = $result;
                     $this->finishHandler($id, $hook, $elapsed);
-                } catch (\Throwable $error) { $this->fail($id, $hook, $error->getMessage()); }
+                } catch (\Throwable $error) {
+                    $reason = $error::class . ($error->getMessage() !== '' ? ': ' . $error->getMessage() : '');
+                    $this->fail($id, $hook, $reason);
+                }
             }
         }
         return $payload;
@@ -930,27 +1006,67 @@ final class ExtensionManager
         catch (\Throwable) {}
     }
 
-    // Accepts a result whose `sections` are name => bounded list of strings; the surrounding context is kept as sent.
-    private static function validSections(array $result): bool
+    private static function logStaticFailure(string $where, \Throwable $error): void
+    {
+        $detail = '[extensions] ' . $where . ' failed (' . $error::class . '): ' . mb_substr($error->getMessage(), 0, 300);
+        try {
+            require_once dirname(__DIR__, 2).'/lib/autoload.php';
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'ExtensionManager', $detail);
+        } catch (\Throwable) {
+            error_log($detail);
+        }
+    }
+
+    // Accepts a result whose `sections` are non-reserved tag => bounded list of strings (or ['after' => anchor, 'lines' => list]).
+    /** @param list<string> $reserved */
+    private static function validSections(array $result, array $reserved = []): bool
     {
         $sections = $result['sections'] ?? null;
         if (!is_array($sections) || count($sections) > self::MAX_SECTIONS) return false;
-        foreach ($sections as $name => $lines) {
-            if (!is_string($name) || preg_match('/^[a-z][a-z0-9_]{0,40}$/D', $name) !== 1
-                || !is_array($lines) || !array_is_list($lines) || count($lines) > self::MAX_SECTION_LINES) return false;
-            foreach ($lines as $line) if (!is_string($line) || mb_strlen($line) > self::MAX_SECTION_CHARS) return false;
+        foreach ($sections as $name => $raw) {
+            if (!is_string($name) || preg_match(PromptSections::TAG_PATTERN, $name) !== 1
+                || PromptSections::isReservedTag($name, $reserved)) {
+                return false;
+            }
+            $entry = PromptSections::normalizeEntry($raw);
+            if ($entry === null || count($entry['lines']) > self::MAX_SECTION_LINES) {
+                return false;
+            }
+            foreach ($entry['lines'] as $line) {
+                if (mb_strlen($line) > self::MAX_SECTION_CHARS) {
+                    return false;
+                }
+            }
         }
         return true;
     }
 
-    // Accepts a non-empty list of role/content messages with only chat roles.
+    // Accepts a non-empty list of valid prompt messages (chat roles plus funcret tool-call and tool-result messages).
     private static function validMessages(array $result): bool
     {
         $messages = $result['messages'] ?? null;
         if (!is_array($messages) || $messages === [] || !array_is_list($messages)) return false;
         foreach ($messages as $message) {
-            if (!is_array($message) || !in_array($message['role'] ?? null, ['system', 'user', 'assistant'], true)
-                || !is_string($message['content'] ?? null)) return false;
+            if (!is_array($message)) return false;
+            $role = $message['role'] ?? null;
+            if (in_array($role, ['system', 'user', 'assistant'], true)) {
+                if (is_string($message['content'] ?? null)) {
+                    continue;
+                }
+                if ($role === 'assistant'
+                    && ($message['content'] ?? null) === null
+                    && is_array($message['tool_calls'] ?? null)
+                    && $message['tool_calls'] !== []) {
+                    continue;
+                }
+                return false;
+            }
+            if ($role === 'tool'
+                && is_string($message['content'] ?? null)
+                && is_string($message['tool_call_id'] ?? null)) {
+                continue;
+            }
+            return false;
         }
         return true;
     }
