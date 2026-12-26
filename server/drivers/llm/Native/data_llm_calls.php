@@ -3,6 +3,35 @@
 // Moved from lib/data_functions.php: fast and main LLM calls with fallback
 // The original file requires this one, so every caller is unchanged.
 
+if (!defined('SYNTH_USER_INPUT_CHECK_INTERVAL_NS')) {
+    define('SYNTH_USER_INPUT_CHECK_INTERVAL_NS', 250_000_000);
+}
+
+/**
+ * Throttles the hot-loop user_input cancellation DB query to at most once every 250 ms
+ * (CHIM 4 replyCancelledCheck parity), while checking immediately when $force is true
+ * at sentence commit / final flush boundaries.
+ */
+function synth_llm_user_input_detected(
+    $db,
+    $sinceTs,
+    bool $force,
+    int &$lastCheckedNs,
+    ?int $nowNs = null,
+    ?callable $query = null
+): bool {
+    $now = $nowNs ?? hrtime(true);
+    if (!$force && $lastCheckedNs > 0 && ($now - $lastCheckedNs) < SYNTH_USER_INPUT_CHECK_INTERVAL_NS) {
+        return false;
+    }
+    $lastCheckedNs = $now;
+    $rows = $query !== null
+        ? $query($sinceTs)
+        : (new \Synth\Core\DbManager\Dao\DriverLookupDao($db))->userInputAfter($sinceTs);
+
+    return isset($rows[0]['N']) && intval($rows[0]['N']) > 0;
+}
+
 function FastCallOAI($question) {
 
     $call["messages"]=[
@@ -443,6 +472,24 @@ function call_llm_internal() {
         )
     );
 
+    $asyncSpeechTurn = function_exists('synth_json_streaming_enabled')
+        && synth_json_streaming_enabled()
+        && ($gameRequest[0] ?? '') !== 'diary';
+    if ($asyncSpeechTurn) {
+        \Synth\Managers\SpeechManager\StreamedSpeech::beginTurn();
+    }
+    $lastUserInputCheckNs = 0;
+    $abortOnUserInput = static function (bool $force) use ($connectionHandler, $gameRequest, &$lastUserInputCheckNs): void {
+        if (synth_llm_user_input_detected(\Synth\Bootstrap::db(), $gameRequest[1], $force, $lastUserInputCheckNs)) {
+            Logger::info("Generation stopped because user_input. ".__FILE__." ".__LINE__." ".__FUNCTION__);
+            error_log("Generation stopped because user_input. ".__FILE__." ".__LINE__." ".__FUNCTION__);
+            \Synth\Managers\SpeechManager\StreamedSpeech::cancelAll();
+            $connectionHandler->close();
+            synth_abort_json_response();
+        }
+    };
+
+    try {
     while (true) {
         if ($breakFlag) {
             break;
@@ -458,6 +505,7 @@ function call_llm_internal() {
             ]));
         }
         if ($tmpData === -1 || (\Synth\Bootstrap::has('VALIDATE_LLM_OUTPUT_FNCT') && !\Synth\Bootstrap::config("VALIDATE_LLM_OUTPUT_FNCT")($tmpData))) {
+            \Synth\Managers\SpeechManager\StreamedSpeech::cancelAll();
             if ($tmpData === -1 && empty($turnState->replyStarted) && count($talkedSoFar ?? []) == 0 && count($alreadysent ?? []) == 0) {
                 $streamErrorReason = "stream_error";
                 if (method_exists($connectionHandler, "getLastStreamErrorCode")) {
@@ -484,10 +532,15 @@ function call_llm_internal() {
             $breakFlag=true;
         }
 
+        if ($asyncSpeechTurn) {
+            \Synth\Managers\SpeechManager\StreamedSpeech::poll();
+        }
+
         $buffer=strtr($buffer, array("\""=>"",".)"=>")."));
 
         // For narration events, allow immediate streaming without minimum buffer size
         if ($gameRequest[0] !== "narration" && strlen($buffer)<$INCREMENTAL_SENTENCESIZE) {	// Avoid too short buffers
+            $abortOnUserInput($breakFlag);
             continue;
         }
 
@@ -503,6 +556,9 @@ function call_llm_internal() {
 
             if ($gameRequest[0] != "diary") {
                 returnLines($sentences, modelResponse: true);
+                if ($asyncSpeechTurn) {
+                    \Synth\Managers\SpeechManager\StreamedSpeech::poll();
+                }
                 $INCREMENTAL_SENTENCESIZE=MINIMUM_SENTENCE_SIZE;
             } else { //why is the diary talking? is this correct?
                 $talkedSoFar[md5(implode(" ", $sentences))]=implode(" ", $sentences);
@@ -516,17 +572,8 @@ function call_llm_internal() {
 
 
         }
-        // This is intended to stop the generation as soon as user input is detected, so we will attend new request instead of keeping generating this
-        $user_input_after=(new \Synth\Core\DbManager\Dao\DriverLookupDao(\Synth\Bootstrap::db()))->userInputAfter($gameRequest[1]);
-        if (isset($user_input_after[0]))
-            if (isset($user_input_after[0]["N"]))
-                if ($user_input_after[0]["N"]>0) {
-                    Logger::info("Generation stopped because user_input. ".__FILE__." ".__LINE__." ".__FUNCTION__);
-                    error_log("Generation stopped because user_input. ".__FILE__." ".__LINE__." ".__FUNCTION__);
-                    $connectionHandler->close();
-                    synth_abort_json_response();
-                    // Abort , user input detected
-                }
+        // Throttle the user_input DB query to at most once every 250ms between chunks, checking immediately on sentence/final boundaries.
+        $abortOnUserInput($position !== false || $breakFlag);
 
     } // --- end while
 
@@ -547,6 +594,7 @@ function call_llm_internal() {
 
 
     if (trim($buffer)) {
+        $abortOnUserInput(true);
         Logger::info("REMAINING DATA <$buffer>");
         $sentences=split_sentences_stream(cleanResponse(trim($buffer)));
 
@@ -559,6 +607,17 @@ function call_llm_internal() {
         }
         $totalBuffer.=trim($buffer);
         $totalProcessedData.=trim($buffer);
+    }
+
+    if ($asyncSpeechTurn && \Synth\Managers\SpeechManager\StreamedSpeech::hasPendingSlots()) {
+        \Synth\Managers\SpeechManager\StreamedSpeech::flush(static function () use ($abortOnUserInput): void {
+            $abortOnUserInput(false);
+        });
+    }
+    } finally {
+        if ($asyncSpeechTurn) {
+            \Synth\Managers\SpeechManager\StreamedSpeech::endTurn();
+        }
     }
 
     if ($actionsAllowedForTurn && (!$checksCompletion || $finishedReply !== null))  {

@@ -309,6 +309,9 @@ function restoreVoiceSettings($savedSettings) {
 function synth_discard_deferred_tts(?array $pending = null): void
 {
     if ($pending === null) {
+        if (class_exists(\Synth\Managers\SpeechManager\StreamedSpeech::class, false)) {
+            \Synth\Managers\SpeechManager\StreamedSpeech::cancelAll();
+        }
         $pending = \Synth\Bootstrap::config('SYNTH_DEFERRED_TTS');
         if (empty($pending)) return;
         \Synth\Bootstrap::set('SYNTH_DEFERRED_TTS', []);
@@ -476,10 +479,16 @@ function synth_spawn_deferred_npc_tts_worker(array $entry): bool
         return false;
     }
 
+    $entry['text'] = $text;
+    $entry['cache_seed'] = $cacheSeed;
+    $entry['cache_key'] = $cacheKey;
+    if (\Synth\Managers\SpeechManager\StreamedSpeech::startAsync($entry, $root)) {
+        return true;
+    }
+
     $owner=\Synth\Bootstrap::requestEvent()['json'] ?? [];
     if (!empty(\Synth\Bootstrap::claimedRequest()) && synth_protocol_owns_dialogue_turn($owner)
         && in_array($entry['tts_plan']['inputs']['TTSFUNCTION'] ?? '',['xtts-fastapi','chatterbox','pockettts','cartesia','inworld'],true)) {
-        $entry['text']=$text;$entry['cache_seed']=$cacheSeed;$entry['cache_key']=$cacheKey;
         \Synth\Managers\SpeechManager\StreamedSpeech::dispatch($entry);
         return true;
     }

@@ -1533,6 +1533,9 @@ function synth_buffer_response_close(): void
 
 function synth_abort_json_response(): void
 {
+    if (class_exists(\Synth\Managers\SpeechManager\StreamedSpeech::class, false)) {
+        \Synth\Managers\SpeechManager\StreamedSpeech::cancelAll();
+    }
     synth_buffer_response_close();
     if (function_exists("terminate")) {
         terminate();
@@ -1683,6 +1686,24 @@ function synth_buffer_response_line(string $speaker, string $action, string $tex
     \Synth\Managers\DialogueManager\TurnState::current()->timing?->buffered($line['speech_role'] ?? '');
 
     if (synth_json_streaming_enabled()) {
+        $holdForAsync = strtolower($action) === 'say'
+            && empty($line['text_only'])
+            && !empty($line['tts_cache_key'])
+            && ($line['speech_role'] ?? '') !== 'player'
+            && \Synth\Managers\SpeechManager\StreamedSpeech::canStreamCurrentConfig();
+        if ($holdForAsync && \Synth\Managers\SpeechManager\StreamedSpeech::holdLine($line)) {
+            if (class_exists('Logger')) {
+                Logger::debug('[plugin-response] held streamed speech line for async in-process TTS' . Logger::formatContext([
+                    'speaker' => $line['speaker'] ?? '',
+                    'utterance_id' => $line['utterance_id'] ?? ($line['metadata']['utterance_id'] ?? ''),
+                    'tts_cache_key' => $line['tts_cache_key'] ?? '',
+                ]));
+            }
+            return;
+        }
+        if (\Synth\Managers\SpeechManager\StreamedSpeech::hasPendingSlots()) {
+            \Synth\Managers\SpeechManager\StreamedSpeech::flush();
+        }
         if (class_exists('Logger')) {
             $elapsedMs = null;
             if (\Synth\Bootstrap::has('SYNTH_TURN_START_TIME') && is_numeric(\Synth\Bootstrap::config("SYNTH_TURN_START_TIME"))) {
@@ -1949,6 +1970,10 @@ function synth_emit_buffered_json_response(): bool
     if (!synth_json_response_enabled() || !empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return false;
     synth_protocol_assert_request_active();
     if (synth_json_streaming_enabled()) {
+        if (class_exists(\Synth\Managers\SpeechManager\StreamedSpeech::class, false)
+            && \Synth\Managers\SpeechManager\StreamedSpeech::hasPendingSlots()) {
+            \Synth\Managers\SpeechManager\StreamedSpeech::flush();
+        }
         synth_protocol_ensure_response_started();
     } else {
         synth_emit_json_response_envelope(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_LINES') ?? []);
@@ -1969,6 +1994,9 @@ function synth_emit_buffered_json_response(): bool
 // Discard any captured legacy output and close an interrupted response exactly once.
 function synth_emit_cancelled_json_response(): void
 {
+    if (class_exists(\Synth\Managers\SpeechManager\StreamedSpeech::class, false)) {
+        \Synth\Managers\SpeechManager\StreamedSpeech::cancelAll();
+    }
     if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return;
     synth_protocol_send_terminal('cancelled', synth_protocol_cancelled_tail(), 'request_cancelled');
 }
@@ -1977,6 +2005,9 @@ function synth_emit_cancelled_json_response(): void
 // exception text or replacing an already delivered response with a second one.
 function synth_emit_failed_json_response(string $code = 'backend_request_failed', string $detail = ''): void
 {
+    if (class_exists(\Synth\Managers\SpeechManager\StreamedSpeech::class, false)) {
+        \Synth\Managers\SpeechManager\StreamedSpeech::cancelAll();
+    }
     if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return;
     synth_protocol_ensure_response_started();
     synth_protocol_emit_terminal_error($code, $detail);
