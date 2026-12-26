@@ -84,6 +84,8 @@
         if (!session || session.type !== 'masterMenuSetState' || destination || pendingClose || disconnected) return;
         destination = 'serverNarratorDiary';
         command('serverNarratorDiary');
+    }, () => {
+        requestClose();
     });
     // Create Character keeps the launcher frame; Back returns to the shortcuts.
     const creator = createCharacterCreator(byId, (operation, payload) => {
@@ -119,8 +121,10 @@
     let writing = false;
     let savingNote = false;
     // Hypnosis as native last published it ({offered, reason, undo, undoName, busy}, null where it does not exist),
-    // whether the Mode picker has it chosen, and the one caption delete waiting for its answer.
-    let hypnosis = null, hypnosisArmed = false;
+    // whether the Mode picker has Hypnosis or Smart Wait chosen, one-shot Speech delivery, Spectator state, and caption delete.
+    let hypnosis = null, hypnosisArmed = false, smartWaitArmed = false;
+    let oneShotSpeech = 'STANDARD';
+    let spectatorOn = false, spectatorPending = 0;
     let lineDeleting = 0, lineDeleteTimer, lineDeleteRow = null;
     // The write lock ends at timeout, but the retry read must still reconcile the original intent.
     let noteIntent = null; // null for a read, empty for Clear, otherwise the expected saved text.
@@ -234,7 +238,7 @@
     const validCorner = value => Number.isInteger(value) && value >= 0 && value <= 3;
     let hudPair, hudPending, hudTimer;
 
-    // The launcher's Recent Context switch (CHIM 4 context-window-button) shows the saved state with an On/Off badge.
+    // The launcher's Recent Context switch shows the saved state with an On/Off badge.
     // It rides the HUD positions read and save, so a stale pair refuses it like a corner change.
     function showRecentToggle() {
         const button = byId('context-window-button');
@@ -274,7 +278,7 @@
         command(action, fields, ticket);
     }
 
-    // The Info HUD tile shows On or Off, and its help offers the opposite, as in CHIM 4.
+    // The Info HUD tile shows On or Off, and its help offers the opposite.
     let infoHudPending = 0;
     function showInfoHud(button, visible) {
         button.setAttribute('aria-pressed', String(visible));
@@ -419,6 +423,7 @@
                 img.removeAttribute('src');
                 return;
             }
+            slot.querySelector('.portrait-fallback')?.remove();
             slot.append(img);
         };
         img.src = 'data:image/jpeg;base64,' + bytes;
@@ -556,7 +561,7 @@
         }
         if (!picker.open) return;
         const name = byId('npc-wheel-name').textContent;
-        // An empty list still opens the chooser: the player can describe an action with no item, as in CHIM 4.
+        // An empty list still opens the chooser: the player can describe an action with no item.
         if (data.state === 'choose' && Array.isArray(data.items) && data.items.length <= 512 && data.items.every(validItem)) {
             if (!fields.hidden) return;
             offered = data.items;
@@ -567,7 +572,7 @@
             keptDraft = '';
             updateBytes();
             fields.hidden = false;
-            // Cancel joins the button row before Compare, Give and Send, as in the CHIM 4 footer.
+            // Cancel joins the button row before Compare, Give and Send.
             compare.before(leave);
             leave.textContent = 'Cancel';
             intent.focus();
@@ -793,6 +798,12 @@
         lineDeleting = 0;
         lineDeleteRow = hypnosis = null;
         hypnosisArmed = false;
+        smartWaitArmed = false;
+        oneShotSpeech = 'STANDARD';
+        spectatorOn = false;
+        spectatorPending = 0;
+        if (typeof resetWheelSwitches === 'function') resetWheelSwitches();
+        masterTip?.hide();
         message.placeholder = 'Say something...';
         byId('chat-hypnosis-undo').hidden = true;
         controlRequest = 0;
@@ -945,7 +956,7 @@
         if (post(pendingClose)) reset();
     }
 
-    // Item NPC (CHIM 4 screen 03): the panel replaces the menu's buttons until Back. The plugin sends the item list at
+    // Item NPC: the panel replaces the menu's buttons until Back. The plugin sends the item list at
     // opening; Create NPC sends the chosen position, a queued NPC closes the menu, and a refusal comes back as itemNpcState.
     const itemNpc = {
         panel: byId('object-npc-panel'), item: byId('object-npc-item'), itemField: byId('object-npc-item-field'),
@@ -1025,7 +1036,7 @@
             private: itemNpc.private.checked}, ticket);
     };
 
-    // CHIM 4 screen 42: the chat opened with nobody in range. The plugin already falls back to the nearest NPC who can
+    // No-target chat: opened with nobody in range. The plugin already falls back to the nearest NPC who can
     // hear the player, so there is nobody to pick and nothing can be sent; Close or Esc closes the menu.
     function showNobodyChat() {
         nobodyChat = true;
@@ -1051,7 +1062,7 @@
         chat.querySelector('.thread [data-close]').focus();
     }
 
-    // The chat opened with no NPC while the private narrator can answer (CHIM 4 screen 42 with a narrator). The Narrator
+    // The chat opened with no NPC while the private narrator can answer. The Narrator
     // tab leads; Talk on a narrator enables the line box, and Send goes to that narrator only.
     function showNarratorChat() {
         narratorChat = true;
@@ -1116,13 +1127,28 @@
 
     function showMenu(data) {
         if (hasLayout) hudLayout.open = false;
-        if (hasLayout && corners.every(select => can(select.id))) requestHud();
+        if (hasLayout && data.hudCorners && Number.isInteger(data.hudCorners.contextCorner) &&
+            Number.isInteger(data.hudCorners.infoHudCorner) && typeof data.hudCorners.recentContext === 'boolean') {
+            hudPair = {
+                contextCorner: data.hudCorners.contextCorner,
+                infoHudCorner: data.hudCorners.infoHudCorner,
+                recentContext: data.hudCorners.recentContext
+            };
+            hudLayout.hidden = false;
+            hudError.hidden = true;
+            for (const select of corners) {
+                select.value = String(hudPair[select.id]);
+                select.disabled = false;
+            }
+        } else if (hasLayout && corners.every(select => can(select.id))) {
+            requestHud();
+        }
         hideItemNpc();
         fillItemNpc(can('itemNpc') ? data.itemNpc : null);
         const npc = data.npc;
         wheelNpc = npc || null;
-        const wheelReady = npc?.managed === true;
-        const available = wheelReady && !npc.dead && npc.active === true && can('chat');
+        const wheelReady = Boolean(npc && typeof npc.name === 'string' && npc.name);
+        const available = wheelReady && npc.managed === true && !npc.dead && npc.active === true && can('chat');
         primarySlot = npc?.active || npc?.dead ? 'talk' : 'npcActivate';
         byId('master-menu-server').textContent = data.server ? 'Connected' : 'Not connected';
         byId('master-menu-server').classList.toggle('offline', !data.server);
@@ -1132,7 +1158,7 @@
         byId('plugin-version').textContent = modVersion;
         byId('target').hidden = !wheelReady;
         byId('target-name').textContent = byId('npc-wheel-name').textContent = npc?.name || '';
-        // CHIM 4 detail line: race · location, each shown only when the host sends it.
+        // Detail line: race · location, each shown only when the host sends it.
         const race = typeof npc?.race === 'string' && npc.race.length <= 64 ? npc.race : '';
         byId('npc-wheel-detail').textContent = [race, npc?.location || ''].filter(Boolean).join(' · ');
         const chips = byId('npc-wheel-chips');
@@ -1142,6 +1168,7 @@
                 [npc.dead === true, 'Dead', ''],
                 [npc.active === true && !npc.dead, 'SYNTH On', 'is-good'],
                 [npc.managed === true && !npc.active && !npc.dead, 'SYNTH Off', ''],
+                [npc.managed !== true && !npc.dead, 'Not in SYNTH', ''],
                 [npc.follower === true, 'Companion', 'is-gold']
             ]) {
                 if (!show) continue;
@@ -1151,7 +1178,21 @@
                 chips.append(chip);
             }
         }
+        // Fallback portrait URL from server until a local base64 headshot arrives.
+        const wheelPortraitBox = wheel.querySelector('.npc-wheel-portrait');
+        if (wheelPortraitBox) {
+            wheelPortraitBox.querySelector('.portrait-fallback')?.remove();
+            if (wheelReady && typeof npc.portraitUrl === 'string' && /^https?:\/\/[^\s"'<>]+$/.test(npc.portraitUrl)) {
+                const fallbackImg = new Image();
+                fallbackImg.alt = '';
+                fallbackImg.className = 'portrait-fallback';
+                fallbackImg.onerror = () => fallbackImg.remove();
+                fallbackImg.src = npc.portraitUrl;
+                wheelPortraitBox.append(fallbackImg);
+            }
+        }
         resetWheelRing();
+        setupWheelSwitches(npc);
         for (const slot of slots) {
             if (slot.hasAttribute('data-other')) slot.hidden = true;
         }
@@ -1355,7 +1396,7 @@
             if (header) headerButtons[action] = button;
             else byId('shortcuts').append(button);
         }
-        // CHIM 4 ends the grid with the display switches: Recent Context, then Info HUD.
+        // End the grid with the display switches: Recent Context, then Info HUD.
         if (hasLayout && corners.every(select => can(select.id))) {
             const button = document.createElement('button');
             button.id = 'context-window-button';
@@ -1459,7 +1500,7 @@
         const focused = document.activeElement;
         send.disabled = !phase || bulkPending;
         stop.disabled = !busy;
-        // One action column as in CHIM 4: Stop replaces Send All while busy. Send All stays beside Stop
+        // One action column: Stop replaces Send All while busy. Send All stays beside Stop
         // only while an automatic sample runs, because it can still queue a bulk import then.
         stop.hidden = !busy;
         send.hidden = busy && (bulk || bulkPending);
@@ -1555,7 +1596,7 @@
             'Could not stop AI quests. Load your game and try again.'][phase];
     }
 
-    // Utilities shows every card, or only Custom Location when its menu launcher opened it (CHIM 4's place-only window).
+    // Utilities shows every card, or only Custom Location when its menu launcher opened it.
     // Either way the card asks where the player stands, so it shows the place there.
     const UTILITIES_FOOTER = byId('utilities-footer').textContent;
     function showUtilities(placeOnly) {
@@ -1721,7 +1762,7 @@
             if (event.detail && utilitiesOpenedAt !== null && performance.now() - utilitiesOpenedAt < 800) return;
             if (event.detail && utilitiesClick && event.timeStamp - utilitiesClick.time < 800 &&
                 Math.hypot(event.clientX - utilitiesClick.x, event.clientY - utilitiesClick.y) < 12) return;
-            // Stopping every AI quest cannot be undone in game: the first press only asks, as in CHIM 4, and the
+            // Stopping every AI quest cannot be undone in game: the first press only asks, and the
             // second click of a double click is not the answer.
             if (action === 'questsStopAll') {
                 const status = byId('quests-status');
@@ -1741,22 +1782,128 @@
     }
 
     // Keep pointer help temporary so keyboard navigation restores the focused hint.
+    const masterTip = typeof window.SynthHelpTip === 'function' ? new window.SynthHelpTip(master) : null;
     function showHelp(node) {
-        byId('hover-description').textContent = node?.closest('[data-help]')?.dataset.help ||
-            document.activeElement?.dataset.help ||
-            // Item NPC shows no default line, as in CHIM 4.
-            (master.classList.contains('item-npc-open') ? '' : 'Choose a shortcut or return to the NPC wheel.');
+        const anchor = node?.closest?.('[data-help]') || (document.activeElement?.dataset?.help ? document.activeElement : null);
+        const text = anchor?.dataset?.help || '';
+        byId('hover-description').textContent = text ||
+            (master.classList.contains('item-npc-open') ? '' : 'Choose a menu or toggle a display.');
+        if (masterTip && !master.hidden && anchor && text) masterTip.show(anchor, text);
+        else masterTip?.hide();
     }
     master.onmouseover = event => showHelp(event.target);
     master.onmouseleave = () => showHelp();
     master.addEventListener('focusin', event => showHelp(event.target));
+    master.addEventListener('focusout', () => masterTip?.hide());
 
     const slots = Array.from(wheel.querySelectorAll('.npc-slot'));
+    const wheelRing = wheel.querySelector('.npc-wheel-ring');
     let choices = [];
     let inOther = false;
     let wheelPointerReady = true;
     let primarySlot = 'talk';
     let wheelNpc = null;
+
+    // Bottom 8-toggle strip (#npc-switches) for managed living NPCs on the wheel.
+    const switchStrip = byId('npc-switches');
+    const switchButtons = switchStrip ? Array.from(switchStrip.querySelectorAll('button[data-key]')) : [];
+    const switchNotice = switchStrip ? switchStrip.querySelector('small') : null;
+    let switchSaved = null, switchPending = null, switchRequest = 0, switchTimer;
+
+    function paintWheelSwitches(message = '') {
+        if (!switchStrip) return;
+        if (switchNotice) switchNotice.textContent = message;
+        for (const button of switchButtons) {
+            const key = button.dataset.key;
+            const field = switchSaved && switchSaved[key];
+            const saving = switchPending === key;
+            const on = Boolean(field && (saving ? !field.on : field.on));
+            button.disabled = !field || Boolean(field.reason);
+            button.setAttribute('aria-disabled', String(button.disabled || (Boolean(switchPending) && !saving)));
+            button.setAttribute('aria-checked', String(on));
+            let label = '\u2014';
+            if (field) {
+                label = (field.inherited && !saving && !field.reason ? 'Inherited: ' : '') + (on ? 'On' : 'Off');
+                if (saving) label += '...';
+                else if (field.reason) label += ' \u00b7 ' + field.reason;
+            }
+            const span = button.querySelector('span');
+            if (span) span.textContent = label;
+        }
+    }
+
+    function resetWheelSwitches() {
+        clearTimeout(switchTimer);
+        switchSaved = null;
+        switchPending = null;
+        switchRequest = 0;
+        if (switchStrip) switchStrip.hidden = true;
+        wheel.classList.remove('has-switches');
+        if (switchNotice) switchNotice.textContent = '';
+    }
+
+    function failWheelSwitches() {
+        clearTimeout(switchTimer);
+        switchPending = null;
+        switchRequest = 0;
+        paintWheelSwitches(switchSaved ? 'Save unconfirmed. Reopen to check.' : 'Settings unavailable. Reopen to retry.');
+        for (const button of switchButtons) {
+            button.disabled = true;
+            button.setAttribute('aria-disabled', 'true');
+        }
+    }
+
+    function requestWheelSwitches(key = '') {
+        if (!switchStrip || switchPending !== null || destination || !wheelNpc || disconnected || pendingClose) return;
+        switchPending = key;
+        switchRequest = ++request;
+        const fields = {key};
+        if (key) {
+            if (!switchSaved || !switchSaved[key]) { switchPending = null; return; }
+            fields.on = !switchSaved[key].on;
+            fields.expected = switchSaved[key].expected;
+        }
+        paintWheelSwitches(key ? '' : 'Loading settings...');
+        clearTimeout(switchTimer);
+        switchTimer = setTimeout(failWheelSwitches, 15000);
+        command('wheelSettings', fields, switchRequest);
+    }
+
+    function receiveWheelSwitches(data) {
+        if (!switchStrip || !wheelNpc || switchPending === null || data.request !== switchRequest || data.key !== switchPending) return;
+        clearTimeout(switchTimer);
+        if (!data.ok) return failWheelSwitches();
+        const w = data.wheel;
+        if (w === null) {
+            resetWheelSwitches();
+            return;
+        }
+        const valid = w && typeof w === 'object' && switchButtons.every(button => {
+            const key = button.dataset.key;
+            const field = w[key];
+            return field && typeof field.on === 'boolean' && typeof field.inherited === 'boolean' &&
+                typeof field.reason === 'string';
+        });
+        if (!valid || (switchPending && switchSaved && w[switchPending].on === switchSaved[switchPending].on)) {
+            return failWheelSwitches();
+        }
+        switchSaved = w;
+        switchPending = null;
+        switchRequest = 0;
+        paintWheelSwitches('');
+    }
+
+    function setupWheelSwitches(npc) {
+        resetWheelSwitches();
+        if (!switchStrip || !npc || npc.wheelSwitches !== true) return;
+        switchStrip.hidden = false;
+        wheel.classList.add('has-switches');
+        requestWheelSwitches('');
+    }
+
+    for (const button of switchButtons) {
+        button.addEventListener('click', () => requestWheelSwitches(button.dataset.key));
+    }
 
     function slotDisabled(slot) {
         const name = slot.dataset.slot;
@@ -1895,7 +2042,34 @@
         byId('npc-wheel-help').textContent = text;
     }
 
-    wheel.addEventListener('pointermove', () => { wheelPointerReady = true; });
+    // Pointing anywhere on the wheel's open ground picks the slot in that radial direction (atan2).
+    wheel.addEventListener('mousemove', event => {
+        wheelPointerReady = true;
+        if (wheel.hidden || !choices.length || !wheelRing) return;
+        const hovered = event.target.closest?.('.npc-slot');
+        if (hovered) {
+            if (document.activeElement !== hovered) hovered.focus();
+            return;
+        }
+        if (event.target.closest?.('button, #npc-switches')) return;
+        const box = wheelRing.getBoundingClientRect();
+        const x = event.clientX - (box.left + box.width / 2);
+        const y = event.clientY - (box.top + box.height / 2);
+        if (x * x + y * y < Math.pow(box.width * 0.27, 2)) return;
+        const slotAngle = 2 * Math.PI / choices.length;
+        const idx = ((Math.round((Math.atan2(y, x) + Math.PI / 2) / slotAngle) % choices.length) + choices.length) % choices.length;
+        if (choices[idx] && document.activeElement !== choices[idx]) choices[idx].focus();
+    });
+    wheel.addEventListener('click', event => {
+        if (wheel.hidden || !choices.length || !wheelRing) return;
+        if (event.target.closest?.('button, #npc-switches')) return;
+        const box = wheelRing.getBoundingClientRect();
+        const x = event.clientX - (box.left + box.width / 2);
+        const y = event.clientY - (box.top + box.height / 2);
+        if (x * x + y * y < Math.pow(box.width * 0.27, 2)) return;
+        const active = choices.find(slot => slot.classList.contains('is-selected'));
+        if (active) active.click();
+    });
 
     // Draw only available actions. Each full annular sector shares its button's handler.
     byId('target').onclick = event => {
@@ -2037,8 +2211,8 @@
         };
     }
 
-    // Speech is the four conversation modes; Mode lists the rest. Both send the same control as SYNTH Control.
-    const speech = {STANDARD: 'Normal', WHISPER: 'Whisper', CLOSE: 'Close', SHOUT: 'Shout'};
+    // One-shot Speech delivery modes: Whisper, Close, Normal, Shout. Resets to Normal after one line.
+    const speech = {WHISPER: 'Whisper', CLOSE: 'Close', STANDARD: 'Normal', SHOUT: 'Shout'};
 
     // Query once after the host's 15-second deadline. Never replay a change or infer success from silence.
     function awaitControls() {
@@ -2136,19 +2310,30 @@
         chip.classList.toggle('changed', !!chip.value && chip.value !== 'STANDARD' && chip.value !== 'neutral');
     }
 
-    // Hypnosis (CHIM 4's chat mode): the next Send rewrites the NPC from one instruction as a `/hypnosis` line. The chat
-    // closes like any sent line and the game asks Allow/Cancel before anything changes. Undo Hypnosis sends
-    // `/hypnosis undo` the same way. Neither is player speech or history.
+    // Hypnosis & Smart Wait chat modes: send plain text via native bridge actions (zero slash strings in JS).
     const HYPNOSIS_MAX = 500;
+    const SMART_WAIT_MAX = 500;
     // Who the next line addresses: the Talk NPC, the NPC the chat opened on, or in Auto whoever native picks.
     const hypnosisName = () => directRow === 0 ? 'the NPC' : (directRow && sceneRows[directRow - 1]?.name) || session.name;
 
     function setHypnosisArmed(armed) {
         const status = byId('send-status');
         if (hypnosisArmed && status.textContent.startsWith('Hypnosis: ')) status.textContent = '';
-        hypnosisArmed = armed && !!hypnosis?.offered && !!session;
-        message.placeholder = hypnosisArmed ? 'Describe who ' + hypnosisName() + ' becomes.' : 'Say something...';
+        hypnosisArmed = armed && Boolean(hypnosis?.offered) && Boolean(session);
+        if (hypnosisArmed) smartWaitArmed = false;
+        message.placeholder = hypnosisArmed ? 'Describe who ' + hypnosisName() + ' becomes.'
+            : smartWaitArmed ? 'Describe what you do while waiting...' : 'Say something...';
         if (hypnosisArmed) status.textContent = 'Hypnosis: describe who ' + hypnosisName() + ' becomes.';
+    }
+
+    function setSmartWaitArmed(armed) {
+        const status = byId('send-status');
+        if (smartWaitArmed && status.textContent.startsWith('Smart Wait: ')) status.textContent = '';
+        smartWaitArmed = Boolean(armed) && Boolean(session);
+        if (smartWaitArmed) hypnosisArmed = false;
+        message.placeholder = smartWaitArmed ? 'Describe what you do while waiting...'
+            : hypnosisArmed ? 'Describe who ' + hypnosisName() + ' becomes.' : 'Say something...';
+        if (smartWaitArmed) status.textContent = 'Smart Wait: describe what you do while waiting, then wait in game.';
     }
 
     function showHypnosis(value) {
@@ -2159,7 +2344,7 @@
         if (hypnosisArmed && !hypnosis?.offered) setHypnosisArmed(false);
         const undo = byId('chat-hypnosis-undo');
         undo.hidden = !hypnosis?.undo || !can('send');
-        // As in CHIM 4 the status line says who is hypnotised while Undo is offered, unless it says something else.
+        // Status line says who is hypnotised while Undo is offered, unless it says something else.
         const status = byId('send-status');
         const said = status.textContent.endsWith(' is hypnotised.');
         if (!undo.hidden && (!status.textContent || said)) status.textContent = hypnosis.undoName + ' is hypnotised.';
@@ -2168,19 +2353,110 @@
             "'s core, backstory, occupation, personality, speech style and goals from before the Hypnosis" : '';
     }
 
-    // The instruction as one line, or a reason it cannot be sent.
-    function hypnosisLine(text) {
+    // Cleans a Hypnosis instruction into plain text (no slash prefix); native handles the protocol command.
+    function cleanHypnosisInstruction(text) {
         const instruction = text.replace(/[\x00-\x1f\x7f\p{White_Space}]+/gu, ' ').trim();
         if (hypnosis?.busy) return {problem: 'Hypnosis is still waiting for the server.'};
+        if (!instruction) return {problem: 'Describe who ' + hypnosisName() + ' becomes.'};
         if ([...instruction].length > HYPNOSIS_MAX) return {problem: 'Keep the instruction under ' + HYPNOSIS_MAX + ' characters.'};
-        if (instruction === 'undo') return {problem: 'Use Undo Hypnosis to put the old profile back.'};
-        return {text: '/hypnosis ' + instruction};
+        if (instruction.toLowerCase() === 'undo') return {problem: 'Use Undo Hypnosis to put the old profile back.'};
+        return {text: instruction};
     }
 
     byId('chat-hypnosis-undo').onclick = () => {
-        if (!hypnosis?.undo || !hypnosis.offered || hypnosis.busy) return;
-        send(0, '', '/hypnosis undo');
+        if (!hypnosis?.undo || !hypnosis.offered || hypnosis.busy || pendingSend || disconnected) return;
+        message.disabled = true;
+        byId('send').hidden = true;
+        byId('query').hidden = false;
+        byId('send-status').textContent = 'Sending...';
+        clearSuggestions(true);
+        pendingSend = ++request;
+        syncControls();
+        command('hypnosisUndo', {rid: directRow || 1}, pendingSend);
     };
+
+    // Reads one-line symbol shortcuts (%, %%, !!, @, ?, >, #, **, ((text)), (text)). Zero slash commands.
+    function readShortcut(text) {
+        const trimmed = text.trim();
+        if (trimmed === '**') return {kind: 'autoChat', text: '...'};
+        const auto = /^\*\*\s*(\S[\s\S]*)$/.exec(trimmed);
+        if (auto && !auto[1].includes('**')) return {kind: 'autoChat', text: auto[1].trim()};
+        const noteMatch = /^\(\((.*)\)\)$/.exec(trimmed);
+        if (noteMatch && noteMatch[1].trim() !== '') return {kind: 'sceneNote', text: noteMatch[1].trim()};
+        const injectMatch = /^\((?!\()(.*)\)$/.exec(trimmed);
+        if (injectMatch && injectMatch[1].trim() !== '') return {kind: 'injectChat', text: injectMatch[1].trim()};
+        const loud = /^!!\s*(\S[\s\S]*)$/.exec(trimmed);
+        if (loud) return {kind: 'speech', speech: 'SHOUT', text: loud[1].trim()};
+        const closeSpeech = /^%%\s*(\S[\s\S]*)$/.exec(trimmed);
+        if (closeSpeech) return {kind: 'speech', speech: 'CLOSE', text: closeSpeech[1].trim()};
+        const quiet = /^%(?!%)\s*(\S[\s\S]*)$/.exec(trimmed);
+        if (quiet) return {kind: 'speech', speech: 'WHISPER', text: quiet[1].trim()};
+        const rest = trimmed.slice(1).trim();
+        if (!rest) return null;
+        if (trimmed[0] === '@') return {kind: 'narrator', text: rest};
+        if (trimmed[0] === '>') return {kind: 'direct', text: rest};
+        if (trimmed[0] === '#') return {kind: 'cheat', text: rest};
+        if (trimmed[0] === '?' && Boolean(session?.assistantOffered)) return {kind: 'assistant', text: rest};
+        return null;
+    }
+
+    function routeShortcut(shortcut) {
+        if (shortcut.kind === 'assistant') {
+            byId('send-status').textContent = 'Assistant is not available in-game on this server.';
+            return true;
+        }
+        if (shortcut.kind === 'sceneNote') {
+            if (!can('standingNoteSave')) return false;
+            note.value = shortcut.text;
+            message.value = '';
+            showScene(true);
+            showDescription(true);
+            byId('note-status').textContent = 'Check the note, then press Save.';
+            note.focus();
+            return true;
+        }
+        if (shortcut.kind === 'narrator') {
+            if (narratorChat && narratorTab.answering()) return false;
+            if (!can('narrator')) {
+                byId('send-status').textContent = 'Private narrator is not available on this server.';
+                return true;
+            }
+            message.value = shortcut.text;
+            showScene(true);
+            byId('show-narrator')?.click();
+            byId('send-status').textContent = 'Pick a narrator under Narrator, then press Enter to send.';
+            return true;
+        }
+        return false;
+    }
+
+    function renderSpectatorButton() {
+        const btn = byId('chat-spectator');
+        if (!btn) return;
+        const offered = Boolean(session?.spectatorOffered);
+        btn.hidden = !offered;
+        if (!offered) return;
+        byId('vanilla-section').hidden = false;
+        btn.setAttribute('aria-checked', String(spectatorOn));
+        const chip = document.createElement('span');
+        chip.className = 'chat-state-chip ' + (spectatorOn ? 'is-on' : 'is-off');
+        chip.textContent = spectatorOn ? 'On' : 'Off';
+        btn.replaceChildren('Spectator ', chip);
+        btn.disabled = Boolean(spectatorPending) || Boolean(pendingSend) || controlsBusy;
+        btn.onclick = () => {
+            if (spectatorPending || pendingSend || controlsBusy || disconnected) return;
+            spectatorPending = ++request;
+            btn.disabled = true;
+            command('spectatorSet', {on: !spectatorOn}, spectatorPending);
+        };
+    }
+
+    function receiveSpectator(data) {
+        if (spectatorPending && data.request !== spectatorPending) return;
+        spectatorPending = 0;
+        if (data.ok && typeof data.on === 'boolean') spectatorOn = data.on;
+        renderSpectatorButton();
+    }
 
     function showControls(data) {
         const valid = list => Array.isArray(list) && list.length <= 32 &&
@@ -2208,33 +2484,33 @@
         }
         showMood(data);
         if (busy) awaitControls();
+        // Speech Mode selector: all 4 one-shot audio delivery levels (Whisper, Close, Normal, Shout).
+        // Never mutates persistent server mode; auto-resets to Normal after one line.
         const delivery = byId('chat-speech');
         delivery.replaceChildren();
-        for (const value of Object.keys(speech)) {
-            if (data.modes.some(row => row.value === value)) delivery.append(new Option(speech[value], value));
+        for (const [value, label] of Object.entries(speech)) {
+            delivery.append(new Option(label, value));
         }
-        delivery.parentElement.hidden = !delivery.options.length;
-        delivery.value = data.mode;
+        delivery.parentElement.hidden = false;
+        delivery.value = oneShotSpeech in speech ? oneShotSpeech : 'STANDARD';
         delivery.onchange = () => {
-            const value = delivery.value;
-            delivery.value = data.mode;
-            if (value && value !== data.mode) setControl('mode', value);
+            oneShotSpeech = delivery.value in speech ? delivery.value : 'STANDARD';
+            markChip(delivery);
         };
+        // Flat Mode dropdown (no <optgroup>): Talk, Narrator, Director, Event Inject, Inject & Chat,
+        // Cheat Mode, Auto Chat, Hypnosis, Smart Wait.
         const mode = byId('chat-mode');
-        mode.replaceChildren(new Option('Conversation', ''));
-        const groups = new Map();
-        for (const row of data.modes) {
-            if (row.value in speech) continue;
-            if (!groups.has(row.group)) groups.set(row.group, Object.assign(document.createElement('optgroup'), {label: row.group || 'Other'}));
-            groups.get(row.group).append(new Option(row.label, row.value));
-        }
-        // CHIM 4's Event Inject opens the Scene Note. It is no server mode, so the picker keeps the mode in use.
+        mode.replaceChildren();
+        const availableModes = new Map(data.modes.map(row => [row.value, row.label]));
+        mode.append(new Option('Talk', 'STANDARD'));
+        if (availableModes.has('NARRATOR')) mode.append(new Option('Narrator', 'NARRATOR'));
+        if (availableModes.has('DIRECTOR')) mode.append(new Option('Director', 'DIRECTOR'));
         if (can('standingNoteRead')) {
-            const group = 'Context Injection';
-            if (!groups.has(group)) groups.set(group, Object.assign(document.createElement('optgroup'), {label: group}));
-            groups.get(group).prepend(Object.assign(new Option('Event Inject', 'event-inject'), {title: 'Open the Scene Note all NPCs see'}));
+            mode.append(Object.assign(new Option('Event Inject', 'event-inject'), {title: 'Open the Scene Note all NPCs see'}));
         }
-        mode.append(...groups.values());
+        if (availableModes.has('INJECTION_CHAT')) mode.append(new Option('Inject & Chat', 'INJECTION_CHAT'));
+        if (availableModes.has('CHEATMODE')) mode.append(new Option('Cheat Mode', 'CHEATMODE'));
+        if (availableModes.has('AUTOCHAT')) mode.append(new Option('Auto Chat', 'AUTOCHAT'));
         showHypnosis(data.hypnosis);
         if (hypnosis) {
             const option = new Option('Hypnosis', 'hypnosis');
@@ -2244,11 +2520,14 @@
                 : hypnosis.reason;
             mode.append(option);
         }
-        const current = data.mode in speech ? '' : data.mode;
-        mode.value = hypnosisArmed ? 'hypnosis' : current;
+        mode.append(Object.assign(new Option('Smart Wait', 'smart-wait'), {
+            title: 'Describe what you do while waiting, then wait in game'
+        }));
+        const current = data.mode in speech ? 'STANDARD' : (availableModes.has(data.mode) ? data.mode : 'STANDARD');
+        mode.value = smartWaitArmed ? 'smart-wait' : hypnosisArmed ? 'hypnosis' : current;
         mode.onchange = () => {
             if (mode.value === 'event-inject') {
-                mode.value = hypnosisArmed ? 'hypnosis' : current;
+                mode.value = smartWaitArmed ? 'smart-wait' : hypnosisArmed ? 'hypnosis' : current;
                 showScene(true);
                 showDescription(true);
                 note.focus();
@@ -2261,10 +2540,16 @@
                 if (hypnosisArmed) message.focus();
                 return;
             }
-            // Leaving Hypnosis for the mode already in use changes nothing on the server.
-            const leaving = hypnosisArmed;
+            if (mode.value === 'smart-wait') {
+                setSmartWaitArmed(true);
+                markChip(mode);
+                message.focus();
+                return;
+            }
+            const leavingSpecial = hypnosisArmed || smartWaitArmed;
             setHypnosisArmed(false);
-            if (leaving && mode.value === current) return markChip(mode);
+            setSmartWaitArmed(false);
+            if (leavingSpecial && mode.value === current) return markChip(mode);
             setControl('mode', mode.value || 'STANDARD');
         };
         const model = byId('chat-model');
@@ -2273,7 +2558,9 @@
         model.value = data.model;
         model.onchange = () => setControl('model', model.value);
         const vanilla = byId('chat-vanilla-dialogue');
-        byId('vanilla-section').hidden = vanilla.hidden = typeof data.vanillaDialogue !== 'boolean';
+        const showVanilla = typeof data.vanillaDialogue === 'boolean';
+        vanilla.hidden = !showVanilla;
+        byId('vanilla-section').hidden = !showVanilla && !session?.spectatorOffered;
         vanilla.onclick = null;
         if (!vanilla.hidden) {
             vanilla.setAttribute('aria-checked', String(data.vanillaDialogue));
@@ -2283,11 +2570,12 @@
             vanilla.replaceChildren('Vanilla Dialogue ', chip);
             vanilla.onclick = () => setControl('vanillaDialogue', !data.vanillaDialogue);
         }
+        renderSpectatorButton();
         const status = busy ? 'Saving...' : typeof data.status === 'string' ? data.status : '';
         if (byId('chat-halt').classList.contains('armed')) haltCovered = status;
         else byId('controls-status').textContent = status;
         for (const chip of [delivery, mode, mood]) markChip(chip);
-        // Keep model and vanilla controls available on hosts without an Advanced drawer.
+        // Keep model and context controls available on hosts without an Advanced drawer.
         const host = byId(can('chatAdvanced') ? 'advanced-ai' : 'chat-controls');
         if (byId('chat-ai').parentElement !== host) host.append(byId('chat-ai'));
         byId('chat-controls').hidden = byId('chat-ai').hidden = false;
@@ -2321,6 +2609,13 @@
         }
         chat.hidden = false;
         if (can('controlSet')) awaitControls();
+        if (session?.spectatorOffered) {
+            spectatorPending = ++request;
+            command('spectatorGet', {}, spectatorPending);
+        }
+        renderSpectatorButton();
+        const followBtn = byId('chat-follow');
+        if (followBtn) followBtn.hidden = !can('npcFollow');
         byId('recipient').textContent = byId('recipient').title = data.name;
         byId('composer').hidden = !can('send');
         byId('chat-continue').hidden = !can('chatContinue');
@@ -2627,7 +2922,7 @@
         });
     }
 
-    // CHIM 4's per-line delete. The first press arms the line's ×; a second press within four seconds asks native to
+    // Per-line delete. The first press arms the line's ×; a second press within four seconds asks native to
     // delete that line from this game's saved history. Identical newer captions are counted, so native picks this one.
     function lineDeleteButton(row) {
         const button = document.createElement('button');
@@ -2838,7 +3133,7 @@
             member.hidden = true;
             detail.append(member);
             label.append(detail);
-            // CHIM 4 shows each row's distance in metres (70 game units each); the host sends 0 when unknown.
+            // Show each row's distance in metres (70 game units each); the host sends 0 when unknown.
             const metres = document.createElement('small');
             metres.className = 'scene-distance';
             if (Number.isInteger(distance) && distance > 0) metres.textContent = Math.max(1, Math.round(distance / 70)) + ' m';
@@ -2877,7 +3172,7 @@
                 direct.textContent = 'Talk';
                 direct.setAttribute('aria-label', 'Talk directly to ' + name + tag);
                 direct.onclick = () => changeGroup('groupTalk', {rid});
-                // CHIM 4 row order: who, then the row's actions, then the group tick.
+                // Row order: who, then the row's actions, then the group tick.
                 row.append(avatar, label, metres, direct, button, box);
             } else row.append(avatar, label, metres, button);
             list.append(row);
@@ -3179,15 +3474,15 @@
         }
     }
 
-    // Each request is explicit. Typing never starts a model call.
+    // Auto Chat suggestions: auto-populate 2 quick replies with 350ms debounce when Auto Chat mode is active.
     const replyPanel = byId('chat-suggestions'), replyOptions = byId('reply-options');
     const refresh = byId('reply-refresh'), replyStatus = byId('reply-status');
-    let replyMode = false, pair = 0, replyTimer, replyDeadline;
+    let replyMode = false, pair = 0, replyTimer, replyDeadline, replyAutoLoaded = false;
 
     function eligibleReplies() {
         return session && !chat.hidden && !disconnected && !pendingClose && !pendingSend && !savedRequest &&
-            !savingNote && !controlsBusy && replyMode && can('chatSuggest') && can('send') &&
-            !groupUnavailable() && (!can('manualGroup') || directRow === 1);
+            !savingNote && !controlsBusy && replyMode && !smartWaitArmed && !hypnosisArmed && !spectatorOn &&
+            can('chatSuggest') && can('send') && !groupUnavailable() && (!can('manualGroup') || directRow === 1);
     }
 
     function clearSuggestions(cancel = true) {
@@ -3195,6 +3490,7 @@
         clearTimeout(replyDeadline);
         if (cancel && pair) command('chatDismiss');
         pair = 0;
+        replyAutoLoaded = false;
         replyOptions.replaceChildren();
         refresh.disabled = false;
         refresh.textContent = 'Suggest Replies';
@@ -3202,18 +3498,14 @@
         replyPanel.hidden = true;
     }
 
-    function syncSuggestions() {
-        if (!eligibleReplies()) return clearSuggestions();
-        replyPanel.hidden = !!message.value;
-    }
-
-    message.oninput = syncSuggestions;
-    refresh.onclick = () => {
+    function requestReplies() {
         if (!eligibleReplies() || message.value || refresh.disabled) return;
         refresh.disabled = true;
+        replyAutoLoaded = true;
         replyOptions.replaceChildren();
-        replyStatus.textContent = 'Getting replies...';
+        replyStatus.textContent = 'Thinking...';
         pair = 0;
+        clearTimeout(replyTimer);
         replyTimer = setTimeout(() => {
             if (!eligibleReplies() || message.value) {
                 clearSuggestions();
@@ -3227,7 +3519,18 @@
             }, 11000);
             command('chatSuggest', {rid: 1}, pair);
         }, 350);
-    };
+    }
+
+    function syncSuggestions() {
+        if (!eligibleReplies()) return clearSuggestions();
+        replyPanel.hidden = Boolean(message.value);
+        if (!replyPanel.hidden && !replyAutoLoaded && !pair && !replyOptions.childElementCount) {
+            requestReplies();
+        }
+    }
+
+    message.oninput = syncSuggestions;
+    refresh.onclick = () => requestReplies();
 
     function showSuggestions(data) {
         if (!pair || data.request !== pair || !eligibleReplies()) return;
@@ -3253,19 +3556,87 @@
         }
     }
 
-    // override is a whole line sent instead of the draft (Undo Hypnosis).
-    function send(selected = 0, speech = '', override = '') {
+    function resetOneShotSpeech() {
+        oneShotSpeech = 'STANDARD';
+        const delivery = byId('chat-speech');
+        if (delivery) {
+            delivery.value = 'STANDARD';
+            markChip(delivery);
+        }
+    }
+
+    function send(selected = 0, suggestionText = '') {
         if (savedRequest) return;
         if (!session || disconnected || controlsBusy || savingNote || pendingSend || !can('send') ||
-            (selectedObject === 0 && groupUnavailable()) || !(override || (selected ? speech : message.value)).trim()) return;
-        let text = override || message.value;
-        if (hypnosisArmed && !override && !selected) {
-            const line = hypnosisLine(message.value);
+            (selectedObject === 0 && groupUnavailable())) return;
+        const rawInput = selected ? suggestionText : message.value;
+        if (!rawInput.trim()) return;
+
+        // Native Smart Wait mode (plain text -> native bridge action 'smartWait', zero slash strings).
+        if (smartWaitArmed && !selected) {
+            const waitText = rawInput.replace(/[\r\n]+/g, ' ').trim();
+            if ([...waitText].length > SMART_WAIT_MAX) {
+                byId('send-status').textContent = 'Keep the Smart Wait description under ' + SMART_WAIT_MAX + ' characters.';
+                return;
+            }
+            message.disabled = true;
+            byId('send').hidden = true;
+            byId('query').hidden = false;
+            byId('send-status').textContent = 'Sending...';
+            clearSuggestions(true);
+            pendingSend = ++request;
+            syncControls();
+            return command('smartWait', {text: waitText}, pendingSend);
+        }
+
+        // Native Hypnosis mode (plain instruction -> native bridge action 'hypnosis', zero slash strings).
+        if (hypnosisArmed && !selected) {
+            const line = cleanHypnosisInstruction(rawInput);
             if (line.problem) {
                 byId('send-status').textContent = line.problem;
                 return;
             }
-            text = line.text;
+            message.disabled = true;
+            byId('send').hidden = true;
+            byId('query').hidden = false;
+            byId('send-status').textContent = 'Sending...';
+            clearSuggestions(true);
+            pendingSend = ++request;
+            syncControls();
+            return command('hypnosis', {rid: directRow || 1, text: line.text}, pendingSend);
+        }
+
+        let text = rawInput;
+        let speechOverride = oneShotSpeech !== 'STANDARD' ? oneShotSpeech : '';
+        let modeOverride = '';
+        if (!selected) {
+            const shortcut = readShortcut(rawInput);
+            if (shortcut) {
+                if (routeShortcut(shortcut)) return;
+                if (shortcut.kind === 'speech') {
+                    speechOverride = shortcut.speech;
+                    text = shortcut.text;
+                } else if (shortcut.kind === 'direct') {
+                    modeOverride = 'DIRECTOR';
+                    text = shortcut.text;
+                } else if (shortcut.kind === 'cheat') {
+                    modeOverride = 'CHEATMODE';
+                    text = shortcut.text;
+                } else if (shortcut.kind === 'autoChat') {
+                    modeOverride = 'AUTOCHAT';
+                    text = shortcut.text;
+                } else if (shortcut.kind === 'injectChat') {
+                    modeOverride = 'INJECTION_CHAT';
+                    text = shortcut.text;
+                } else if (shortcut.kind === 'narrator') {
+                    text = shortcut.text;
+                }
+            }
+        }
+        if (spectatorOn && selectedObject === 0 && !narratorChat && modeOverride !== 'CHEATMODE' &&
+            currentChatMode !== 'CHEATMODE' && currentChatMode !== 'NARRATOR' && currentChatMode !== 'INJECTION_LOG') {
+            byId('send-status').textContent = "Spectator is on. NPCs can't hear you.";
+            return;
         }
         if (new TextEncoder().encode(text).length > 4096) {
             byId('send-status').textContent = 'Message too long. Shorten it and try again.';
@@ -3278,16 +3649,24 @@
         clearSuggestions(!selected);
         pendingSend = ++request;
         syncControls();
+        // Auto-reset one-shot Speech Mode back to Normal after this line.
+        resetOneShotSpeech();
         if (selectedObject > 0) return command('objectSend', {object: selectedObject, text}, pendingSend);
         if (!sceneRows.length) {
             if (narratorChat && narratorTab.answering() && !isUntargetedSendMode()) {
                 return command('narratorSend', {text}, pendingSend);
             }
-            return command('untargetedSend', {text}, pendingSend);
+            const extra = {};
+            if (speechOverride) extra.speech = speechOverride;
+            if (modeOverride) extra.modeOverride = modeOverride;
+            return command('untargetedSend', {text, ...extra}, pendingSend);
         }
-        if (selected) return command('sendSuggestion', {rid: 1, pair: selected, text: speech}, pendingSend);
+        if (selected) return command('sendSuggestion', {rid: 1, pair: selected, text: suggestionText}, pendingSend);
         const action = directRow === undefined ? 'send' : directRow ? 'sendDirect' : 'sendAuto';
-        command(action, {rid: directRow || 1, text}, pendingSend);
+        const payload = {rid: directRow || 1, text};
+        if (speechOverride) payload.speech = speechOverride;
+        if (modeOverride) payload.modeOverride = modeOverride;
+        command(action, payload, pendingSend);
     }
 
     function changeNote(clear) {
@@ -3360,6 +3739,8 @@
             }
             return;
         }
+        if (data.type === 'wheelSettings') return receiveWheelSwitches(data);
+        if (data.type === 'spectatorState') return receiveSpectator(data);
         if (data.type === 'hudCorners') return receiveHud(data);
         if (data.type === 'infoHud') return receiveInfoHud(data);
         if (data.type === 'voiceProgress') return voiceProgress(data);
@@ -3482,7 +3863,7 @@
 
     document.querySelectorAll('[data-close]').forEach(button => { button.onclick = () => requestClose(); });
 
-    // Narrator tab (CHIM 4 chat screens 26-28 and 41). The list shows the narrators this save uses; Talk sends typed chat and
+    // Narrator tab. The list shows the narrators this save uses; Talk sends typed chat and
     // voice to one privately and the row then reads Talking. Edit Narrators edits the private narrator library through the
     // server's Narrators page code. The host fills the revision a save must still match, so a change made elsewhere comes
     // back as a conflict and the player chooses Keep My Edits or Discard My Edits.
@@ -3612,7 +3993,7 @@
         function drawList() {
             list.replaceChildren();
             const talkingTo = state?.talking && !state.chorus && !state.object ? state.addressed || state.selected : '';
-            // As in CHIM 4, the whole chorus comes first once the save has a second narrator (`/narrator chorus`).
+            // The whole chorus comes first once the save has a second narrator.
             const chorus = can('narratorChorus') && !!state?.selected && state.roster.length >= 2;
             const rows = chorus ? [{id: 'chorus', name: 'Everyone in the chorus'}, ...state.roster] : state?.roster || [];
             for (const entry of rows) {
@@ -3758,7 +4139,7 @@
             if (keepFocus && !settle) (list.querySelector(`[data-id="${keepFocus}"] .scene-direct:not(:disabled)`) ||
                 list.querySelector('.scene-direct:not(:disabled)'))?.focus();
             keepFocus = null;
-            // As in CHIM 4, a switch to or from a narrator brings its tab along, but never away from the Scene Note or
+            // A switch to or from a narrator brings its tab along, but never away from the Scene Note or
             // from unsaved narrator edits.
             if (wasTalking !== null && wasTalking !== state.talking && !chat.hidden && byId('notes').hidden && !dirty()) {
                 const inside = tab.contains(document.activeElement);
@@ -3801,7 +4182,7 @@
                 fill(data.shown);
                 const id = shown, saved = revision;
                 const entry = state?.roster.find(row => row.id === id);
-                // As in CHIM 4, saving the active narrator puts the new version into this save at once.
+                // Saving the active narrator puts the new version into this save at once.
                 const behind = 'Saved. Make Active to use the new version in this save.';
                 if (outcome === 'saved' && id && state?.selected === id &&
                     press('narratorSelect', {narrator: id}, null, next => next.selected === id &&
@@ -4078,6 +4459,10 @@
     advanced.querySelectorAll('[data-advanced]').forEach(button => {
         button.onclick = () => {
             if (!pendingSend && dialog.hidden) {
+                if (button.dataset.advanced === 'followPlayer') {
+                    requestClose(() => command('chatFollow', {rid: directRow || 1}), button.textContent);
+                    return;
+                }
                 requestClose(() => command('chatAdvanced', {kind: button.dataset.advanced}), button.textContent);
             }
         };
@@ -4169,7 +4554,7 @@
         if (diaries.active()) return diaries.key(event);
         // Escape leaves Create Character the way Back does; arrows stay with its fields.
         if (creator.active()) {
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' || event.keyCode === 27) {
                 event.preventDefault();
                 if (event.repeat) return;
                 if (disconnected || pendingClose) close();
@@ -4213,18 +4598,17 @@
                 : (current + step + choices.length) % choices.length;
             selectWheelSlot(choices[next]);
             choices[next].focus();
-        } else if (event.key === 'Escape') {
+        } else if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             if (event.repeat) return;
             if (disconnected || pendingClose) close();
-            else if (savedRequest) cancel.click();
-            else if (!dialog.hidden) byId('profile-close').click();
-            else if (!editor.hidden && !controlsBusy) byId('mood-cancel').click();
-            else if (!advanced.hidden) {
+            else if (!chat.hidden && savedRequest) cancel.click();
+            else if (!chat.hidden && !dialog.hidden) byId('profile-close').click();
+            else if (!chat.hidden && !editor.hidden && !controlsBusy) byId('mood-cancel').click();
+            else if (!chat.hidden && !advanced.hidden) {
                 showAdvanced(false);
                 byId('chat-advanced-toggle').focus();
-            }
-            else if (!drawer.hidden && !nobodyChat) {
+            } else if (!chat.hidden && !drawer.hidden && !nobodyChat) {
                 showScene(false);
                 byId('chat-scene-toggle').focus();
             } else if (!wheel.hidden && inOther) {

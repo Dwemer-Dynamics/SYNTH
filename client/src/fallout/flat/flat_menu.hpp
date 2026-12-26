@@ -26,7 +26,7 @@ struct Fallback {
 // A page action that closed the menu for the game thread: the wheel's Activate or New portrait, or the chat's
 // Continue Speaking or Stop. Taken once; target is the menu recipient.
 struct MenuRequest {
-    enum class Kind { activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, plugins, server_narrators, server_narrator_diary, server_player, server_life, server_life_history, exchange } kind{};
+    enum class Kind { activate, deactivate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, write_diary, update_npc, follow_player, server_home, plugins, server_narrators, server_narrator_diary, server_player, server_player_diary, server_life, server_life_history, exchange } kind{};
     Target target;
     std::shared_ptr<const void> publication{};
     std::uint64_t lifetime{}, frame{}, opening{};
@@ -38,6 +38,7 @@ struct MenuRequest {
 #if defined(SYNTH_PRISMA_F4)
 bool available() noexcept;
 bool targeted() noexcept;
+bool interact_resuming() noexcept;
 bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool);
 bool open_startup(core::RuntimeGeneration);
 void pump_startup(core::RuntimeGeneration, const config::ServerConfig&);
@@ -45,12 +46,12 @@ bool startup_active() noexcept;
 void collect_startup_probe() noexcept;
 void stop_startup_probe() noexcept;
 void set_scale(std::uint32_t percent) noexcept;
-bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool companion_orders = false, bool open_chat = false);
+bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool companion_orders = false, bool open_chat = false, bool open_master = false);
 // Full menu with no NPC, for a hotkey press with nobody in conversation range (or untargeted chat modes).
 bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken& session, bool open_chat = false);
 // Open directly onto the Item NPC creation panel for the aimed/looked-at object.
 bool open_item_npc(const core::RuntimeSnapshot&, const core::CancellationToken& session);
-std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit, Capture);
+std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit, Capture, bool move_blocked = false);
 bool active() noexcept;
 bool captures_input() noexcept;
 void close() noexcept;
@@ -71,6 +72,8 @@ struct State {
     std::optional<std::string> target_name;
     std::string target_registration{"none"};
     std::optional<std::string> mode;
+    std::optional<std::string> profile;
+    std::optional<std::string> waiting_for;
     unsigned corner{1};
     bool stacked{};
 };
@@ -81,12 +84,13 @@ void close() noexcept;
 #else
 inline bool available() noexcept { return false; }
 inline bool targeted() noexcept { return false; }
+inline bool interact_resuming() noexcept { return false; }
 inline bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool) { return false; }
 inline void set_scale(std::uint32_t) noexcept {}
-inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool = false, bool = false) { return false; }
+inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool = false, bool = false, bool = false) { return false; }
 inline bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken&, bool = false) { return false; }
 inline bool open_item_npc(const core::RuntimeSnapshot&, const core::CancellationToken&) { return false; }
-inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit, Capture) { return {}; }
+inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit, Capture, bool = false) { return {}; }
 inline bool active() noexcept { return false; }
 inline bool captures_input() noexcept { return false; }
 inline void close() noexcept {}
@@ -104,6 +108,8 @@ struct State {
     std::optional<std::string> target_name;
     std::string target_registration{"none"};
     std::optional<std::string> mode;
+    std::optional<std::string> profile;
+    std::optional<std::string> waiting_for;
     unsigned corner{1};
     bool stacked{};
 };

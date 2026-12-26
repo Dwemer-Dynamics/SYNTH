@@ -61,10 +61,27 @@ api::CoreAPI provider{};
 api::ControllerAPI controller{};
 HMODULE module{};
 
+struct LegacyPrismaV1 {
+    virtual PrismaView CreateView(const char* htmlPath, api::OnDomReadyCallback onDomReadyCallback) noexcept = 0;
+};
+LegacyPrismaV1* legacy_v1{};
+
+// Calling IVPrismaUI1::CreateView directly from SYNTH.dll ensures PrismaUI_F4's caller-module
+// attribution records owner='SYNTH.dll' (instead of 'PrismaUI_F4.dll' via the ViewAPI thunk) so
+// SYNTH appears in the ESC Prisma Dock with Interface/SYNTH/dockimage.png and dock.json.
+PrismaView create_owned_view(const char* path, api::OnDomReadyCallback cb, api::ViewRole role) noexcept {
+    PrismaView created = legacy_v1 ? legacy_v1->CreateView(path, cb) : views.CreateView(path, cb);
+    if (created && controller.SetViewRole) controller.SetViewRole(created, role);
+    return created;
+}
+
 bool available() noexcept {
     static const bool discovered = [] {
         module = GetModuleHandleW(L"PrismaUI_F4.dll");
         if (!module) return false;
+        if (const auto req = reinterpret_cast<void* (*)(std::uint8_t)>(GetProcAddress(module, "RequestPluginAPI"))) {
+            legacy_v1 = static_cast<LegacyPrismaV1*>(req(0));
+        }
         (void)api::Discover<api::ApiFeature::Controller>(api::ControllerApiVersion, controller);
         return api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
             provider.HasAnyActiveFocus &&
@@ -512,7 +529,7 @@ bool create_view() {
         return false;
     }
 
-    view = views.CreateView("SYNTH/plugins.html", [](PrismaView) {});
+    view = create_owned_view("SYNTH/plugins.html", [](PrismaView) {}, api::ViewRole::kPanel);
     if (!view) {
         if (worker) { worker->stop(); worker.reset(); }
         return false;

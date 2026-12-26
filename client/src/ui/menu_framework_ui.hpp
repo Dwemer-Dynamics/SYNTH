@@ -1057,13 +1057,9 @@ inline void draw_recent_context(const ChatPanel::Recent& lines, bool passive) {
 
 inline void draw_chat_shortcuts() {
     ImGuiMCP::TextWrapped("Enter sends. Ctrl+Enter starts a new line. Escape closes the chatbox.");
-    if (!chatbox_draft->target || chatbox_draft->target->manual_chat) {
-        ImGuiMCP::Separator();
-        ImGuiMCP::TextWrapped("/narrator lists private controls. /narrator npcs returns to NPC chat.");
-        ImGuiMCP::TextWrapped("In NPC chat, /talk <message> requests conversation only when supported.");
-        ImGuiMCP::TextWrapped("/diary, /diary player and /diary narrator request diary entries.");
-    }
-    if (chatbox_draft->target) ImGuiMCP::TextWrapped("/share-note shares the last eligible note with the selected NPC.");
+    ImGuiMCP::Separator();
+    ImGuiMCP::TextWrapped("Prefix a line: %% whisper, %%%% close, !! shout, @ narrator, > director, # cheat mode, ** auto chat.");
+    ImGuiMCP::TextWrapped("Wrap text: (text) inject & chat, ((text)) standing scene note.");
     ImGuiMCP::Separator();
     ImGuiMCP::TextDisabled("Gameplay keys outside chat. Change them under SYNTH > Hotkeys.");
     if (const auto config = published_configuration.load()) {
@@ -1180,7 +1176,7 @@ inline void __stdcall render_chatbox() {
         const auto& target = chatbox_draft->target;
         const char* target_instruction = "No NPC selected. Using the current chat mode.";
         if ((!target || target->manual_chat) && ChatPanel::get().status().privateChat) {
-            target_instruction = "Private chat active. Type /narrator npcs to return.";
+            target_instruction = "Private chat active. Use the Narrator tab to switch back to NPCs.";
         } else if (target && target->manual_chat && control_menu.status().audience == "everyone") {
             target_instruction = "Everyone active. Nearby listeners are chosen at Send.";
         } else if (target) {
@@ -1196,7 +1192,7 @@ inline void __stdcall render_chatbox() {
                 for (const auto& [name, text] : narrator_page.entries)
                     ImGuiMCP::TextWrapped("%s: %s", name.c_str(), text.c_str());
             ImGuiMCP::EndChild();
-            ImGuiMCP::TextDisabled(narrator_page.older ? "Type /narrator older for the previous page." : "Beginning of transcript.");
+            ImGuiMCP::TextDisabled(narrator_page.older ? "Older pages are available in the Narrator panel." : "Beginning of transcript.");
             if (ImGuiMCP::Button("Hide transcript##SYNTH.Narrator")) narrator_transcript.hide();
         }
         if (chatbox_draft->target) {

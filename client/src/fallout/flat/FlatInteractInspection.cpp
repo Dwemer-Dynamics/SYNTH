@@ -13,7 +13,9 @@ namespace synth::adapters::commonlib {
 namespace {
 // Serialize queue requests until the exact factory instance has left the stack. No shared pause count writes.
 constexpr auto pauseName = "SYNTHInteractPause";
+constexpr auto menuPauseName = "SYNTHPause";
 std::atomic<const char*> interned{};
+std::atomic<const char*> internedMenuPause{};
 std::atomic<RE::IMenu*> instance{};
 std::atomic_uint64_t openings{}, closings{}, interruptions{};
 RE::UI* registeredUi{};
@@ -21,6 +23,10 @@ std::uint64_t holder{}, opened{}, closed{}, interrupted{};
 bool releasing{}, hideSent{}, activeChoice{}, shuttingDown{};
 core::SnapshotClock::time_point keepAlive{};
 float playerUpdate{};
+
+[[nodiscard]] std::uint32_t synth_menu_pause_open(const RE::UI* ui) noexcept {
+    return ui && ui->GetMenuOpen(RE::BSFixedString{menuPauseName}) ? 1U : 0U;
+}
 
 class InteractPause final : public RE::IMenu {
 public:
@@ -38,7 +44,9 @@ RE::IMenu* createPause(const RE::UIMessage&) { return new InteractPause{}; }
 struct PauseEvents final : RE::BSTEventSink<RE::MenuOpenCloseEvent> {
     RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent& event,
                                          RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override {
-        if (event.menuName.data() != interned.load()) ++interruptions;
+        const auto* name = event.menuName.data();
+        if (name == internedMenuPause.load()) return RE::BSEventNotifyControl::kContinue;
+        if (name != interned.load()) ++interruptions;
         else if (event.opening) ++openings;
         else ++closings;
         return RE::BSEventNotifyControl::kContinue;
@@ -57,9 +65,10 @@ bool ownsRegistration(RE::UI* ui) {
 bool FlatInteractInspection::acquire(std::uint64_t opening) {
     auto* ui = RE::UI::GetSingleton();
     auto* queue = RE::UIMessageQueue::GetSingleton();
-    if (shuttingDown || !opening || holder || !ui || !queue || ui->menuMode || ui->closingAllMenus) return false;
+    if (shuttingDown || !opening || holder || !ui || !queue || ui->menuMode > synth_menu_pause_open(ui) || ui->closingAllMenus) return false;
     if (!registeredUi) {
         const RE::BSFixedString name{pauseName};
+        const RE::BSFixedString menuPause{menuPauseName};
         {
             RE::BSAutoReadLock lock{RE::UI::GetMenuMapRWLock()};
             if (ui->menuMap.find(name) != ui->menuMap.end()) return false;
@@ -67,6 +76,7 @@ bool FlatInteractInspection::acquire(std::uint64_t opening) {
         ui->RegisterMenu(pauseName, createPause);
         registeredUi = ui;
         interned.store(name.data());
+        internedMenuPause.store(menuPause.data());
         ui->RegisterSink<RE::MenuOpenCloseEvent>(&pauseEvents);
     }
     if (!ownsRegistration(ui) || ui->GetMenuOpen(pauseName)) return false;
@@ -89,16 +99,17 @@ FlatInteractInspection::Pause FlatInteractInspection::observe(std::uint64_t open
     const auto menu = ui->GetMenu(pauseName);
     if (menu && (menu.get() != instance.load() || !menu->menuFlags.all(RE::UI_MENU_FLAGS::kPausesGame)))
         return Pause::invalid;
+    const auto basePause = synth_menu_pause_open(ui);
     keepAlive = core::SnapshotClock::now() + std::chrono::milliseconds{500};
     // A queued hide can leave the exact pause on the stack for another pump.
-    if (menu && menu->OnStack() && ui->menuMode == 1 && openings.load() == opened + 1 &&
+    if (menu && menu->OnStack() && ui->menuMode == 1U + basePause && openings.load() == opened + 1 &&
         closings.load() == closed) return Pause::held;
     if (releasing) {
         if (hideSent && openings.load() == opened + 1 && closings.load() == closed + 1 &&
-            (!menu || !menu->OnStack()) && !ui->menuMode) return Pause::released;
+            (!menu || !menu->OnStack()) && ui->menuMode <= basePause) return Pause::released;
         return Pause::waiting;
     }
-    if (closings.load() != closed || ui->menuMode > 1) return Pause::invalid;
+    if (closings.load() != closed || ui->menuMode > 1U + basePause) return Pause::invalid;
     return Pause::waiting;
 }
 
@@ -137,7 +148,7 @@ void FlatInteractInspection::release(std::uint64_t opening) {
 }
 
 std::uint64_t FlatInteractInspection::resumedTicks(std::string_view playthrough, bool baseline) {
-    if (!exchangeLifetime(playthrough) || !RE::Main::QGameSystemsShouldUpdate()) return 0;
+    if (menu_mode_active() || !exchangeLifetime(playthrough) || !RE::Main::QGameSystemsShouldUpdate()) return 0;
     const auto* player = RE::PlayerCharacter::GetSingleton();
     if (!player || !std::isfinite(player->lastUpdate)) return 0;
     if (baseline) playerUpdate = player->lastUpdate;
@@ -152,7 +163,9 @@ std::uint64_t FlatInteractInspection::exchangeLifetime(std::string_view playthro
     const auto* main = RE::Main::GetSingleton();
     const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
     if (REX::FModule::GetExecutingModule().GetFileVersion().pack() != REL::Version{1, 11, 240, 0}.pack()) return 0;
-    if (!ui || ui->menuMode || ui->freezeFramePause || !main || main->inMenuMode || main->freezeTime ||
+    const auto ownPause = synth_menu_pause_open(ui);
+    if (!ui || ui->menuMode > ownPause || ui->freezeFramePause || !main ||
+        (main->inMenuMode && !ownPause) || main->freezeTime ||
         main->freezeNextFrame || !manager || !manager->currentPlayerID ||
         save_context_store.playthrough_id() != playthrough || save_context_store.lifetime() != lifetime) return 0;
     return lifetime;
@@ -171,7 +184,9 @@ FlatInteractInspection::Bridge::InteractEvidence FlatInteractInspection::inspect
         const auto* ui = RE::UI::GetSingleton();
         const auto* main = RE::Main::GetSingleton();
         const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
-        return ui && !ui->menuMode && !ui->freezeFramePause && main && !main->inMenuMode &&
+        const auto ownPause = synth_menu_pause_open(ui);
+        return ui && ui->menuMode <= ownPause && !ui->freezeFramePause && main &&
+               (!main->inMenuMode || ownPause != 0) &&
                !main->freezeTime && !main->freezeNextFrame && manager && manager->currentPlayerID &&
                lifetime && save_context_store.playthrough_id() == argNow.player().playthrough_id() &&
                save_context_store.lifetime() == lifetime;

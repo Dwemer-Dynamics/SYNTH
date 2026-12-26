@@ -4,14 +4,18 @@
 #include "fallout/flat/flat_menu.hpp"
 #include "fallout/flat/flat_plugins_view.hpp"
 #include "ui/server_page_url.hpp"
+#include "ui/theme_colour.hpp"
 #include <PrismaUI_F4_Modern_API.h>
+#include <REX/REX/LOG.h>
 #include <shellapi.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <mutex>
 #include <optional>
 #include <regex>
+#include <string_view>
 #include <utility>
 
 namespace synth::adapters::flat_server_page {
@@ -20,7 +24,7 @@ namespace api = PRISMA_UI_FLAT_API;
 using Clock = std::chrono::steady_clock;
 
 // Must equal window.synthBrowserVersion in browser.js.
-constexpr std::string_view page_version = "2";
+constexpr std::string_view page_version = "3";
 // How long a queued page waits for the closing menu to release focus, and for the shell to load.
 constexpr auto settle_timeout = std::chrono::seconds{2};
 constexpr auto load_timeout = std::chrono::seconds{5};
@@ -28,13 +32,30 @@ constexpr auto load_timeout = std::chrono::seconds{5};
 api::ViewAPI views{};
 api::InteropAPI interop{};
 api::CoreAPI provider{};
+api::ControllerAPI controller{};
 HMODULE module{};
+
+struct LegacyPrismaV1 {
+    virtual PrismaView CreateView(const char* htmlPath, api::OnDomReadyCallback onDomReadyCallback) noexcept = 0;
+};
+LegacyPrismaV1* legacy_v1{};
+
+PrismaView create_owned_view(const char* path, api::OnDomReadyCallback cb, api::ViewRole role) noexcept {
+    PrismaView created = legacy_v1 ? legacy_v1->CreateView(path, cb) : views.CreateView(path, cb);
+    if (created && controller.SetViewRole) controller.SetViewRole(created, role);
+    return created;
+}
 
 // Resolve once, as flat_menu does. Never let SDK discovery select the VR provider.
 bool available() noexcept {
     static const bool discovered = [] {
         module = GetModuleHandleW(L"PrismaUI_F4.dll");
-        return module && api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
+        if (!module) return false;
+        if (const auto req = reinterpret_cast<void* (*)(std::uint8_t)>(GetProcAddress(module, "RequestPluginAPI"))) {
+            legacy_v1 = static_cast<LegacyPrismaV1*>(req(0));
+        }
+        (void)api::Discover<api::ApiFeature::Controller>(api::ControllerApiVersion, controller);
+        return api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
             provider.HasAnyActiveFocus &&
             api::Discover<api::ApiFeature::View>(api::ViewApiVersion, views) &&
             api::Discover<api::ApiFeature::Interop>(api::InteropApiVersion, interop) &&
@@ -75,9 +96,27 @@ bool shown{}, asked{};
 std::mutex gate;
 std::uint64_t listening{};
 std::optional<std::string> version, command;
+bool csp_fallback_requested{};
 
 void fallback(const std::string& target) {
     ShellExecuteA(nullptr, "open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void on_console_message(PrismaView, api::ConsoleMessageLevel level, const char* message) {
+    if (!message || !*message) return;
+    const std::string_view text{message, strnlen(message, 1024)};
+    if (level == api::ConsoleMessageLevel::Error) {
+        REX::WARN("SYNTH browser console [error]: {}", text);
+    } else if (level == api::ConsoleMessageLevel::Warning) {
+        REX::WARN("SYNTH browser console [warn]: {}", text);
+    } else {
+        REX::INFO("SYNTH browser console: {}", text);
+    }
+    if (text.find("Refused to frame") != std::string_view::npos ||
+        text.find("frame-src") != std::string_view::npos) {
+        std::scoped_lock lock{gate};
+        if (listening) csp_fallback_requested = true;
+    }
 }
 
 // Starts one opening of the local shell. The remote page loads only once the shell answers with its version.
@@ -87,9 +126,13 @@ bool create() {
         listening = ++opening;
         version.reset();
         command.reset();
+        csp_fallback_requested = false;
     }
-    view = views.CreateView("SYNTH/browser.html", [](PrismaView) {});
+    view = create_owned_view("SYNTH/browser.html", [](PrismaView) {}, api::ViewRole::kPanel);
     if (!view) return false;
+    if (interop.RegisterConsoleCallback) {
+        interop.RegisterConsoleCallback(view, on_console_message);
+    }
     views.Hide(view);
     shown = asked = false;
     deadline = Clock::now() + load_timeout;
@@ -114,10 +157,12 @@ void close() noexcept {
         listening = 0;
         version.reset();
         command.reset();
+        csp_fallback_requested = false;
     }
     url.clear();
     shown = false;
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
+        if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(old, false);
         if (views.HasFocus(old)) views.Unfocus(old);
         views.Hide(old);
         views.Destroy(old);
@@ -200,11 +245,15 @@ const char* pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
             close();
             return "SYNTH server page unavailable. Try again.";
         }
+        ui::theme::refresh();
+        const auto hue = ui::theme::css();
+        interop.InteropCall(view, "synthTheme", hue.c_str());
         views.Show(view);
         if (!views.Focus(view, false, false) || !views.HasFocus(view)) {
             close();
             return "SYNTH server page unavailable. Try again.";
         }
+        if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(view, true);
         shown = true;
         // The URL passed frameable(): it carries no quote or backslash, so it is safe inside the JSON string.
         const auto state = R"({"opening":")" + std::to_string(opening) + R"(","status":"open","url":")" + url + R"("})";
@@ -216,12 +265,21 @@ const char* pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
         return nullptr;
     }
     std::optional<std::string> received;
+    bool csp_fallback = false;
     {
         std::scoped_lock lock{gate};
         received = std::exchange(command, std::nullopt);
+        csp_fallback = std::exchange(csp_fallback_requested, false);
+    }
+    const auto opening_str = std::to_string(opening);
+    if (csp_fallback || (received && *received == R"({"action":"fallback","opening":")" + opening_str + R"("})")) {
+        const auto target = url;
+        close();
+        fallback(target);
+        return "SYNTH opened the server page in your browser.";
     }
     // Only the local shell's confirmed Close of this opening closes the page.
-    if (received && *received == R"({"action":"close","opening":")" + std::to_string(opening) + R"("})") close();
+    if (received && *received == R"({"action":"close","opening":")" + opening_str + R"("})") close();
     return nullptr;
 }
 }  // namespace synth::adapters::flat_server_page

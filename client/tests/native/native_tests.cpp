@@ -3075,6 +3075,13 @@ void test_p2_c2_plugin_sync_external_api_v5_and_allowlist() {
     CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/plugin/my-mod/web/index.php"));
     CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/plugin/my-mod/web/../secret.php?synth_embed=1"));
     CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/plugin/BAD/web/index.php?synth_embed=1"));
+    // Player and Player Diary in-game routes with optional playthrough query.
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=player#player-character"));
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=player&ingame=1"));
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=player&ingame=1&diary=1"));
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=player&ingame=1&playthrough=pt-1234"));
+    CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=player&ingame=1&diary=1&playthrough=pt-1234"));
+    CHECK(!ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=player&ingame=1&playthrough=../bad"));
 }
 
 void test_p3_c1_client_polish_and_lifecycle() {

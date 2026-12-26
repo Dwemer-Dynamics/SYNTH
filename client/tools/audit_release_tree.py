@@ -19,7 +19,7 @@ from verify_papyrus_pex import verify_bundle  # noqa: E402
 from build_gameplay import verify_plugin
 from build_wait_script import FILES as WAIT_FILES, verify_wait_bundle
 
-MENU_FILES = ("index.html", "menu.css", "master_menu.css", "diaries.css", "diaries.js", "dropdown.js", "life.css", "life.js", "life_map.css", "life_map.js", "place_icons.js", "character_creator.css", "character_creator.js", "menu.js", "startup.html", "startup.js", "browser.html", "browser.css", "browser.js",
+MENU_FILES = ("index.html", "menu.css", "master_menu.css", "diaries.css", "diaries.js", "dropdown.js", "help_tip.js", "life.css", "life.js", "life_map.css", "life_map.js", "place_icons.js", "character_creator.css", "character_creator.js", "menu.js", "startup.html", "startup.js", "browser.html", "browser.css", "browser.js",
               "config_manager.html", "config_manager.css", "config_manager.js",
               "plugins.html", "plugins.css", "plugins.js", "plugin_bridge.js",
               "theme.js", "theme/layout.css", "theme/default.css", "theme/override.css",
@@ -27,6 +27,8 @@ MENU_FILES = ("index.html", "menu.css", "master_menu.css", "diaries.css", "diari
               "status_hud.html", "status_hud.css", "status_hud.js",
               "confirmation.html", "confirmation.css", "confirmation.js")
 MENU_TARGET = "Data/PrismaUI_F4/views/SYNTH/"
+DOCK_FILES = ("dock.json", "dockimage.png")
+DOCK_TARGET = "Data/PrismaUI_F4/views/Interface/SYNTH/"
 # Fallout 4 VR has no F4SE Menu Framework, so the VR lane alone ships MCM VR pages.
 VR_MCM_FILES = ("config.json", "settings.ini")
 VR_MCM_TARGET = "Data/MCM/Config/SYNTH/"
@@ -173,7 +175,9 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
     # The optional flat view has no framework binaries or game artwork.
     menu = {name for name in names if name.startswith(("data/prismaui_f4/", "data/prismaui/"))}
     if menu:
-        expected = {(MENU_TARGET + file).casefold() for file in MENU_FILES}
+        expected = {(MENU_TARGET + file).casefold() for file in MENU_FILES} | {
+            (DOCK_TARGET + file).casefold() for file in DOCK_FILES
+        }
         if lane != "flat" or menu != expected or any(not names[name].data for name in menu):
             raise AuditError("incomplete, unexpected or cross-lane menu files")
 

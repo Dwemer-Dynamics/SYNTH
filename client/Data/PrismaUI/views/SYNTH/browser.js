@@ -1,6 +1,6 @@
-// A local close shell around the SYNTH server's own pages, as CHIM 4's server browser; never fetches, stores or
-// forwards their contents. synthBrowserSetState({opening, status: 'open' | 'closed', url}) comes from
-// flat_server_page.cpp; the shell answers only {"action":"close","opening"} through synthBrowserCommand.
+// A local close shell around the SYNTH server's own pages; never fetches, stores or forwards their contents.
+// synthBrowserSetState({opening, status: 'open' | 'closed', url}) comes from flat_server_page.cpp; the shell
+// answers {"action":"close"|"fallback","opening"} through synthBrowserCommand.
 (() => {
     'use strict';
     const root = document.getElementById('browser-container');
@@ -13,7 +13,8 @@
     let opening = '0';
     let retired = true;
     let frame = null;
-    window.synthBrowserVersion = 2;
+    let fallbackSent = false;
+    window.synthBrowserVersion = 3;
     // The only server pages this shell frames, by path and query under the server's /ui/ folder, with the titles
     // shown in the header strip. The plugin builds the URL from the same fixed list; anything else is refused.
     const PAGES = {
@@ -22,6 +23,8 @@
         '?section=roleplay&tab=backgroundlife&bgl_tab=history': 'Background Life History',
         '?section=roleplay&tab=diaries#narrator': 'Narrator Diary',
         'configuration?tab=player#player-character': 'Player',
+        'configuration?tab=player&ingame=1': 'Player',
+        'configuration?tab=player&ingame=1&diary=1': 'Player Diary',
         'configuration?tab=narration': 'Narrators',
         'configuration?tab=settings&settings_tab=global-connectors': 'Models',
         'configuration?tab=settings': 'Settings',
@@ -31,7 +34,8 @@
     };
     // A plugin's own web page, opened from the in-game Plugins window: plugin/<id>/web/ or extensions/<id>/web/.
     const PLUGIN_PAGE = /^(?:plugin|extensions)\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/web\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)?\?synth_embed=1$/;
-    // Profiles accept a numeric record; the NPC editor accepts one placed NPC, both checked by the plugin first.
+    // Profiles accept a numeric record; the NPC editor accepts one placed NPC; Player accepts playthrough.
+    const PLAYER_WITH_PLAYTHROUGH = /^(configuration\?tab=player&ingame=1(?:&diary=1)?)&playthrough=[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
     const RECORDS = [
         [/^\?section=roleplay&tab=diaries#narrator(?:\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}){2}$/, '?section=roleplay&tab=diaries#narrator'],
         [/^configuration\?tab=profiles&profile=[1-9][0-9]{0,19}$/, 'configuration?tab=profiles'],
@@ -62,6 +66,7 @@
             !['open', 'closed'].includes(state.status) || older(state.opening)) return;
         if (state.status === 'open' && state.opening === opening) return;
         opening = state.opening;
+        fallbackSent = false;
         clearFrame();
         status.classList.remove('is-title');
         retired = state.status === 'closed';
@@ -74,6 +79,8 @@
         try { url = new URL(state.url); } catch (_) { status.textContent = 'Check the SYNTH Server Address.'; return; }
         const at = url.pathname.lastIndexOf('/ui/');
         let page = at < 0 ? null : url.pathname.slice(at + 4) + url.search + url.hash;
+        const playerMatch = page === null ? null : PLAYER_WITH_PLAYTHROUGH.exec(page);
+        if (playerMatch) page = playerMatch[1];
         const record = page === null ? null : RECORDS.find(([pattern]) => pattern.test(page));
         if (record) page = record[1];
         const title = page !== null && Object.prototype.hasOwnProperty.call(PAGES, page)
@@ -84,19 +91,15 @@
             return;
         }
         const current = opening;
-        // Each opening is a new document: keep its frame on the server's own origin, so a link in a server page
-        // cannot take the frame to another site.
-        const lock = document.createElement('meta');
-        lock.httpEquiv = 'Content-Security-Policy';
-        lock.content = 'frame-src ' + url.origin;
-        document.head.append(lock);
+        root.classList.toggle('player-browser', Boolean(playerMatch) ||
+            page === 'configuration?tab=player&ingame=1' || page === 'configuration?tab=player&ingame=1&diary=1');
         frame = document.createElement('iframe');
         frame.title = 'SYNTH ' + title;
         frame.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-modals');
         frame.referrerPolicy = 'no-referrer';
         frame.addEventListener('load', () => {
             // A frame load does not prove HTTP success; error pages also fire this event.
-            if (!retired && current === opening) {
+            if (!retired && current === opening && !fallbackSent) {
                 status.textContent = title;
                 status.classList.add('is-title');
             }
@@ -104,6 +107,19 @@
         frame.src = url.href;
         slot.append(frame);
     };
+
+    // If the embedded browser's injected CSP refuses framing the local server, ask native to open the system browser.
+    window.addEventListener('securitypolicyviolation', event => {
+        if (retired || fallbackSent || !frame) return;
+        const directive = String(event.violatedDirective || event.effectiveDirective || '');
+        if (!directive.startsWith('frame-src') && !directive.startsWith('child-src')) return;
+        fallbackSent = true;
+        status.textContent = 'Opening in your system browser...';
+        status.classList.remove('is-title');
+        if (typeof window.synthBrowserCommand === 'function') {
+            window.synthBrowserCommand(JSON.stringify({action: 'fallback', opening}));
+        }
+    });
 
     // The parent cannot inspect cross-origin drafts, so every close asks before destroying them.
     function askClose() {
@@ -136,7 +152,7 @@
     document.addEventListener('keydown', event => {
         // Keys pressed inside the server page do not reach the shell; the Close button stays available.
         if (root.hidden) return;
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             if (confirm.hidden) askClose(); else keepOpen();
         } else if (!confirm.hidden && event.key === 'Tab') {
