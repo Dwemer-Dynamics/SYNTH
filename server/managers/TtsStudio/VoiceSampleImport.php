@@ -39,11 +39,22 @@ final class VoiceSampleImport
                     @chmod($dataDir, 0750);
                 }
             }
-            @chmod($voiceDir, 0750);
+            if (!is_link($voiceDir) && is_dir($voiceDir)) {
+                @chmod($voiceDir, 0750);
+            }
             $wav = $voiceDir . '/' . $voice . '.wav';
             $lock = fopen($voiceDir . '/.' . $voice . '.lock', 'c');
             if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) throw new \RuntimeException('This voice is already being imported; retry shortly', 423);
             $available = is_file($wav) && filesize($wav) > 44;
+            if ($available) {
+                if (!is_link($wav) && is_file($wav)) {
+                    @chmod($wav, 0640);
+                }
+                $existingSidecar = $voiceDir . '/' . $voice . '.json';
+                if (!is_link($existingSidecar) && is_file($existingSidecar)) {
+                    @chmod($existingSidecar, 0640);
+                }
+            }
             $probe = $metadata['mode'] === 'probe';
             if ($probe && !$available) throw new \RuntimeException('Voice sample not found', 404);
 

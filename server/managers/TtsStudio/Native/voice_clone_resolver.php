@@ -16,7 +16,9 @@ function synth_voice_clone_snapshot(string $sample, string $root): ?array
     $dataDir = $rootPath . DIRECTORY_SEPARATOR . 'data';
     $tmpDir = $dataDir . DIRECTORY_SEPARATOR . 'tmp';
     $directory = $tmpDir . DIRECTORY_SEPARATOR . 'voice_uploads';
+    if (is_link($directory)) return null;
     if (!is_dir($directory) && !@mkdir($directory, 0750, true) && !is_dir($directory)) return null;
+    if (is_link($directory)) return null;
     $directoryPath = realpath($directory);
     if ($directoryPath === false || !str_starts_with($directoryPath, $rootPath . DIRECTORY_SEPARATOR)) return null;
     // Explicitly enforce group traversal/read bits so Apache umask 0077 never blocks audiocpp (group www-data).
@@ -29,14 +31,13 @@ function synth_voice_clone_snapshot(string $sample, string $root): ?array
     if (!is_link($tmpDir) && is_dir($tmpDir)) {
         @chmod($tmpDir, 0750);
     }
-    if (!is_link($directoryPath)) {
+    if (!is_link($directory) && is_dir($directoryPath)) {
         @chmod($directoryPath, 0750);
     }
     $snapshot = $directoryPath . DIRECTORY_SEPARATOR . $hash . '.wav';
     if (is_link($snapshot)) return null;
     try {
         synth_media_publish_file($snapshot, $bytes, 0640);
-        @chmod($snapshot, 0640);
         if (!hash_equals($hash, strval(@hash_file('sha256', $snapshot)))) return null;
     } catch (SynthMediaException $error) {
         return null;

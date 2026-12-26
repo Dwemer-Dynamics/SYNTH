@@ -954,7 +954,9 @@ final class PendingSpeech
         }
         if ($this->transferError !== null || $this->statusCode < 200 || $this->statusCode >= 300 || $this->body === '') {
             $this->error = $this->transferError ?? ('HTTP ' . $this->statusCode);
-            if ($this->statusCode >= 400 || $this->transferError !== null) {
+            if ($this->statusCode >= 400
+                || ($this->transferError !== null
+                    && !($this->statusCode >= 200 && $this->statusCode < 300 && str_starts_with($this->body, 'RIFF')))) {
                 $this->lastFailureDetail = self::sanitizeFailureSnippet($this->body);
             }
             $this->body = '';
