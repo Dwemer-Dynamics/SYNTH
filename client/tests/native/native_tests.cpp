@@ -4,6 +4,7 @@
 #include "client/automatic_activation.hpp"
 #include "client/connection_notice.hpp"
 #include "client/menu_bridge_codec.hpp"
+#include "client/menu_panels.hpp"
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -4608,6 +4609,249 @@ void test_p6_client_dialogue_parity() {
     }
 }
 
+void test_p7b_menu_pause_and_afterglow() {
+    using namespace synth;
+    using namespace std::chrono_literals;
+
+    // 1. Untargeted Scene Note parity: MenuBridge + MenuBridgeCodec + MenuPanels allow
+    //    standingNoteRead / standingNoteSave / standingNoteClear with empty group_ (rid=1 and rid=0),
+    //    while preserving strict rid==1 enforcement when group_ is non-empty.
+    {
+        core::CancellationSource session{core::RuntimeGeneration::initial()};
+        const auto t0 = core::SnapshotClock::now();
+        core::WorldState world{"Sanctuary Hills", "SanctuaryExt", "Commonwealth", "Clear", false, 100};
+        world.scene = core::SceneIdentity{0x0000DD77U, 0x0000003CU, "Fallout4.esm", "Fallout4.esm"};
+        const core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:p7b"};
+        const core::ActorSnapshot marcy{
+            0x0001A4DAU, "Marcy Long", {300, 0, 0}, "Fallout4.esm", "save:p7b", true, false, false, false, false, 10,
+            "HumanRace", "female", "FemaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "normal", false, 0.0, false, false, false, std::nullopt, 0x00019FD9U, "Fallout4.esm"};
+        auto snap = std::make_shared<core::RuntimeSnapshot>(
+            core::Game::fallout4, core::RuntimeVariant::flat, session.token().generation(), 1, t0,
+            core::WorldPose{{0, 0, 0}, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})},
+            std::nullopt, std::nullopt, std::nullopt, player, std::vector<core::ActorSnapshot>{marcy},
+            100, world);
+
+        struct FakeActorRow {
+            std::string form_id, origin_plugin, base_form_id, base_origin_plugin, runtime_actor_id;
+        };
+        struct FakeReceipt {
+            core::RuntimeGeneration generation{core::RuntimeGeneration::initial()};
+            std::uint64_t sequence{1};
+            std::string session_id{"sess:p7b"};
+            std::string context_request_id{"ctx:1"};
+            std::string playthrough_id{"save:p7b"};
+            std::optional<core::SceneIdentity> scene;
+            std::vector<FakeActorRow> actors;
+        };
+        auto receipt = std::make_shared<const FakeReceipt>(FakeReceipt{
+            session.token().generation(), 1, "sess:p7b", "ctx:1", "save:p7b", world.scene, {}});
+
+        // 1a. Untargeted chat (empty rows) grants Scene Note capabilities and accepts rid=1 (menu.js) and rid=0.
+        client::MenuBridgeCodec codec;
+        CHECK(codec.ready(R"({"version":1,"action":"ready","nonce":"n1","page":"1-2-3-4"})", "n1"));
+        client::MenuBridgeCodec::Permissions perms{};
+        perms.chat = perms.send = perms.controls = perms.advanced = true;
+        perms.read_note = perms.save_note = perms.clear_note = true;
+        const auto opened = codec.open(*snap, session.token(), "tok1", {}, perms, true);
+        CHECK(!opened.empty());
+        const auto wheel_opening = codec.opening();
+        const auto make_cmd = [&](std::uint64_t opening_serial, std::uint64_t req, std::string_view action,
+                                  std::string_view extra = {}) {
+            std::string out = R"({"version":1,"page":"1-2-3-4","token":"tok1","generation":")" +
+                std::to_string(session.token().generation().value()) +
+                R"(","opening":")" + std::to_string(opening_serial) +
+                R"(","request":)" + std::to_string(req) +
+                R"(,"action":")" + std::string{action} + R"(")";
+            if (!extra.empty()) {
+                out.push_back(',');
+                out.append(extra);
+            }
+            out.push_back('}');
+            return out;
+        };
+        const auto to_chat = codec.command(*snap, make_cmd(wheel_opening.serial, 1, "chat"));
+        CHECK(to_chat.receive.size() >= 2);
+        CHECK(to_chat.receive[0].find("standingNoteRead") != std::string::npos);
+        CHECK(to_chat.receive[0].find("standingNoteSave") != std::string::npos);
+        CHECK(to_chat.receive[0].find("standingNoteClear") != std::string::npos);
+        const auto chat_opening = codec.opening();
+
+        // Out-of-range rid=2 or missing rid is rejected.
+        CHECK(!codec.command(*snap, make_cmd(chat_opening.serial, 2, "standingNoteRead", R"("rid":2)")).dispatch.has_value());
+        CHECK(!codec.command(*snap, make_cmd(chat_opening.serial, 3, "standingNoteRead")).dispatch.has_value());
+
+        // rid=1 (as sent by menu.js) produces a valid row=0 ticket and dispatches through MenuPanels!
+        const auto read_ev = codec.command(*snap, make_cmd(chat_opening.serial, 4, "standingNoteRead", R"("rid":1)"));
+        CHECK(read_ev.dispatch.has_value());
+        CHECK(read_ev.dispatch->command.action == core::MenuBridge::Action::read_note);
+        CHECK(read_ev.dispatch->command.row == 0U);
+        CHECK(read_ev.dispatch->actor.form == 0U);
+
+        using Panels = client::MenuPanels<std::shared_ptr<const FakeReceipt>>;
+        Panels panels;
+        std::shared_ptr<Panels::Work> captured_work;
+        const auto disp_reply = panels.dispatch(codec, snap, *read_ev.dispatch, session.token(), receipt,
+            [&](std::shared_ptr<Panels::Work> work) {
+                captured_work = std::move(work);
+                return true;
+            });
+        CHECK(disp_reply.empty() && captured_work != nullptr);
+        captured_work->run([&] { return receipt; },
+            [](std::string_view, std::string) { return std::pair<int, std::string>{200, ""}; },
+            [](std::string_view type, std::string_view, const auto&) {
+                CHECK(type == "scene.note.read");
+                return std::pair<int, std::string>{200, R"({"ok":true,"type":"scene.note","text":"Rainy night in Sanctuary","expires_in":3600})"};
+            });
+        CHECK(panels.due());
+        const auto read_reply = panels.poll(codec, *snap, receipt);
+        CHECK(read_reply.find("Rainy night in Sanctuary") != std::string::npos);
+
+        // Save with rid=0 succeeds after read.
+        const auto save_ev = codec.command(*snap, make_cmd(chat_opening.serial, 5, "standingNoteSave",
+                                                           R"("rid":0,"text":"Radstorm rolling in")"));
+        CHECK(save_ev.dispatch.has_value());
+        CHECK(save_ev.dispatch->command.action == core::MenuBridge::Action::save_note);
+        CHECK(save_ev.dispatch->command.row == 0U);
+        captured_work.reset();
+        CHECK(panels.dispatch(codec, snap, *save_ev.dispatch, session.token(), receipt,
+            [&](std::shared_ptr<Panels::Work> work) {
+                captured_work = std::move(work);
+                return true;
+            }).empty() && captured_work != nullptr);
+        captured_work->run([&] { return receipt; },
+            [](std::string_view, std::string) { return std::pair<int, std::string>{200, ""}; },
+            [](std::string_view type, std::string_view text, const auto&) {
+                CHECK(type == "scene.note.save" && text == "Radstorm rolling in");
+                return std::pair<int, std::string>{200, R"({"ok":true,"type":"scene.note","text":"Radstorm rolling in","expires_in":3600})"};
+            });
+        const auto save_reply = panels.poll(codec, *snap, receipt);
+        CHECK(save_reply.find("Radstorm rolling in") != std::string::npos);
+
+        // Clear with rid=1 succeeds after save.
+        const auto clear_ev = codec.command(*snap, make_cmd(chat_opening.serial, 6, "standingNoteClear", R"("rid":1)"));
+        CHECK(clear_ev.dispatch.has_value());
+        CHECK(clear_ev.dispatch->command.action == core::MenuBridge::Action::clear_note);
+        CHECK(clear_ev.dispatch->command.row == 0U);
+        captured_work.reset();
+        CHECK(panels.dispatch(codec, snap, *clear_ev.dispatch, session.token(), receipt,
+            [&](std::shared_ptr<Panels::Work> work) {
+                captured_work = std::move(work);
+                return true;
+            }).empty() && captured_work != nullptr);
+        captured_work->run([&] { return receipt; },
+            [](std::string_view, std::string) { return std::pair<int, std::string>{200, ""}; },
+            [](std::string_view type, std::string_view, const auto&) {
+                CHECK(type == "scene.note.clear");
+                return std::pair<int, std::string>{200, R"({"ok":true,"type":"scene.note","text":null,"expires_in":0})"};
+            });
+        const auto clear_reply = panels.poll(codec, *snap, receipt);
+        CHECK(clear_reply.find(R"("status":"ready")") != std::string::npos);
+
+        // 1b. Targeted chat (non-empty rows) still requires rid=1 and rejects rid=0.
+        client::MenuBridgeCodec targeted_codec;
+        CHECK(targeted_codec.ready(R"({"version":1,"action":"ready","nonce":"n2","page":"1-2-3-4"})", "n2"));
+        const std::vector<client::MenuBridgeCodec::Row> rows{{0x0001A4DAU, "Marcy Long", "", true, 300}};
+        CHECK(!targeted_codec.open(*snap, session.token(), "tok1", rows, perms, true).empty());
+        const auto t_wheel = targeted_codec.opening();
+        CHECK(!targeted_codec.command(*snap, make_cmd(t_wheel.serial, 1, "chat")).receive.empty());
+        const auto t_chat = targeted_codec.opening();
+        CHECK(!targeted_codec.command(*snap, make_cmd(t_chat.serial, 2, "standingNoteRead", R"("rid":0)")).dispatch.has_value());
+        const auto t_read = targeted_codec.command(*snap, make_cmd(t_chat.serial, 3, "standingNoteRead", R"("rid":1)"));
+        CHECK(t_read.dispatch.has_value() && t_read.dispatch->command.row == 1U);
+    }
+
+    // 2. AutoPortraits retry_without_penalty: menu-induced stale invalidations never burn MAX_ATTEMPTS
+    //    and retry promptly (3s) instead of waiting AUTOMATIC_PAUSE (15s).
+    {
+        client::AutoPortraits portraits;
+        const auto t0 = core::SnapshotClock::now();
+        portraits.enable(true, t0);
+        core::CancellationSource session{core::RuntimeGeneration::initial()};
+        core::WorldState world{"Sanctuary Hills", "SanctuaryExt", "Commonwealth", "Clear", false, 100};
+        const core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:p7b"};
+        const core::ActorSnapshot marcy{
+            0x0001A4DAU, "Marcy Long", {300, 0, 0}, "Fallout4.esm", "save:p7b", true, false, false, false, false, 10,
+            "HumanRace", "female", "FemaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "normal", false, 0.0, false, false, false, std::nullopt, 0x00019FD9U, "Fallout4.esm"};
+        const core::RuntimeSnapshot snap{
+            core::Game::fallout4, core::RuntimeVariant::flat, session.token().generation(), 1, t0,
+            core::WorldPose{{0, 0, 0}, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})},
+            std::nullopt, std::nullopt, std::nullopt, player, {marcy}, 100, world};
+
+        auto chk = portraits.observe(snap, t0, session.token());
+        CHECK(chk && chk->actor.form == 0x0001A4DAU);
+        chk->mark_missing(false);
+        CHECK(!portraits.observe(snap, t0 + 1s, session.token()));
+
+        // Simulate 5 consecutive menu-open stale interruptions: must NEVER exhaust MAX_ATTEMPTS=3.
+        auto now = t0 + 20s;
+        for (int i = 0; i < 5; ++i) {
+            const auto cand = portraits.next_render_candidate(snap, now, session.token(), true);
+            CHECK(cand && cand->actor.form == 0x0001A4DAU);
+            portraits.finish_render(cand->key, false, {}, now, true);
+            // Not ready after 1s, ready after 4s (much faster than 15s AUTOMATIC_PAUSE).
+            CHECK(!portraits.next_render_candidate(snap, now + 1s, session.token(), true).has_value());
+            now += 4s;
+        }
+        const auto final_cand = portraits.next_render_candidate(snap, now, session.token(), true);
+        CHECK(final_cand && final_cand->actor.form == 0x0001A4DAU);
+        portraits.finish_render(final_cand->key, true, "img-marcy", now);
+        CHECK(portraits.image_for(final_cand->key) == "img-marcy");
+    }
+
+#if defined(_WIN32)
+    // 3. IsolatedPortrait multi-chunk AssetPipe draining: up to 12 polls within 3ms budget per frame,
+    //    early exit on ready/failed/stale, and 20s default timeout.
+    {
+        using IP = client::IsolatedPortrait;
+        static_assert(IP::default_timeout_ms == 20000);
+        static_assert(IP::default_max_polls_per_frame == 12);
+        static_assert(IP::default_poll_budget == 3ms);
+
+        // Drains 10 pending chunks and finishes ready in a SINGLE frame.
+        std::size_t calls = 0;
+        const auto t_start = std::chrono::steady_clock::now();
+        auto clock_now = t_start;
+        const auto fake_now = [&] { return clock_now; };
+        const auto r1 = IP::drain_polls([&] {
+            ++calls;
+            clock_now += 100us;
+            return calls == 10 ? IP::State::ready : IP::State::pending;
+        }, 12, 3ms, fake_now);
+        CHECK(r1 == IP::State::ready && calls == 10);
+
+        // Caps at max_polls=12 when still pending within budget.
+        calls = 0;
+        clock_now = t_start;
+        const auto r2 = IP::drain_polls([&] {
+            ++calls;
+            clock_now += 100us;
+            return IP::State::pending;
+        }, 12, 3ms, fake_now);
+        CHECK(r2 == IP::State::pending && calls == 12);
+
+        // Stops early when time budget (3ms) is reached.
+        calls = 0;
+        clock_now = t_start;
+        const auto r3 = IP::drain_polls([&] {
+            ++calls;
+            clock_now += 1ms;
+            return IP::State::pending;
+        }, 12, 3ms, fake_now);
+        CHECK(r3 == IP::State::pending && calls == 3);
+
+        // Stops immediately on failed or stale.
+        calls = 0;
+        const auto r4 = IP::drain_polls([&] {
+            ++calls;
+            return calls == 2 ? IP::State::stale : IP::State::pending;
+        }, 12, 3ms, fake_now);
+        CHECK(r4 == IP::State::stale && calls == 2);
+    }
+#endif
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -4639,6 +4883,7 @@ int main() {
         test_p5_saves_popups_rollback_uuid_and_confirmation();
         test_p5_convo_portraits_and_guards();
         test_p6_client_dialogue_parity();
+        test_p7b_menu_pause_and_afterglow();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

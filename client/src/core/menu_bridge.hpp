@@ -279,8 +279,10 @@ public:
     [[nodiscard]] std::optional<Ticket> begin(const RuntimeSnapshot& now, const Command& cmd) {
         if (!chat_ || cmd.opening != opening_ || cmd.request <= last_request_) return {};
         last_request_ = cmd.request;
-        // Only narrator and untargeted_send use row zero, and only in the chat with no NPC rows; every row action needs an NPC.
-        const bool nobody = cmd.action == Action::narrator || cmd.action == Action::untargeted_send;
+        // narrator, untargeted_send, and untargeted standing notes use row zero when opened with no NPC rows.
+        const bool note = cmd.action == Action::read_note || cmd.action == Action::save_note || cmd.action == Action::clear_note;
+        const bool nobody = cmd.action == Action::narrator || cmd.action == Action::untargeted_send ||
+            (note && rows_.empty());
         if (nobody != !cmd.row || !(nobody ? current(now, cmd.opening) : current(now, cmd.opening, cmd.row)) || write_)
             return {};
 
@@ -297,13 +299,13 @@ public:
             break;
         case Action::save_note:
             // The host decoder supplies valid UTF-8. Count code points, not bytes.
-            if (cmd.row != 1 || !plain || !valid_text(cmd.text, ChatPanel::NOTE_LIMIT * 4) ||
+            if (cmd.row != (rows_.empty() ? 0U : 1U) || !plain || !valid_text(cmd.text, ChatPanel::NOTE_LIMIT * 4) ||
                 std::ranges::count_if(cmd.text, [](unsigned char c) { return (c & 0xC0) != 0x80; }) >
                     static_cast<std::ptrdiff_t>(ChatPanel::NOTE_LIMIT)) return {};
             break;
         case Action::read_note:
         case Action::clear_note:
-            if (cmd.row != 1 || !plain || !cmd.text.empty()) return {};
+            if (cmd.row != (rows_.empty() ? 0U : 1U) || !plain || !cmd.text.empty()) return {};
             break;
         case Action::read_profile:
             if (!plain || !cmd.text.empty()) return {};
