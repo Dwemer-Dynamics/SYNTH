@@ -911,23 +911,7 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
 #if defined(SYNTH_WITH_F4SEVR)
         return {runtime::RuntimeActionStatus::unsupported_runtime, "Interact Recipe requires the flat adapter"};
 #else
-    {
-        if (request.recipe_steps.empty() || request.recipe_steps.size() > 5) {
-            return {runtime::RuntimeActionStatus::rejected, "Interact Recipe requires 1 to 5 steps"};
-        }
-        for (std::size_t idx = 0; idx < request.recipe_steps.size(); ++idx) {
-            const auto& step = request.recipe_steps[idx];
-            const auto* spec = runtime::find_interact_effect(step.effect);
-            if (!spec || !runtime::valid_interact_value(*spec, static_cast<double>(step.value)) ||
-                !runtime::valid_interact_duration(*spec, step.duration) ||
-                !runtime::valid_interact_direction(*spec, step.direction) ||
-                !runtime::valid_interact_axis(*spec, step.axis) ||
-                std::ranges::any_of(step.needs, [idx](std::size_t dep) { return dep >= idx; })) {
-                return {runtime::RuntimeActionStatus::rejected, "Interact Recipe step failed validation"};
-            }
-        }
         return FlatInteractRecipe::apply(*actor, request);
-    }
 #endif
     case runtime::RuntimeActionName::sheathe_weapon:
         if (actor->IsDead(false) || actor->IsDisabled()) {

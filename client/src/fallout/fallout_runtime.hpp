@@ -18,7 +18,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -85,7 +84,7 @@ enum class RuntimeActionName : unsigned char {
     move_to,
     // A SYNTH order: follow one named nearby actor (form = that actor's FormID), never the player.
     follow_actor,
-    // Interact Recipe (recipe_steps): runs 1 to 5 validated Fallout 4 Interact effects on the NPC and reports each step; flat only.
+    // Interact Recipe (recipe_steps): restores the NPC's own Health, crippled limbs, or Rads and reports each step; flat only.
     interact_recipe,
     // Release any held SYNTH order for the NPC (flat + VR; allowed in group orders and wordless replies).
     end_order,
@@ -97,169 +96,6 @@ enum class RuntimeActionName : unsigned char {
     enter_power_armor,
     exit_power_armor,
 };
-
-enum class InteractEffectId : std::uint8_t {
-    // Restorative / Survival
-    heal,
-    restore_limbs,
-    restore_ap,
-    cure_rads,
-    add_rads,
-    neutralize_poison,
-    extinguish,
-    // Damage / Elemental / Combat
-    injure,
-    poison,
-    burning,
-    shock,
-    frost,
-    drain_ap,
-    absorb_health,
-    absorb_ap,
-    stagger,
-    knockdown,
-    paralysis,
-    release_paralysis,
-    kill,
-    // Buffs / Debuffs
-    slow,
-    haste,
-    fortify_armor,
-    weaken_armor,
-    fortify_weapon,
-    weaken_weapon,
-    // AI / Behavioral / Social
-    calm,
-    fear,
-    frenzy,
-    // Equipment / Physical
-    disarm,
-    unequip,
-    push,
-    rotate,
-    move,
-    observe,
-};
-
-enum class InteractEffectCategory : std::uint8_t {
-    restorative,
-    combat,
-    buff_debuff,
-    social_ai,
-    equipment,
-    physical,
-};
-
-struct InteractEffectSpec final {
-    InteractEffectId id;
-    std::string_view name;
-    float min_value;
-    float max_value;
-    bool whole;
-    InteractEffectCategory category;
-    bool allow_hostile;
-    bool timed;
-    bool directional;
-    bool axial;
-};
-
-inline constexpr std::uint32_t kInteractMaxDuration = 60U;
-
-inline constexpr std::array<std::string_view, 9> kInteractDirections{
-    "", "toward", "away", "up", "left", "right", "forward", "back", "down",
-};
-
-inline constexpr std::array<std::string_view, 4> kInteractAxes{
-    "", "x", "y", "z",
-};
-
-// Fallout 4 Interact effect catalog mirrored 1:1 with server/managers/InteractManager/InteractEffects.php.
-inline constexpr std::array<InteractEffectSpec, 35> kInteractEffects{{
-    // Restorative / Survival
-    {InteractEffectId::heal, "heal", 1.0F, 100.0F, false, InteractEffectCategory::restorative, false, false, false, false},
-    {InteractEffectId::restore_limbs, "restore_limbs", 1.0F, 100.0F, false, InteractEffectCategory::restorative, false, false, false, false},
-    {InteractEffectId::restore_ap, "restore_ap", 1.0F, 100.0F, false, InteractEffectCategory::restorative, false, false, false, false},
-    {InteractEffectId::cure_rads, "cure_rads", 1.0F, 100.0F, false, InteractEffectCategory::restorative, false, false, false, false},
-    {InteractEffectId::add_rads, "add_rads", 1.0F, 100.0F, false, InteractEffectCategory::restorative, true, false, false, false},
-    {InteractEffectId::neutralize_poison, "neutralize_poison", 0.0F, 0.0F, true, InteractEffectCategory::restorative, false, false, false, false},
-    {InteractEffectId::extinguish, "extinguish", 0.0F, 0.0F, true, InteractEffectCategory::restorative, false, false, false, false},
-    // Damage / Elemental / Combat
-    {InteractEffectId::injure, "injure", 1.0F, 100.0F, false, InteractEffectCategory::combat, true, false, false, false},
-    {InteractEffectId::poison, "poison", 1.0F, 10.0F, false, InteractEffectCategory::combat, true, true, false, false},
-    {InteractEffectId::burning, "burning", 1.0F, 10.0F, false, InteractEffectCategory::combat, true, true, false, false},
-    {InteractEffectId::shock, "shock", 1.0F, 10.0F, false, InteractEffectCategory::combat, true, true, false, false},
-    {InteractEffectId::frost, "frost", 1.0F, 10.0F, false, InteractEffectCategory::combat, true, true, false, false},
-    {InteractEffectId::drain_ap, "drain_ap", 1.0F, 10.0F, false, InteractEffectCategory::combat, true, true, false, false},
-    {InteractEffectId::absorb_health, "absorb_health", 1.0F, 10.0F, false, InteractEffectCategory::combat, true, true, false, false},
-    {InteractEffectId::absorb_ap, "absorb_ap", 1.0F, 10.0F, false, InteractEffectCategory::combat, true, true, false, false},
-    {InteractEffectId::stagger, "stagger", 0.0F, 1.0F, false, InteractEffectCategory::combat, true, false, false, false},
-    {InteractEffectId::knockdown, "knockdown", 1.0F, 1.0F, true, InteractEffectCategory::combat, true, false, false, false},
-    {InteractEffectId::paralysis, "paralysis", 1.0F, 1.0F, true, InteractEffectCategory::combat, true, true, false, false},
-    {InteractEffectId::release_paralysis, "release_paralysis", 0.0F, 0.0F, true, InteractEffectCategory::combat, false, false, false, false},
-    {InteractEffectId::kill, "kill", 0.0F, 0.0F, true, InteractEffectCategory::combat, true, false, false, false},
-    // Buffs / Debuffs
-    {InteractEffectId::slow, "slow", 1.0F, 50.0F, false, InteractEffectCategory::buff_debuff, true, true, false, false},
-    {InteractEffectId::haste, "haste", 1.0F, 50.0F, false, InteractEffectCategory::buff_debuff, false, true, false, false},
-    {InteractEffectId::fortify_armor, "fortify_armor", 1.0F, 100.0F, false, InteractEffectCategory::buff_debuff, false, true, false, false},
-    {InteractEffectId::weaken_armor, "weaken_armor", 1.0F, 100.0F, false, InteractEffectCategory::buff_debuff, true, true, false, false},
-    {InteractEffectId::fortify_weapon, "fortify_weapon", 1.0F, 50.0F, false, InteractEffectCategory::buff_debuff, false, true, false, false},
-    {InteractEffectId::weaken_weapon, "weaken_weapon", 1.0F, 50.0F, false, InteractEffectCategory::buff_debuff, true, true, false, false},
-    // AI / Behavioral / Social
-    {InteractEffectId::calm, "calm", 1.0F, 100.0F, false, InteractEffectCategory::social_ai, true, true, false, false},
-    {InteractEffectId::fear, "fear", 1.0F, 100.0F, false, InteractEffectCategory::social_ai, true, true, false, false},
-    {InteractEffectId::frenzy, "frenzy", 1.0F, 100.0F, false, InteractEffectCategory::social_ai, true, true, false, false},
-    // Equipment / Physical
-    {InteractEffectId::disarm, "disarm", 0.0F, 1.0F, true, InteractEffectCategory::equipment, true, false, false, false},
-    {InteractEffectId::unequip, "unequip", 1.0F, 100.0F, true, InteractEffectCategory::equipment, true, false, false, false},
-    {InteractEffectId::push, "push", 1.0F, 10.0F, false, InteractEffectCategory::physical, true, false, true, false},
-    {InteractEffectId::rotate, "rotate", -180.0F, 180.0F, false, InteractEffectCategory::physical, true, false, false, true},
-    {InteractEffectId::move, "move", 1.0F, 256.0F, false, InteractEffectCategory::physical, true, false, true, false},
-    {InteractEffectId::observe, "observe", 0.0F, 0.0F, true, InteractEffectCategory::physical, true, false, false, false},
-}};
-
-[[nodiscard]] constexpr const InteractEffectSpec* find_interact_effect(std::string_view name) noexcept {
-    for (const auto& spec : kInteractEffects) {
-        if (spec.name == name) return &spec;
-    }
-    return nullptr;
-}
-
-[[nodiscard]] constexpr const InteractEffectSpec* find_interact_effect(InteractEffectId id) noexcept {
-    for (const auto& spec : kInteractEffects) {
-        if (spec.id == id) return &spec;
-    }
-    return nullptr;
-}
-
-[[nodiscard]] inline bool valid_interact_value(const InteractEffectSpec& spec, double value) noexcept {
-    if (!std::isfinite(value)) return false;
-    if (value < static_cast<double>(spec.min_value) || value > static_cast<double>(spec.max_value)) return false;
-    if (spec.whole && std::floor(value) != value) return false;
-    return true;
-}
-
-[[nodiscard]] constexpr bool valid_interact_duration(const InteractEffectSpec& spec, std::uint32_t duration) noexcept {
-    if (duration == 0U) return true;
-    return spec.timed && duration <= kInteractMaxDuration;
-}
-
-[[nodiscard]] constexpr bool valid_interact_direction(const InteractEffectSpec& spec, std::string_view direction) noexcept {
-    if (direction.empty()) return true;
-    if (!spec.directional) return false;
-    for (const auto allowed : kInteractDirections) {
-        if (!allowed.empty() && allowed == direction) return true;
-    }
-    return false;
-}
-
-[[nodiscard]] constexpr bool valid_interact_axis(const InteractEffectSpec& spec, std::string_view axis) noexcept {
-    if (axis.empty()) return true;
-    if (!spec.axial) return false;
-    for (const auto allowed : kInteractAxes) {
-        if (!allowed.empty() && allowed == axis) return true;
-    }
-    return false;
-}
 
 enum class RuntimeActionStatus : unsigned char {
     succeeded,
@@ -361,15 +197,11 @@ struct RuntimeActionRequest final {
         bool recipient_teammate;
     };
     std::optional<SelectedStack> selected_stack{};
-    // interact_recipe only: 1 to 5 validated Fallout 4 steps in order. A step runs only when every earlier step it needs applied.
+    // interact_recipe only: 1 to 5 steps in order. A step runs only when every earlier step it needs applied.
     struct RecipeStep {
-        using Effect = InteractEffectId;
-        InteractEffectId effect{InteractEffectId::observe};
+        enum class Effect : unsigned char { heal, restore_limbs, cure_rads } effect{};
         float value{};
-        std::vector<std::size_t> needs{};
-        std::uint32_t duration{};
-        std::string direction{};
-        std::string axis{};
+        std::vector<std::size_t> needs;
     };
     std::vector<RecipeStep> recipe_steps{};
     // go_through / travel_to: chosen door name or destination label, and travel_to anywhere flag.

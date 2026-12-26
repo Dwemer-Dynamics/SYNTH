@@ -48,13 +48,7 @@ final class InteractCompositions
     public const EDITABLE_FIELDS = ['enabled', 'label', 'failure_narration', 'steps'];
 
     /** @var list<string> */
-    private const REQUIRED_STEP_FIELDS = ['effect', 'value', 'requires', 'narration', 'failure_narration'];
-
-    /** @var list<string> */
-    private const OPTIONAL_STEP_FIELDS = ['duration', 'direction', 'axis'];
-
-    /** @var list<string> */
-    public const STEP_FIELDS = ['effect', 'value', 'requires', 'narration', 'failure_narration', 'duration', 'direction', 'axis'];
+    private const STEP_FIELDS = ['effect', 'value', 'requires', 'narration', 'failure_narration'];
 
     /** @var list<string> */
     private const TARGETS = ['living'];
@@ -146,7 +140,7 @@ final class InteractCompositions
             if (is_string($named) && InteractEffects::definition($named) === null) {
                 return 'unknown_effect';
             }
-            $stepKeys = self::keys($step, ['effect', 'value', 'requires', 'alive', 'narration', 'failure_narration'], self::OPTIONAL_STEP_FIELDS);
+            $stepKeys = self::keys($step, ['effect', 'value', 'requires', 'alive', 'narration', 'failure_narration'], []);
             if ($stepKeys !== null) {
                 return $stepKeys;
             }
@@ -176,36 +170,6 @@ final class InteractCompositions
             if ($step['alive'] !== $definition['alive']) {
                 return 'alive_mismatch';
             }
-            $duration = 0;
-            if (array_key_exists('duration', $step)) {
-                if (!is_int($step['duration']) || $step['duration'] < 0 || $step['duration'] > InteractEffects::MAX_DURATION) {
-                    return 'invalid_duration';
-                }
-                if ($step['duration'] > 0 && !$definition['timed']) {
-                    return 'invalid_duration';
-                }
-                $duration = $step['duration'];
-            }
-            $direction = '';
-            if (array_key_exists('direction', $step)) {
-                if (!is_string($step['direction']) || !in_array($step['direction'], InteractEffects::DIRECTIONS, true)) {
-                    return 'invalid_direction';
-                }
-                if ($step['direction'] !== '' && !$definition['directional']) {
-                    return 'invalid_direction';
-                }
-                $direction = $step['direction'];
-            }
-            $axis = '';
-            if (array_key_exists('axis', $step)) {
-                if (!is_string($step['axis']) || !in_array($step['axis'], InteractEffects::AXES, true)) {
-                    return 'invalid_axis';
-                }
-                if ($step['axis'] !== '' && !$definition['axial']) {
-                    return 'invalid_axis';
-                }
-                $axis = $step['axis'];
-            }
             $requires = self::requires($step['requires'], $index);
             if (is_string($requires)) {
                 return $requires;
@@ -221,9 +185,6 @@ final class InteractCompositions
                 'value' => $value,
                 'requires' => $requires,
                 'alive' => $step['alive'],
-                'duration' => $duration,
-                'direction' => $direction,
-                'axis' => $axis,
                 'narration' => $success,
                 'failure_narration' => $stepFailure,
             ];
@@ -675,7 +636,7 @@ final class InteractCompositions
             if (!is_array($step) || array_is_list($step)) {
                 return 'invalid_override';
             }
-            if (array_diff(array_keys($step), self::STEP_FIELDS) !== [] || array_diff(self::REQUIRED_STEP_FIELDS, array_keys($step)) !== []) {
+            if (array_diff(array_keys($step), self::STEP_FIELDS) !== [] || array_diff(self::STEP_FIELDS, array_keys($step)) !== []) {
                 return 'invalid_override';
             }
         }
@@ -696,23 +657,13 @@ final class InteractCompositions
             if (!is_array($step)) {
                 continue;
             }
-            $entry = [
+            $editable[] = [
                 'effect' => $step['effect'] ?? null,
                 'value' => $step['value'] ?? null,
                 'requires' => $step['requires'] ?? null,
                 'narration' => $step['narration'] ?? null,
                 'failure_narration' => $step['failure_narration'] ?? null,
             ];
-            if (array_key_exists('duration', $step) && $step['duration'] !== 0) {
-                $entry['duration'] = $step['duration'];
-            }
-            if (array_key_exists('direction', $step) && $step['direction'] !== '') {
-                $entry['direction'] = $step['direction'];
-            }
-            if (array_key_exists('axis', $step) && $step['axis'] !== '') {
-                $entry['axis'] = $step['axis'];
-            }
-            $editable[] = $entry;
         }
 
         return $editable;

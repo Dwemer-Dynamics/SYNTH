@@ -60,7 +60,7 @@ final class InteractRecipe
     /**
      * The wire arguments of the switched-on recipe named $name (label or id), or null when that names none or several.
      *
-     * @return array{recipe: string, revision: int, steps: list<array{effect: string, value: int|float, requires: list<int>, duration?: int, direction?: string, axis?: string}>}|null
+     * @return array{recipe: string, revision: int, steps: list<array{effect: string, value: int|float, requires: list<int>}>}|null
      */
     public static function wireArguments(?object $db, string $name): ?array
     {
@@ -69,20 +69,8 @@ final class InteractRecipe
             $wanted === $recipe['id'] || $wanted === mb_strtolower(self::label($recipe), 'UTF-8')));
         if (count($found) !== 1) return null;
 
-        return ['recipe' => $found[0]['id'], 'revision' => $found[0]['rev'], 'steps' => array_map(static function (array $step): array {
-            $wire = ['effect' => $step['effect'], 'value' => $step['value'], 'requires' => $step['requires']];
-            if (isset($step['duration']) && is_int($step['duration']) && $step['duration'] > 0) {
-                $wire['duration'] = $step['duration'];
-            }
-            if (isset($step['direction']) && is_string($step['direction']) && $step['direction'] !== '') {
-                $wire['direction'] = $step['direction'];
-            }
-            if (isset($step['axis']) && is_string($step['axis']) && $step['axis'] !== '') {
-                $wire['axis'] = $step['axis'];
-            }
-
-            return $wire;
-        }, $found[0]['steps'])];
+        return ['recipe' => $found[0]['id'], 'revision' => $found[0]['rev'], 'steps' => array_map(static fn (array $step): array =>
+            ['effect' => $step['effect'], 'value' => $step['value'], 'requires' => $step['requires']], $found[0]['steps'])];
     }
 
     /**

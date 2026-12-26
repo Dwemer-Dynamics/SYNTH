@@ -68,8 +68,8 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
     return std::pair{form_id, file};
 }
 
-// Interact Recipe's arguments: the recipe's id, the revision the server read, and 1 to 5 closed steps across all 35
-// Fallout 4 Interact effects (plus optional duration, direction and axis). A step may need only earlier steps.
+// Interact Recipe's arguments: the recipe's id, the revision the server read, and 1 to 5 closed steps. A step may need
+// only earlier steps.
 [[nodiscard]] inline std::optional<std::vector<runtime::RuntimeActionRequest::RecipeStep>> interact_recipe_steps(const json::Value& arguments) {
     using Step = runtime::RuntimeActionRequest::RecipeStep;
     if (!arguments.is_object() || arguments.as_object().size() != 3) return std::nullopt;
@@ -85,41 +85,20 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         !whole(revision, 2147483647.0) || !list || !list->is_array() || list->as_array().empty() || list->as_array().size() > 5)
         return std::nullopt;
     std::vector<Step> steps;
-    steps.reserve(list->as_array().size());
     for (const auto& item : list->as_array()) {
-        if (!item.is_object() || item.as_object().size() < 3 || item.as_object().size() > 6) return std::nullopt;
-        for (const auto& [key, _] : item.as_object()) {
-            if (key != "effect" && key != "value" && key != "requires" &&
-                key != "duration" && key != "direction" && key != "axis")
-                return std::nullopt;
-        }
+        if (!item.is_object() || item.as_object().size() != 3) return std::nullopt;
         const auto* effect = item.find("effect");
         const auto* value = item.find("value");
         const auto* needs = item.find("requires");
-        if (!effect || !effect->is_string() || !value || !value->is_number() ||
-            !needs || !needs->is_array() || needs->as_array().size() > steps.size())
-            return std::nullopt;
-        const auto* spec = runtime::find_interact_effect(effect->as_string());
-        if (!spec || !runtime::valid_interact_value(*spec, value->as_double())) return std::nullopt;
-
-        std::uint32_t duration{};
-        if (const auto* dur = item.find("duration")) {
-            if (!whole(dur, static_cast<double>(runtime::kInteractMaxDuration))) return std::nullopt;
-            duration = static_cast<std::uint32_t>(dur->as_double());
-            if (!runtime::valid_interact_duration(*spec, duration)) return std::nullopt;
-        }
-        std::string direction;
-        if (const auto* dir = item.find("direction")) {
-            if (!dir->is_string() || !runtime::valid_interact_direction(*spec, dir->as_string())) return std::nullopt;
-            direction = dir->as_string();
-        }
-        std::string axis;
-        if (const auto* ax = item.find("axis")) {
-            if (!ax->is_string() || !runtime::valid_interact_axis(*spec, ax->as_string())) return std::nullopt;
-            axis = ax->as_string();
-        }
-
-        Step step{spec->id, static_cast<float>(value->as_double()), {}, duration, std::move(direction), std::move(axis)};
+        if (!effect || !effect->is_string() ||
+            (effect->as_string() != "heal" && effect->as_string() != "restore_limbs" && effect->as_string() != "cure_rads") ||
+            !value || !value->is_number() || !std::isfinite(value->as_double()) ||
+            !(value->as_double() >= 1.0 && value->as_double() <= 100.0) ||
+            !needs || !needs->is_array() || needs->as_array().size() > steps.size()) return std::nullopt;
+        const auto kind = effect->as_string() == "heal" ? Step::Effect::heal
+            : effect->as_string() == "restore_limbs" ? Step::Effect::restore_limbs
+            : Step::Effect::cure_rads;
+        Step step{kind, static_cast<float>(value->as_double()), {}};
         for (const auto& index : needs->as_array()) {
             if (!whole(&index, 3.0) || index.as_double() >= static_cast<double>(steps.size())) return std::nullopt;
             const auto dep = static_cast<std::size_t>(index.as_double());
@@ -143,8 +122,6 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         request.form = pickup.item.reference_id;
         return request;
     }
-    std::optional<std::vector<runtime::RuntimeActionRequest::RecipeStep>> parsed_recipe_steps;
-    if (action.name == "interact_recipe") parsed_recipe_steps = interact_recipe_steps(action.arguments);
     if (snapshot.game() != core::Game::fallout4 ||
         (snapshot.variant() != core::RuntimeVariant::flat &&
          (snapshot.variant() != core::RuntimeVariant::vr || !is_vr_npc_action(action.name))) ||
@@ -153,7 +130,7 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         !is_npc_action(action.name) || action.capability != "action." + action.name ||
         action.action_id.empty() || action.action_id.size() > 128 || (action.name == "move_to") != action.target.has_value() ||
         (action.name == "go_to_place" || action.name == "send_to_settlement" ? !go_to_place_arguments(action.arguments)
-            : action.name == "interact_recipe" ? !parsed_recipe_steps.has_value()
+            : action.name == "interact_recipe" ? !interact_recipe_steps(action.arguments)
             : !action.arguments.is_object() || !action.arguments.as_object().empty()))
         throw std::invalid_argument{"invalid NPC action owner, deadline or arguments"};
     (void)protocol_native::identity(protocol_native::identity_value(action.actor));
@@ -173,14 +150,9 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         performer = &actor;
     }
     if (!performer) throw std::invalid_argument{"NPC action actor is absent from the captured scene"};
-    // Only Surrender belongs to a fight; the others wait until the NPC is calm. A friend may be treated mid-fight, and
-    // hostile-allowed Interact effects (injure, calm, push, disarm, etc.) may target a hostile NPC. The adapter checks live.
-    const bool recipe_allows_hostile = parsed_recipe_steps && std::ranges::any_of(*parsed_recipe_steps, [](const auto& s) {
-        const auto* spec = runtime::find_interact_effect(s.effect);
-        return spec && spec->allow_hostile;
-    });
-    const bool fighting = (performer->in_combat() && action.name != "interact_recipe") ||
-        (performer->hostile_to_player() && !recipe_allows_hostile);
+    // Only Surrender belongs to a fight; the others wait until the NPC is calm. A friend may be treated mid-fight. The
+    // adapter checks again live.
+    const bool fighting = (performer->in_combat() && action.name != "interact_recipe") || performer->hostile_to_player();
     if (action.name == "surrender" ? !performer->in_combat() : fighting)
         throw std::invalid_argument{action.name == "surrender" ? "Surrender requires an NPC in combat" : "the NPC is in combat or hostile"};
     // Move To: one captured, live, calm NPC of this playthrough near the performer, never the player or the performer.
@@ -224,7 +196,7 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         request.form = place->first;
         request.form_plugin = place->second;
     }
-    if (parsed_recipe_steps) request.recipe_steps = std::move(*parsed_recipe_steps);
+    if (action.name == "interact_recipe") request.recipe_steps = *interact_recipe_steps(action.arguments);
     return request;
 }
 

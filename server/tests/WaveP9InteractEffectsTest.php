@@ -54,53 +54,16 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
         parent::tearDown();
     }
 
-    public function testAll35Fallout4EffectsRegisteredAndSkyrimOnlyMagicOmitted(): void
+    public function testThreeFallout4RestorativeRecipeEffectsRegisteredAndOthersRejected(): void
     {
         $expected = [
-            // Restorative / Survival
             'heal' => [1, 100, false],
             'restore_limbs' => [1, 100, false],
-            'restore_ap' => [1, 100, false],
             'cure_rads' => [1, 100, false],
-            'add_rads' => [1, 100, false],
-            'neutralize_poison' => [0, 0, true],
-            'extinguish' => [0, 0, true],
-            // Damage / Elemental / Combat
-            'injure' => [1, 100, false],
-            'poison' => [1, 10, false],
-            'burning' => [1, 10, false],
-            'shock' => [1, 10, false],
-            'frost' => [1, 10, false],
-            'drain_ap' => [1, 10, false],
-            'absorb_health' => [1, 10, false],
-            'absorb_ap' => [1, 10, false],
-            'stagger' => [0, 1, false],
-            'knockdown' => [1, 1, true],
-            'paralysis' => [1, 1, true],
-            'release_paralysis' => [0, 0, true],
-            'kill' => [0, 0, true],
-            // Buffs / Debuffs
-            'slow' => [1, 50, false],
-            'haste' => [1, 50, false],
-            'fortify_armor' => [1, 100, false],
-            'weaken_armor' => [1, 100, false],
-            'fortify_weapon' => [1, 50, false],
-            'weaken_weapon' => [1, 50, false],
-            // AI / Behavioral / Social
-            'calm' => [1, 100, false],
-            'fear' => [1, 100, false],
-            'frenzy' => [1, 100, false],
-            // Equipment / Physical
-            'disarm' => [0, 1, true],
-            'unequip' => [1, 100, true],
-            'push' => [1, 10, false],
-            'rotate' => [-180, 180, false],
-            'move' => [1, 256, false],
-            'observe' => [0, 0, true],
         ];
 
         self::assertSame(array_keys($expected), InteractEffects::names());
-        self::assertCount(35, InteractEffects::all());
+        self::assertCount(3, InteractEffects::all());
 
         foreach ($expected as $name => [$min, $max, $whole]) {
             self::assertSame('registered', InteractEffects::status($name));
@@ -120,50 +83,44 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
             self::assertNotSame('', trim(sprintf($def['about'], $min)));
         }
 
-        $omittedSkyrimEffects = [
-            'soul_trap',
-            'reanimate',
-            'banish',
-            'turn_undead',
-            'ethereal',
-            'restore_magicka',
-            'drain_magicka',
-            'absorb_magicka',
-            'cast_selected_magic',
-            'magic',
-            'dispel',
+        // Non-restorative effects stay out of recipes until InteractPlanner / InteractRuns is ported (C-14).
+        $nonRecipeEffects = [
+            'restore_ap', 'add_rads', 'neutralize_poison', 'extinguish',
+            'injure', 'poison', 'burning', 'shock', 'frost', 'drain_ap',
+            'absorb_health', 'absorb_ap', 'stagger', 'knockdown', 'paralysis',
+            'release_paralysis', 'kill', 'slow', 'haste', 'fortify_armor',
+            'weaken_armor', 'fortify_weapon', 'weaken_weapon', 'calm', 'fear',
+            'frenzy', 'disarm', 'unequip', 'push', 'rotate', 'move', 'observe',
         ];
-        foreach ($omittedSkyrimEffects as $skyrimOnly) {
-            self::assertSame('unknown', InteractEffects::status($skyrimOnly));
-            self::assertNull(InteractEffects::definition($skyrimOnly));
-            self::assertFalse(InteractEffects::allowsTarget($skyrimOnly, 'living'));
+        foreach ($nonRecipeEffects as $disallowed) {
+            self::assertSame('unknown', InteractEffects::status($disallowed));
+            self::assertNull(InteractEffects::definition($disallowed));
+            self::assertFalse(InteractEffects::allowsTarget($disallowed, 'living'));
         }
     }
 
-    public function testBoundsValidationAndCanonicalNumberAcrossAllEffects(): void
+    public function testBoundsValidationAndCanonicalNumberAcrossRecipeEffects(): void
     {
         self::assertSame(25, InteractEffects::canonicalNumber(25.0));
         self::assertSame(0, InteractEffects::canonicalNumber(-0.0));
-        self::assertSame(-90, InteractEffects::canonicalNumber(-90.0));
         self::assertSame(12.5, InteractEffects::canonicalNumber(12.5));
         self::assertSame(1000000, InteractEffects::canonicalNumber(1000000.0));
         self::assertSame(1000001.0, InteractEffects::canonicalNumber(1000001.0));
 
-        // Plausible change checks for rising and lowering actor value effects.
+        // Plausible change checks for rising (heal, restore_limbs) and lowering (cure_rads) actor values.
         self::assertTrue(InteractEffects::plausibleChange('heal', 40, 65, 25));
         self::assertTrue(InteractEffects::plausibleChange('heal', 40, 65.04, 25));
         self::assertFalse(InteractEffects::plausibleChange('heal', 40, 66, 25));
         self::assertFalse(InteractEffects::plausibleChange('heal', 40, 40, 25));
+        self::assertTrue(InteractEffects::plausibleChange('restore_limbs', 0, 50, 50));
         self::assertTrue(InteractEffects::plausibleChange('cure_rads', 120, 70, 50));
         self::assertFalse(InteractEffects::plausibleChange('cure_rads', 120, 130, 50));
-        self::assertTrue(InteractEffects::plausibleChange('injure', 80, 65, 15));
-        self::assertFalse(InteractEffects::plausibleChange('injure', 80, 95, 15));
+        self::assertFalse(InteractEffects::plausibleChange('cure_rads', 120, 69, 50));
 
         foreach (InteractEffects::all() as $name => $def) {
             $min = $def['min'];
             $max = $def['max'];
 
-            // Minimum and maximum bounds validate cleanly.
             $validMin = $this->validateSingleStep($name, $min);
             self::assertIsArray($validMin, "Expected min {$min} valid for {$name}");
             self::assertSame(InteractEffects::canonicalNumber($min), $validMin['steps'][0]['value']);
@@ -171,34 +128,39 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
             $validMax = $this->validateSingleStep($name, $max);
             self::assertIsArray($validMax, "Expected max {$max} valid for {$name}");
 
-            // Below minimum and above maximum are refused with value_range.
+            $validMid = $this->validateSingleStep($name, 12.5);
+            self::assertIsArray($validMid, "Expected fractional 12.5 valid for {$name}");
+            self::assertSame(12.5, $validMid['steps'][0]['value']);
+
             self::assertSame('value_range', $this->validateSingleStep($name, $min - 1));
             self::assertSame('value_range', $this->validateSingleStep($name, $max + 1));
             self::assertSame('value_range', $this->validateSingleStep($name, NAN));
             self::assertSame('value_range', $this->validateSingleStep($name, INF));
-
-            // Whole-number enforcement vs fractional support.
-            if ($max > $min) {
-                $midFloat = $min + 0.5;
-                if ($def['whole']) {
-                    self::assertSame('whole_required', $this->validateSingleStep($name, $midFloat));
-                } else {
-                    $validMid = $this->validateSingleStep($name, $midFloat);
-                    self::assertIsArray($validMid, "Expected fractional {$midFloat} valid for {$name}");
-                    self::assertSame($midFloat, $validMid['steps'][0]['value']);
-                }
-            }
         }
 
-        // Negative rotation works cleanly.
-        $rot = $this->validateSingleStep('rotate', -90.0);
-        self::assertIsArray($rot);
-        self::assertSame(-90, $rot['steps'][0]['value']);
-        self::assertSame('value_range', $this->validateSingleStep('rotate', -181));
-        self::assertSame('value_range', $this->validateSingleStep('rotate', 181));
+        // Compositions refuse duration, direction, and axis step fields.
+        foreach (['duration' => 15, 'direction' => 'away', 'axis' => 'z'] as $field => $val) {
+            $res = InteractCompositions::validate([
+                'id' => 'synth:test_extra',
+                'rev' => 1,
+                'label' => 'Test Extra',
+                'target' => 'living',
+                'failure_narration' => 'Nothing happens.',
+                'steps' => [[
+                    'effect' => 'heal',
+                    'value' => 25,
+                    'requires' => [],
+                    'alive' => true,
+                    'narration' => 'Healed.',
+                    'failure_narration' => 'Not healed.',
+                    $field => $val,
+                ]],
+            ]);
+            self::assertSame('unknown_key', $res, "Field {$field} must be refused on recipe steps");
+        }
     }
 
-    public function testEditorAndRecipeAcceptExpandedFallout4EffectsAgainstLivePostgres(): void
+    public function testEditorAndRecipeAcceptThreeRestoreEffectsAgainstLivePostgres(): void
     {
         $db = \Synth\Bootstrap::db();
 
@@ -214,14 +176,14 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
         self::assertStringContainsString('Splint (mends crippled limbs by 60)', $choices);
         self::assertStringContainsString('RadAway (removes 50 Rads)', $choices);
 
-        // Editor GET list returns all stock compositions.
+        // Editor GET list returns all three stock compositions.
         $listPath = InteractCompositionEditor::readPath([]);
         self::assertNotNull($listPath);
         $listAnswer = InteractCompositionEditor::answer($listPath, null);
         self::assertSame(200, $listAnswer['status']);
-        self::assertGreaterThanOrEqual(3, count($listAnswer['body']['compositions']));
+        self::assertCount(3, $listAnswer['body']['compositions']);
 
-        // Editor PUT on synth:mend using diverse ported Fallout 4 effects (cure_rads, restore_ap, fortify_armor, observe, rotate).
+        // Editor PUT on synth:mend combining heal, restore_limbs, and cure_rads.
         $mendPath = InteractCompositionEditor::readPath(['synth:mend']);
         self::assertNotNull($mendPath);
         $putBody = json_encode([
@@ -230,39 +192,25 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
                 'label' => 'Field Triage',
                 'steps' => [
                     [
-                        'effect' => 'cure_rads',
-                        'value' => 40.0,
+                        'effect' => 'heal',
+                        'value' => 35.0,
                         'requires' => [],
-                        'narration' => 'Radiation clears from their system.',
-                        'failure_narration' => 'The rads linger.',
+                        'narration' => 'The wound closes cleanly.',
+                        'failure_narration' => 'The wound keeps bleeding.',
                     ],
                     [
-                        'effect' => 'restore_ap',
+                        'effect' => 'restore_limbs',
                         'value' => 30,
                         'requires' => [],
-                        'narration' => 'They catch their breath.',
-                        'failure_narration' => 'They stay winded.',
+                        'narration' => 'The limb steadies.',
+                        'failure_narration' => 'The limb stays crippled.',
                     ],
                     [
-                        'effect' => 'fortify_armor',
-                        'value' => 25,
-                        'requires' => [],
-                        'narration' => 'Their armor straps tighten.',
-                        'failure_narration' => 'The straps slip loose.',
-                    ],
-                    [
-                        'effect' => 'rotate',
-                        'value' => -45.0,
-                        'requires' => [],
-                        'narration' => 'They turn slightly toward you.',
-                        'failure_narration' => 'They hold their stance.',
-                    ],
-                    [
-                        'effect' => 'observe',
-                        'value' => 0,
+                        'effect' => 'cure_rads',
+                        'value' => 40.0,
                         'requires' => [0],
-                        'narration' => 'You inspect the dressing.',
-                        'failure_narration' => 'You cannot get a clear look.',
+                        'narration' => 'Radiation clears from their system.',
+                        'failure_narration' => 'The rads linger.',
                     ],
                 ],
             ],
@@ -275,40 +223,40 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
         self::assertTrue($putAnswer['body']['changed']);
         self::assertSame(1, $putAnswer['body']['composition']['revision']);
         self::assertSame(65537, $putAnswer['body']['composition']['effective_rev']);
-        self::assertSame(40, $putAnswer['body']['composition']['effective']['steps'][0]['value']);
-        self::assertSame(-45, $putAnswer['body']['composition']['effective']['steps'][3]['value']);
-        self::assertSame(0, $putAnswer['body']['composition']['effective']['steps'][4]['value']);
+        self::assertSame(35, $putAnswer['body']['composition']['effective']['steps'][0]['value']);
+        self::assertSame(40, $putAnswer['body']['composition']['effective']['steps'][2]['value']);
 
-        // InteractRecipe::wireArguments and choices reflect the saved expanded Fallout 4 effects.
+        // InteractRecipe::wireArguments emits strictly effect, value, and requires (no extra fields).
         $wire = InteractRecipe::wireArguments($db, 'Field Triage');
         self::assertNotNull($wire);
         self::assertSame('synth:mend', $wire['recipe']);
         self::assertSame(65537, $wire['revision']);
-        self::assertCount(5, $wire['steps']);
-        self::assertSame('cure_rads', $wire['steps'][0]['effect']);
-        self::assertSame('observe', $wire['steps'][4]['effect']);
+        self::assertCount(3, $wire['steps']);
+        self::assertSame(['effect', 'value', 'requires'], array_keys($wire['steps'][0]));
+        self::assertSame('cure_rads', $wire['steps'][2]['effect']);
+        self::assertSame([0], $wire['steps'][2]['requires']);
 
         $updatedChoices = InteractRecipe::choices($db);
-        self::assertStringContainsString('Field Triage (removes 40 Rads, restores 30 Action Points, boosts Damage Resistance by 25, turns the target by -45 degrees, observes the target)', $updatedChoices);
+        self::assertStringContainsString('Field Triage (restores 35 Health, mends crippled limbs by 30, removes 40 Rads)', $updatedChoices);
 
-        // InteractRecipe::boundResultDetail narrates all 5 step outcomes cleanly.
+        // InteractRecipe::boundResultDetail narrates step outcomes cleanly.
         $detail = InteractRecipe::boundResultDetail(
             $db,
-            ['payload' => ['result' => ['detail' => 'recipe:applied,applied,refused,applied,applied']]],
+            ['payload' => ['result' => ['detail' => 'recipe:applied,refused,applied']]],
             ['actor_name' => 'Piper', 'arguments' => $wire]
         );
         self::assertSame(
-            'Field Triage on Piper: Radiation clears from their system. They catch their breath. They turn slightly toward you. You inspect the dressing.',
+            'Field Triage on Piper: The wound closes cleanly. Radiation clears from their system.',
             $detail
         );
 
-        // Skyrim-only effect is refused by the editor with 409 unknown_effect.
-        $skyrimBody = json_encode([
+        // Non-restorative effect is refused by the editor with 409 unknown_effect.
+        $disallowedBody = json_encode([
             'expected_revision' => 1,
             'set' => [
                 'steps' => [[
-                    'effect' => 'soul_trap',
-                    'value' => 1,
+                    'effect' => 'poison',
+                    'value' => 5,
                     'requires' => [],
                     'narration' => 'Invalid.',
                     'failure_narration' => 'Invalid.',
@@ -316,38 +264,20 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
             ],
             'clear' => [],
         ], JSON_THROW_ON_ERROR);
-        $skyrimAnswer = InteractCompositionEditor::answer($mendPath, InteractCompositionEditor::readBody($skyrimBody, $mendPath));
-        self::assertSame(409, $skyrimAnswer['status']);
-        self::assertSame('unknown_effect', $skyrimAnswer['body']['detail'] ?? null);
+        $disallowedAnswer = InteractCompositionEditor::answer($mendPath, InteractCompositionEditor::readBody($disallowedBody, $mendPath));
+        self::assertSame(409, $disallowedAnswer['status']);
+        self::assertSame('unknown_effect', $disallowedAnswer['body']['detail'] ?? null);
 
-        // Whole-only effect (unequip) rejects fractional value with 409 whole_required.
-        $fracBody = json_encode([
-            'expected_revision' => 1,
-            'set' => [
-                'steps' => [[
-                    'effect' => 'unequip',
-                    'value' => 30.5,
-                    'requires' => [],
-                    'narration' => 'Gear comes off.',
-                    'failure_narration' => 'Gear stays on.',
-                ]],
-            ],
-            'clear' => [],
-        ], JSON_THROW_ON_ERROR);
-        $fracAnswer = InteractCompositionEditor::answer($mendPath, InteractCompositionEditor::readBody($fracBody, $mendPath));
-        self::assertSame(409, $fracAnswer['status']);
-        self::assertSame('whole_required', $fracAnswer['body']['detail'] ?? null);
-
-        // Out-of-bounds value for combat effect (burning max 10) is refused with 409 value_range.
+        // Out-of-bounds value is refused with 409 value_range.
         $rangeBody = json_encode([
             'expected_revision' => 1,
             'set' => [
                 'steps' => [[
-                    'effect' => 'burning',
-                    'value' => 25,
+                    'effect' => 'cure_rads',
+                    'value' => 150,
                     'requires' => [],
-                    'narration' => 'Flames catch.',
-                    'failure_narration' => 'No spark.',
+                    'narration' => 'Too high.',
+                    'failure_narration' => 'Too high.',
                 ]],
             ],
             'clear' => [],
@@ -366,166 +296,10 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
         self::assertSame('Mend', $resetAnswer['body']['composition']['effective']['label']);
     }
 
-    public function testStepFieldsDurationDirectionAxisRoundTripAndValidation(): void
-    {
-        $db = \Synth\Bootstrap::db();
-
-        self::assertSame(
-            ['effect', 'value', 'requires', 'narration', 'failure_narration', 'duration', 'direction', 'axis'],
-            InteractCompositions::STEP_FIELDS
-        );
-        self::assertSame(['', 'toward', 'away', 'up', 'left', 'right', 'forward', 'back', 'down'], InteractEffects::DIRECTIONS);
-        self::assertSame(['', 'x', 'y', 'z'], InteractEffects::AXES);
-
-        // Verify timed / directional / axial metadata across all 35 Fallout 4 effects.
-        $expectedTimed = [
-            'poison', 'burning', 'shock', 'frost', 'drain_ap', 'absorb_health', 'absorb_ap', 'paralysis',
-            'slow', 'haste', 'fortify_armor', 'weaken_armor', 'fortify_weapon', 'weaken_weapon',
-            'calm', 'fear', 'frenzy',
-        ];
-        foreach (InteractEffects::all() as $name => $def) {
-            self::assertSame(in_array($name, $expectedTimed, true), $def['timed'], "timed mismatch for {$name}");
-            self::assertSame(in_array($name, ['push', 'move'], true), $def['directional'], "directional mismatch for {$name}");
-            self::assertSame($name === 'rotate', $def['axial'], "axial mismatch for {$name}");
-
-            if ($def['timed']) {
-                $ok = $this->validateSingleStepWithExtras($name, $def['min'], ['duration' => 15]);
-                self::assertIsArray($ok, "Expected duration=15 valid for {$name}");
-                self::assertSame(15, $ok['steps'][0]['duration']);
-                self::assertSame('invalid_duration', $this->validateSingleStepWithExtras($name, $def['min'], ['duration' => 61]));
-                self::assertSame('invalid_duration', $this->validateSingleStepWithExtras($name, $def['min'], ['duration' => -1]));
-                self::assertSame('invalid_duration', $this->validateSingleStepWithExtras($name, $def['min'], ['duration' => 1.5]));
-            } else {
-                self::assertSame('invalid_duration', $this->validateSingleStepWithExtras($name, $def['min'], ['duration' => 10]));
-                $zero = $this->validateSingleStepWithExtras($name, $def['min'], ['duration' => 0]);
-                self::assertIsArray($zero);
-                self::assertSame(0, $zero['steps'][0]['duration']);
-            }
-
-            if ($def['directional']) {
-                foreach (InteractEffects::DIRECTIONS as $dir) {
-                    $ok = $this->validateSingleStepWithExtras($name, $def['min'], ['direction' => $dir]);
-                    self::assertIsArray($ok, "Expected direction '{$dir}' valid for {$name}");
-                    self::assertSame($dir, $ok['steps'][0]['direction']);
-                }
-                self::assertSame('invalid_direction', $this->validateSingleStepWithExtras($name, $def['min'], ['direction' => 'north']));
-                self::assertSame('invalid_direction', $this->validateSingleStepWithExtras($name, $def['min'], ['direction' => 123]));
-            } else {
-                self::assertSame('invalid_direction', $this->validateSingleStepWithExtras($name, $def['min'], ['direction' => 'left']));
-            }
-
-            if ($def['axial']) {
-                foreach (InteractEffects::AXES as $axis) {
-                    $ok = $this->validateSingleStepWithExtras($name, $def['min'], ['axis' => $axis]);
-                    self::assertIsArray($ok, "Expected axis '{$axis}' valid for {$name}");
-                    self::assertSame($axis, $ok['steps'][0]['axis']);
-                }
-                self::assertSame('invalid_axis', $this->validateSingleStepWithExtras($name, $def['min'], ['axis' => 'w']));
-                self::assertSame('invalid_axis', $this->validateSingleStepWithExtras($name, $def['min'], ['axis' => 42]));
-            } else {
-                self::assertSame('invalid_axis', $this->validateSingleStepWithExtras($name, $def['min'], ['axis' => 'z']));
-            }
-        }
-
-        // Round-trip duration, direction, and axis through InteractCompositionEditor & InteractRecipe::wireArguments().
-        $splintPath = InteractCompositionEditor::readPath(['synth:splint']);
-        self::assertNotNull($splintPath);
-        $putBody = json_encode([
-            'expected_revision' => 0,
-            'set' => [
-                'label' => 'Tactical Control',
-                'steps' => [
-                    [
-                        'effect' => 'poison',
-                        'value' => 4,
-                        'requires' => [],
-                        'duration' => 20,
-                        'narration' => 'Venom courses through their veins.',
-                        'failure_narration' => 'They shrug off the toxin.',
-                    ],
-                    [
-                        'effect' => 'push',
-                        'value' => 5,
-                        'requires' => [],
-                        'direction' => 'away',
-                        'narration' => 'They stumble backward.',
-                        'failure_narration' => 'They hold their ground.',
-                    ],
-                    [
-                        'effect' => 'rotate',
-                        'value' => 90,
-                        'requires' => [1],
-                        'axis' => 'z',
-                        'narration' => 'They spin sideways.',
-                        'failure_narration' => 'They stay facing you.',
-                    ],
-                    [
-                        'effect' => 'move',
-                        'value' => 48,
-                        'requires' => [],
-                        'direction' => 'left',
-                        'narration' => 'They sidestep left.',
-                        'failure_narration' => 'They stay put.',
-                    ],
-                    [
-                        'effect' => 'heal',
-                        'value' => 10,
-                        'requires' => [],
-                        'narration' => 'A bandage staunches the cut.',
-                        'failure_narration' => 'The bandage slips.',
-                    ],
-                ],
-            ],
-            'clear' => [],
-        ], JSON_THROW_ON_ERROR);
-        $putAnswer = InteractCompositionEditor::answer($splintPath, InteractCompositionEditor::readBody($putBody, $splintPath));
-        self::assertSame(200, $putAnswer['status'], json_encode($putAnswer));
-
-        $wire = InteractRecipe::wireArguments($db, 'Tactical Control');
-        self::assertNotNull($wire);
-        self::assertSame('synth:splint', $wire['recipe']);
-        self::assertCount(5, $wire['steps']);
-        self::assertSame(20, $wire['steps'][0]['duration'] ?? null);
-        self::assertArrayNotHasKey('direction', $wire['steps'][0]);
-        self::assertArrayNotHasKey('axis', $wire['steps'][0]);
-        self::assertSame('away', $wire['steps'][1]['direction'] ?? null);
-        self::assertArrayNotHasKey('duration', $wire['steps'][1]);
-        self::assertSame('z', $wire['steps'][2]['axis'] ?? null);
-        self::assertSame('left', $wire['steps'][3]['direction'] ?? null);
-        self::assertArrayNotHasKey('duration', $wire['steps'][4]);
-        self::assertArrayNotHasKey('direction', $wire['steps'][4]);
-        self::assertArrayNotHasKey('axis', $wire['steps'][4]);
-
-        // Editor refuses invalid duration / direction / axis with HTTP 409 and specific detail code.
-        foreach ([
-            ['heal', 10, ['duration' => 10], 'invalid_duration'],
-            ['push', 3, ['direction' => 'north'], 'invalid_direction'],
-            ['rotate', 45, ['axis' => 'w'], 'invalid_axis'],
-        ] as [$eff, $val, $extra, $expectedCode]) {
-            $badBody = json_encode([
-                'expected_revision' => 1,
-                'set' => [
-                    'steps' => [array_merge([
-                        'effect' => $eff,
-                        'value' => $val,
-                        'requires' => [],
-                        'narration' => 'Attempted.',
-                        'failure_narration' => 'Failed.',
-                    ], $extra)],
-                ],
-                'clear' => [],
-            ], JSON_THROW_ON_ERROR);
-            $badAnswer = InteractCompositionEditor::answer($splintPath, InteractCompositionEditor::readBody($badBody, $splintPath));
-            self::assertSame(409, $badAnswer['status']);
-            self::assertSame($expectedCode, $badAnswer['body']['detail'] ?? null);
-        }
-    }
-
     public function testRuntimeContextDaoAllowsFallout4BookMiscKeymFormTypes(): void
     {
         self::assertSame(['29', '30', '35', '43', '44', '47', '48'], RuntimeContextDao::INTERACT_TRANSFER_FORM_TYPES);
 
-        $db = \Synth\Bootstrap::db();
         $sessionId = 'sess-p10-fo4-types-' . bin2hex(random_bytes(4));
         $playthroughId = 'pt-p10-fo4-types-' . bin2hex(random_bytes(4));
         $requestId = 'req-p10-ctx-' . bin2hex(random_bytes(4));
@@ -627,7 +401,7 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
         $denied = $dao->canReadGlobals(array_merge($baseReq, ['type' => 'interact.compare.v1', 'item' => '0x00033333', 'quantity' => 1]), exchange: true);
         self::assertFalse($denied, 'Non-transferable form_type 31 (CONT) must be rejected');
 
-        // Also verify interact.give.v1 admits BOOK (30), MISC (35), KEYM (47) when TakeItemFromPlayer is active.
+        // Also check interact.give.v1 admits BOOK (30), MISC (35), KEYM (47) when TakeItemFromPlayer is active.
         $conn->executeStatement(
             "UPDATE public.core_action SET is_activated = true, game_function = true, available_to_followers = true
              WHERE code_name = 'TakeItemFromPlayer'"
@@ -643,15 +417,6 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
      */
     private function validateSingleStep(string $effect, int|float $value): array|string
     {
-        return $this->validateSingleStepWithExtras($effect, $value, []);
-    }
-
-    /**
-     * @param array<string, mixed> $extras
-     * @return array<string, mixed>|string
-     */
-    private function validateSingleStepWithExtras(string $effect, int|float $value, array $extras): array|string
-    {
         return InteractCompositions::validate([
             'id' => 'synth:test_effect',
             'rev' => 1,
@@ -659,14 +424,14 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
             'target' => 'living',
             'failure_narration' => 'Nothing happens.',
             'steps' => [
-                array_merge([
+                [
                     'effect' => $effect,
                     'value' => $value,
                     'requires' => [],
                     'alive' => true,
                     'narration' => 'The effect takes hold.',
                     'failure_narration' => 'The effect fails.',
-                ], $extras),
+                ],
             ],
         ]);
     }
