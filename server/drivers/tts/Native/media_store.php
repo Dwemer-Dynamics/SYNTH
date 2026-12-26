@@ -164,9 +164,18 @@ function synth_media_resolve(string $serverRoot, string $id, array $allowedConte
     ];
 }
 
-function synth_media_publish_file(string $target, string $bytes): void
+function synth_media_publish_file(string $target, string $bytes, ?int $mode = null): void
 {
+    if ($mode !== null && (($mode & ~0777) !== 0 || ($mode & 0002) !== 0)) {
+        throw new SynthMediaException(500, 'media_mode_invalid', 'Invalid file mode for media publication.');
+    }
+    if (is_link($target)) {
+        throw new SynthMediaException(500, 'media_target_invalid', 'Media target cannot be a symlink.');
+    }
     if (is_file($target)) {
+        if ($mode !== null) {
+            @chmod($target, $mode);
+        }
         return;
     }
     $temporary = tempnam(dirname($target), '.synth-media-');
@@ -188,8 +197,17 @@ function synth_media_publish_file(string $target, string $bytes): void
         } finally {
             fclose($handle);
         }
-        if (!@rename($temporary, $target) && !is_file($target)) {
-            throw new SynthMediaException(500, 'media_write_failed', 'Unable to publish the media object atomically.');
+        if ($mode !== null) {
+            @chmod($temporary, $mode);
+        }
+        $renamed = @rename($temporary, $target);
+        if (!$renamed) {
+            if (is_link($target) || !is_file($target)) {
+                throw new SynthMediaException(500, 'media_write_failed', 'Unable to publish the media object atomically.');
+            }
+            if ($mode !== null) {
+                @chmod($target, $mode);
+            }
         }
     } finally {
         if (is_file($temporary)) {

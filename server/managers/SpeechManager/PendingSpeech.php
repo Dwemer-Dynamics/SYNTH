@@ -54,6 +54,7 @@ final class PendingSpeech
     private bool $sizeLimitExceeded = false;
     private bool $transferDone = false;
     private ?string $transferError = null;
+    private string $lastFailureDetail = '';
     private int $nextActiveCheckNs = 0;
 
     private string $responseMode = 'wav';
@@ -304,12 +305,16 @@ final class PendingSpeech
                 return true;
             }
 
+            $failedVoice = $this->currentVoice;
+            $failureDetail = $this->describeFailure();
+
             $this->attemptIndex++;
             if ($this->attemptIndex < count($this->voiceCandidates)) {
                 $this->usedFallbackVoice = true;
                 if (class_exists(Logger::class)) {
                     Logger::warn('[TTS FALLBACK] Retrying async NPC TTS for ' . $this->speaker
-                        . " with fallback voice '{$this->voiceCandidates[$this->attemptIndex]}' after initial synthesis failure.");
+                        . " with fallback voice '{$this->voiceCandidates[$this->attemptIndex]}'"
+                        . " after primary voice '{$failedVoice}' failed ({$failureDetail}).");
                 }
                 if ($this->startNextAttempt()) {
                     return false;
@@ -496,9 +501,15 @@ final class PendingSpeech
             if ($spec !== null && $this->openTransfer($spec)) {
                 return true;
             }
+            $failedReason = $spec === null ? 'request_build_failed' : 'transfer_open_failed';
             $this->attemptIndex++;
             if ($this->attemptIndex < count($this->voiceCandidates)) {
                 $this->usedFallbackVoice = true;
+                if (class_exists(Logger::class)) {
+                    Logger::warn('[TTS FALLBACK] Retrying async NPC TTS for ' . $this->speaker
+                        . " with fallback voice '{$this->voiceCandidates[$this->attemptIndex]}'"
+                        . " after primary voice '{$voice}' failed (driver={$this->driver}, reason={$failedReason}).");
+                }
             }
         }
 
@@ -813,6 +824,7 @@ final class PendingSpeech
         $this->sizeLimitExceeded = false;
         $this->transferDone = false;
         $this->transferError = null;
+        $this->lastFailureDetail = '';
         $this->responseMode = $spec['response_mode'];
 
         $handle = curl_init();
@@ -936,11 +948,18 @@ final class PendingSpeech
 
     private function finalizeCurrentAttempt(): bool
     {
+        $this->lastFailureDetail = '';
         if (function_exists('synth_speech_note_transport')) {
             synth_speech_note_transport($this->statusCode);
         }
         if ($this->transferError !== null || $this->statusCode < 200 || $this->statusCode >= 300 || $this->body === '') {
             $this->error = $this->transferError ?? ('HTTP ' . $this->statusCode);
+            if ($this->statusCode >= 400
+                || ($this->transferError !== null
+                    && !($this->statusCode >= 200 && $this->statusCode < 300 && str_starts_with($this->body, 'RIFF')))) {
+                $this->lastFailureDetail = self::sanitizeFailureSnippet($this->body);
+            }
+            $this->body = '';
             return false;
         }
 
@@ -1093,6 +1112,52 @@ final class PendingSpeech
             fclose($this->cloudPin);
         }
         $this->cloudPin = null;
+    }
+
+    private function describeFailure(): string
+    {
+        $parts = ['driver=' . $this->driver];
+        if ($this->statusCode > 0) {
+            $parts[] = 'http=' . $this->statusCode;
+        }
+        $reason = $this->transferError ?? $this->error ?? 'unknown';
+        $parts[] = 'reason=' . $reason;
+        if ($this->lastFailureDetail !== '') {
+            $parts[] = 'body=' . $this->lastFailureDetail;
+        }
+
+        return implode(', ', $parts);
+    }
+
+    private static function sanitizeFailureSnippet(string $raw): string
+    {
+        if ($raw === '') {
+            return '';
+        }
+        $sample = substr($raw, 0, 2048);
+        if (preg_match('//u', $sample) !== 1) {
+            $sample = preg_replace('/[^\x20-\x7E]+/', ' ', $sample) ?? '';
+        } else {
+            $sample = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $sample) ?? '';
+        }
+        $sample = trim(preg_replace('/\s+/', ' ', $sample) ?? '');
+        if ($sample === '') {
+            return '';
+        }
+        if (class_exists(\Synth\Lib\Logger::class)) {
+            $sample = \Synth\Lib\Logger::redact($sample);
+        } else {
+            $sample = preg_replace(
+                '/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]{8,}/i',
+                '$1 [REDACTED]',
+                $sample
+            ) ?? $sample;
+        }
+        if (strlen($sample) > 200) {
+            $sample = (function_exists('mb_strcut') ? mb_strcut($sample, 0, 197, 'UTF-8') : substr($sample, 0, 197)) . '...';
+        }
+
+        return $sample;
     }
 
     private function releaseLock(): void

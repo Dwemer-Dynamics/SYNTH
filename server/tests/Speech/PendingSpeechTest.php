@@ -247,6 +247,112 @@ final class PendingSpeechTest extends TestCase
         self::assertIsArray($status['media'] ?? null);
     }
 
+    public function testFallbackLoggingIncludesPrimaryVoiceStatusAndSanitizedBodySnippet(): void
+    {
+        $this->startMockTtsServer();
+        $logFile = $this->tempRoot . '/pending-fallback.log';
+        \Logger::setCustomLog($logFile);
+        try {
+            $entry = $this->makePocketTtsEntry(
+                'Retry this line with detailed fallback diagnostics.',
+                'utt-fallback-diag-1',
+                $this->baseUrl . '/tts_to_audio',
+                primaryVoice: 'fail_secret_primary_voice',
+                fallbackVoice: 'ok_fallback_voice',
+                audioCpp: false,
+                speaker: 'Marcy Long'
+            );
+
+            $pending = PendingSpeech::start($entry, $this->tempRoot);
+            self::assertInstanceOf(PendingSpeech::class, $pending);
+            self::assertTrue($pending->finish(10), 'Fallback voice retry should succeed: ' . ($pending->error() ?? ''));
+            self::assertTrue($pending->usedFallbackVoice());
+        } finally {
+            \Logger::unsetCustomLog();
+        }
+
+        self::assertFileExists($logFile);
+        $logContents = (string) file_get_contents($logFile);
+        $fallbackLines = array_values(array_filter(
+            preg_split('/\R/', trim($logContents)) ?: [],
+            static fn(string $line): bool => str_contains($line, '[TTS FALLBACK]')
+        ));
+        self::assertCount(1, $fallbackLines, "Expected one [TTS FALLBACK] log line, got:\n{$logContents}");
+
+        $line = $fallbackLines[0];
+        self::assertStringContainsString("with fallback voice 'ok_fallback_voice'", $line);
+        self::assertStringContainsString("after primary voice 'fail_secret_primary_voice' failed", $line);
+        self::assertStringContainsString('http=500', $line);
+        self::assertStringContainsString('reason=HTTP 500', $line);
+        self::assertStringContainsString('Permission denied opening voice_ref', $line);
+        self::assertStringContainsString('[REDACTED]', $line);
+        self::assertStringNotContainsString('sk-test-secret-1234567890abcdef', $line);
+        self::assertStringNotContainsString('supersecretapikeyvalue', $line);
+        self::assertDoesNotMatchRegularExpression('/[\x00-\x1F\x7F]/', $line, 'Fallback log line must be single-line without control chars');
+
+        self::assertSame(1, preg_match('/body=(.+)\)\.$/', $line, $matches), "Expected body snippet in fallback log: {$line}");
+        self::assertLessThanOrEqual(200, strlen($matches[1]), 'Sanitized failure body snippet must be capped at 200 bytes');
+        self::assertStringEndsWith('...', $matches[1]);
+    }
+
+    public function testClonedVoiceUsesSnapshotWithoutFallbackOnHttp200(): void
+    {
+        $this->startMockTtsServer();
+
+        $voicesDir = $this->tempRoot . '/data/voices';
+        mkdir($voicesDir, 0750, true);
+        $samplePath = $voicesDir . '/npcfmarcylong.wav';
+        $sampleWav = $this->makeTestWavBytes(510);
+        file_put_contents($samplePath, $sampleWav);
+        $expectedSha = hash('sha256', $sampleWav);
+
+        $logFile = $this->tempRoot . '/cloned-ok.log';
+        \Logger::setCustomLog($logFile);
+        $previousUmask = umask(0077);
+        try {
+            $entry = $this->makePocketTtsEntry(
+                'You know what? I actually have a voice now.',
+                'utt-clone-ok-1',
+                $this->baseUrl . '/v1/audio/speech',
+                primaryVoice: 'npcfmarcylong',
+                fallbackVoice: 'femaleadult02',
+                audioCpp: true,
+                speaker: 'Marcy Long'
+            );
+
+            $pending = PendingSpeech::start($entry, $this->tempRoot);
+            self::assertInstanceOf(PendingSpeech::class, $pending);
+            self::assertTrue($pending->finish(10), 'Cloned voice synthesis should succeed: ' . ($pending->error() ?? ''));
+            self::assertFalse($pending->usedFallbackVoice(), 'Cloned voice HTTP 200 must not trigger fallback');
+        } finally {
+            umask($previousUmask);
+            \Logger::unsetCustomLog();
+        }
+
+        $requestsLog = $this->tempRoot . '/mock_requests.jsonl';
+        self::assertFileExists($requestsLog);
+        $requests = array_values(array_filter(
+            array_map(
+                static fn(string $raw): ?array => json_decode($raw, true),
+                preg_split('/\R/', trim((string) file_get_contents($requestsLog))) ?: []
+            ),
+            'is_array'
+        ));
+        self::assertCount(1, $requests, 'Expected exactly one synthesis request with no fallback retry');
+        $voiceRef = strval($requests[0]['voice_ref'] ?? '');
+        self::assertNotSame('', $voiceRef, 'Expected audio.cpp request to carry voice_ref snapshot path');
+        self::assertStringEndsWith('/data/tmp/voice_uploads/' . $expectedSha . '.wav', str_replace('\\', '/', $voiceRef));
+        self::assertFileExists($voiceRef);
+        if (PHP_OS_FAMILY !== 'Windows') {
+            clearstatcache();
+            self::assertSame(0640, fileperms($voiceRef) & 0777, 'Snapshot WAV passed as voice_ref must be 0640 under umask 0077');
+        }
+
+        if (is_file($logFile)) {
+            self::assertStringNotContainsString('[TTS FALLBACK]', (string) file_get_contents($logFile));
+        }
+    }
+
     public function testMockedOrUnsupportedDriversFallBackCleanlyWithoutBypass(): void
     {
         $entry = $this->makePocketTtsEntry('Mocked driver test.', 'utt-mock-1', 'http://127.0.0.1:8086/v1/audio/speech');
@@ -598,34 +704,44 @@ final class PendingSpeechTest extends TestCase
         $port = intval(substr((string) $name, strrpos((string) $name, ':') + 1));
 
         $this->routerPath = $this->tempRoot . '/mock_tts_router.php';
-        $routerCode = <<<'PHP'
+        $requestsLogPath = var_export($this->tempRoot . '/mock_requests.jsonl', true);
+        $routerCode = <<<PHP
 <?php
-$delayMs = intval($_GET['delay_ms'] ?? 0);
-if ($delayMs > 0) {
-    usleep(min($delayMs, 10000) * 1000);
+\$delayMs = intval(\$_GET['delay_ms'] ?? 0);
+if (\$delayMs > 0) {
+    usleep(min(\$delayMs, 10000) * 1000);
 }
-$raw = file_get_contents('php://input');
-$data = json_decode(is_string($raw) ? $raw : '', true);
-$speaker = is_array($data) ? strval($data['speaker_wav'] ?? $data['voice'] ?? $data['voice_ref'] ?? '') : '';
-if ($speaker === 'fail_primary_voice') {
+\$raw = file_get_contents('php://input');
+\$data = json_decode(is_string(\$raw) ? \$raw : '', true);
+if (is_array(\$data)) {
+    file_put_contents({$requestsLogPath}, json_encode(\$data, JSON_UNESCAPED_SLASHES) . "\\n", FILE_APPEND | LOCK_EX);
+}
+\$speaker = is_array(\$data) ? strval(\$data['speaker_wav'] ?? \$data['voice'] ?? \$data['voice_ref'] ?? '') : '';
+if (\$speaker === 'fail_primary_voice') {
     http_response_code(500);
     header('Content-Type: application/json');
     echo json_encode(['error' => 'primary voice unavailable']);
     return true;
 }
-// Generate a valid non-silent 16-bit PCM mono 22050 Hz WAV (~20ms sine wave).
-$rate = 22050;
-$samples = 441;
-$pcm = '';
-for ($i = 0; $i < $samples; $i++) {
-    $pcm .= pack('v', (int) round(sin(2 * M_PI * 440 * $i / $rate) * 12000) & 0xFFFF);
+if (\$speaker === 'fail_secret_primary_voice') {
+    http_response_code(500);
+    header('Content-Type: text/plain');
+    echo "Permission denied opening voice_ref\\n\\tAuthorization: Bearer sk-test-secret-1234567890abcdef\\x07 api_key=supersecretapikeyvalue " . str_repeat('detail_pad_', 25);
+    return true;
 }
-$dataLen = strlen($pcm);
-$wav = pack('a4Va4a4VvvVVvva4V', 'RIFF', 36 + $dataLen, 'WAVE', 'fmt ', 16, 1, 1, $rate, $rate * 2, 2, 16, 'data', $dataLen) . $pcm;
+// Generate a valid non-silent 16-bit PCM mono 22050 Hz WAV (~20ms sine wave).
+\$rate = 22050;
+\$samples = 441;
+\$pcm = '';
+for (\$i = 0; \$i < \$samples; \$i++) {
+    \$pcm .= pack('v', (int) round(sin(2 * M_PI * 440 * \$i / \$rate) * 12000) & 0xFFFF);
+}
+\$dataLen = strlen(\$pcm);
+\$wav = pack('a4Va4a4VvvVVvva4V', 'RIFF', 36 + \$dataLen, 'WAVE', 'fmt ', 16, 1, 1, \$rate, \$rate * 2, 2, 16, 'data', \$dataLen) . \$pcm;
 http_response_code(200);
 header('Content-Type: audio/wav');
-header('Content-Length: ' . strlen($wav));
-echo $wav;
+header('Content-Length: ' . strlen(\$wav));
+echo \$wav;
 return true;
 PHP;
         file_put_contents($this->routerPath, $routerCode);
@@ -665,6 +781,19 @@ PHP;
             proc_close($this->server);
             $this->server = null;
         }
+    }
+
+    private function makeTestWavBytes(int $frequency = 440): string
+    {
+        $rate = 22050;
+        $samples = 441;
+        $pcm = '';
+        for ($i = 0; $i < $samples; $i++) {
+            $pcm .= pack('v', (int) round(sin(2 * M_PI * $frequency * $i / $rate) * 12000) & 0xFFFF);
+        }
+        $dataLen = strlen($pcm);
+
+        return pack('a4Va4a4VvvVVvva4V', 'RIFF', 36 + $dataLen, 'WAVE', 'fmt ', 16, 1, 1, $rate, $rate * 2, 2, 16, 'data', $dataLen) . $pcm;
     }
 
     private function removeDirectory(string $dir): void
