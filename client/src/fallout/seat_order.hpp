@@ -18,6 +18,7 @@ struct SeatLimits final {
     std::chrono::seconds order_duration{300}, no_progress{5}, max_walk{30}, sit_down{5}, unreachable_for{600};
     float arrived_distance{128.0F}, progress_step{64.0F};
     std::uint32_t max_attempts{3};
+    bool ground_fallback{true};
 };
 
 enum class SeatKind : unsigned char { furniture, ground, wait };
@@ -101,10 +102,10 @@ public:
         return skip;
     }
 
-    // After max_attempts seats the NPC takes the ground fallback, then waits there.
+    // After max_attempts seats the NPC takes the ground fallback when enabled, otherwise waits there.
     [[nodiscard]] SeatKind next_kind() const noexcept {
         if (attempts_ < limits_.max_attempts) return SeatKind::furniture;
-        return ground_tried_ ? SeatKind::wait : SeatKind::ground;
+        return (!limits_.ground_fallback || ground_tried_) ? SeatKind::wait : SeatKind::ground;
     }
     [[nodiscard]] SeatKind kind() const noexcept { return kind_; }
     [[nodiscard]] std::uint32_t attempts() const noexcept { return attempts_; }

@@ -805,6 +805,35 @@ copy_faction_changes(const RE::Actor& actor, std::vector<std::pair<RE::TESFactio
         if (faction != nullptr && faction->GetFormID() == current_companion_faction_id) rank = changed;
     return rank.has_value() && *rank >= 0;
 }
+
+// Shallow guard faction membership check (DEFAULT_OBJECT::kGuardFaction, fallback IsGuardFaction 00000018).
+[[nodiscard]] inline bool guard_faction_member(const RE::Actor& actor, const RE::TESNPC* npc) {
+    if (npc == nullptr || npc->factions.size() > maximum_faction_source_entries) return false;
+    std::uint32_t guard_faction_id = 0x00000018U;
+    if (const auto* dobj = RE::BGSDefaultObjectManager::GetSingleton()) {
+        if (const auto* guard = dobj->GetDefaultObject<RE::TESFaction>(RE::DEFAULT_OBJECT::kGuardFaction)) {
+            guard_faction_id = guard->GetFormID();
+        }
+    }
+    std::vector<std::pair<RE::TESFaction*, std::int16_t>> changes;
+    if (!copy_faction_changes(actor, changes)) return false;
+    std::optional<std::int16_t> rank;
+    for (const auto& membership : npc->factions)
+        if (membership.faction != nullptr && membership.faction->GetFormID() == guard_faction_id)
+            rank = static_cast<std::int16_t>(membership.rank);
+    for (const auto& [faction, changed] : changes)
+        if (faction != nullptr && faction->GetFormID() == guard_faction_id) rank = changed;
+    return rank.has_value() && *rank >= 0;
+}
+#else
+[[nodiscard]] inline bool guard_faction_member(const RE::Actor&, const RE::TESNPC* npc) {
+    constexpr std::uint32_t guard_faction_id = 0x00000018U;
+    if (npc == nullptr || npc->factions.size() > maximum_faction_source_entries) return false;
+    for (const auto& membership : npc->factions)
+        if (membership.faction != nullptr && membership.faction->GetFormID() == guard_faction_id && membership.rank >= 0)
+            return true;
+    return false;
+}
 #endif
 
 // Copy ranks without waiting on actor extra data or repeatedly querying live membership.
@@ -2066,7 +2095,11 @@ private:
             if (pair.valid()) stats[index]=pair;
         }
     }
-    auto with_stats = std::move(captured).with_actor_stats(std::move(stats)).with_is_child(actor.IsChild());
+    auto with_stats = std::move(captured)
+        .with_actor_stats(std::move(stats))
+        .with_is_child(actor.IsChild())
+        .with_is_unique(npc != nullptr && npc->IsUnique())
+        .with_is_guard(guard_faction_member(actor, npc));
 #if defined(SYNTH_WITH_F4SEVR)
     if (observation_handle) with_stats = std::move(with_stats).with_observation_handle(observation_handle);
 #else

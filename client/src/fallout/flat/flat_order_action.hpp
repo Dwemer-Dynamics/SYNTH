@@ -40,6 +40,11 @@ class FlatOrderAction final {
     static constexpr std::size_t kSlots=client::kTotalOrderSlots;
 #endif
     static constexpr float kSeatRadius=1500.0F;
+    inline static float seat_search_radius_{1500.0F};
+    inline static float seat_max_height_delta_{256.0F};
+    inline static double seat_duration_game_hours_{6.0};
+    inline static bool seat_allow_owned_{true};
+    inline static bool seat_ground_fallback_{true};
     // Fallout4.esm furniture keywords: chair, bar stool and couch sit animations; sleep furniture is never a seat.
     static constexpr std::array<std::uint32_t,3> kSeatKeywords{0x030BB2,0x074EC7,0x10013D};
     static constexpr std::uint32_t kSleepKeyword=0x021B18;
@@ -54,6 +59,7 @@ class FlatOrderAction final {
         std::uint8_t pace{};
         bool pace_change{};
         std::string command;
+        std::uint64_t seat_started_ticks{};
         runtime::SeatOrderWatch watch{};
 #if defined(SYNTH_WITH_F4SEVR)
         // Retain the Wait identity through release, including retries after a lost actor.
@@ -188,8 +194,14 @@ class FlatOrderAction final {
                 (sleep && furniture->HasKeyword(sleep)) ||
                 std::ranges::none_of(seats,[&](auto* keyword){return keyword && furniture->HasKeyword(keyword);}))
                 return;
+            if (std::abs(ref->GetPosition().z - actor.GetPosition().z) > seat_max_height_delta_) return;
+#if !defined(SYNTH_WITH_F4SEVR)
+            if (!seat_allow_owned_) {
+                if (const auto* owner = ref->GetOwner(); owner && owner != actor.GetNPC() && owner != &actor) return;
+            }
+#endif
             const auto gap=distance(actor,*ref);
-            if (std::isfinite(gap) && gap<=kSeatRadius && (!best || gap<best_distance)) { best=ref;best_distance=gap; }
+            if (std::isfinite(gap) && gap<=seat_search_radius_ && (!best || gap<best_distance)) { best=ref;best_distance=gap; }
         };
 #if defined(SYNTH_WITH_F4SEVR)
         auto* cell=actor.GetParentCell();
@@ -208,7 +220,7 @@ class FlatOrderAction final {
 #else
         auto* tes=RE::TES::GetSingleton();
         if (!tes) return nullptr;
-        tes->ForEachReferenceInRange(&actor,kSeatRadius,[&](RE::TESObjectREFR* ref) {
+        tes->ForEachReferenceInRange(&actor,seat_search_radius_,[&](RE::TESObjectREFR* ref) {
             consider(ref);
             return RE::BSContainer::ForEachResult::kContinue;
         });
@@ -528,6 +540,14 @@ class FlatOrderAction final {
         runtime::SeatSample sample{!player || !same_area(*actor,*player),seat && !seat->IsDeleted() && !seat->IsDisabled(),seated,
             1,seat?static_cast<float>(distance(*actor,*seat)):0.0F};
         const auto now=std::chrono::steady_clock::now();
+        const auto ticks=game_time_ticks();
+        const auto max_ticks=static_cast<std::uint64_t>(std::llround(
+            std::clamp(seat_duration_game_hours_,0.5,72.0)*(10'000'000.0/24.0)));
+        if (slot.seat_started_ticks>0 && ticks>slot.seat_started_ticks &&
+            (ticks-slot.seat_started_ticks)>=max_ticks) {
+            release(slot,"seat duration elapsed");
+            return;
+        }
         runtime::SeatReason reason{};
         const auto step=slot.watch.check(sample,now,reason);
         if (seated && !slot.command.empty()) complete(slot,Status::succeeded,"the NPC sat down on the chosen seat",*package);
@@ -563,6 +583,30 @@ public:
             return slot.form == actor || slot.target == actor;
         });
     }
+    // Configure [Seat] search/duration preferences from SYNTH_mcm.ini on the game thread.
+    static void configure_seat(std::uint32_t search_radius, std::uint32_t max_height_delta,
+                               double duration_game_hours, bool allow_owned, bool ground_fallback) noexcept {
+        seat_search_radius_ = static_cast<float>(std::clamp(search_radius, 100U, 8100U));
+        seat_max_height_delta_ = static_cast<float>(std::clamp(max_height_delta, 50U, 1000U));
+        seat_duration_game_hours_ = std::clamp(duration_game_hours, 0.5, 72.0);
+        seat_allow_owned_ = allow_owned;
+        seat_ground_fallback_ = ground_fallback;
+    }
+
+    // Release any active SYNTH companion order (Follow, Follow Actor, Sit, Pace) on actor_form_id.
+    // Returns true only when an active order slot was held and queued for release.
+    [[nodiscard]] static bool release_for_actor(std::uint32_t actor_form_id) {
+        if (!initialized_ || actor_form_id == 0) return false;
+        bool released_any = false;
+        for (auto& slot : slots_) {
+            if (slot.form == actor_form_id && slot.mode != Mode::none && slot.mode != Mode::release) {
+                release(slot, "player_reset");
+                released_any = true;
+            }
+        }
+        return released_any;
+    }
+
     // Release any active SYNTH order held by actor (used when travel_to or go_through replaces it).
     static void end_for_travel(std::uint32_t actor_form_id) {
         if (!initialized_ || actor_form_id == 0) return;
@@ -785,9 +829,14 @@ public:
         slot->seat=0;slot->target=leader?leader->GetFormID():0;slot->dirty=true;slot->applied=false;slot->command=request.action_id;
         slot->pace=0;slot->pace_change=false; // Every new order and every release starts at the default pace.
         if (seat) {
-            slot->watch=runtime::SeatOrderWatch{};slot->watch.begin(steady);
+            runtime::SeatLimits limits{};
+            limits.ground_fallback = seat_ground_fallback_;
+            slot->watch=runtime::SeatOrderWatch{limits};slot->watch.begin(steady);
             slot->watch.target(runtime::SeatKind::furniture,seat->GetFormID(),static_cast<float>(distance(actor,*seat)),steady);
             slot->seat=seat->GetFormID();
+            slot->seat_started_ticks=game_time_ticks();
+        } else {
+            slot->seat_started_ticks=0;
         }
         commands_.emplace(request.action_id,Command{request,{}});
         return pending("order queued; awaiting the game's state");

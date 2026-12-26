@@ -90,62 +90,73 @@ namespace synth::targeting {
            race.find("sentrybot") != std::string::npos;
 }
 
-// Canonical Fallout 4 humanoid race FormID check (HumanRace, GhoulRace, SynthGen1Race, SynthGen2Race)
-// shared with tests and native humanoid animation/gesture checks.
-[[nodiscard]] inline bool is_canonical_humanoid_race_form_id(std::uint32_t form_id) noexcept {
-    return form_id == 0x00013746U || form_id == 0x000EAFB6U ||
-           form_id == 0x000E8D09U || form_id == 0x0010BD65U;
+[[nodiscard]] inline bool is_known_creature_race(std::string_view lower_race) noexcept {
+    static constexpr std::string_view kCreatureTokens[] = {
+        "feral", "dog", "hound", "brahmin", "radstag", "molerat", "deathclaw", "mirelurk",
+        "bloatfly", "bloodbug", "radroach", "radscorpion", "stingwing", "yaoguai", "yao_guai",
+        "cat", "gorilla", "behemoth", "radrat", "gatorclaw", "brahmiluff", "fogcrawler",
+        "gulper", "angler", "hermitcrab", "ant", "cricket", "bloodworm", "creature", "animal",
+        "beast", "bird", "crow", "gull", "chicken", "rabbit", "gazelle", "fox", "wolf",
+        "radchicken", "radrabbit", "vertibird", "turret", "libertyprime"
+    };
+    return std::ranges::any_of(kCreatureTokens, [&](std::string_view tok) {
+        return lower_race.find(tok) != std::string_view::npos;
+    });
 }
 
-// Applies granular SYNTH_mcm.ini [AutoActivate] category overrides (0=Auto, 1=Manual, 2=Off, NamedOnly)
-// when present; falls back cleanly to automatic_actor_class_supported when no extended overrides are set.
+// Discovery mode (0 = Auto, 1 = Manual, 2 = Off) for automatic NPC activation.
+// Order: NamedOnly (IsUnique), then specific kind (Follower -> Child -> Feral/Creature -> Ghoul ->
+// Synth -> SuperMutant -> Robot -> Human -> Creature -> unmatched Off), then Guards (only raises mode).
+// Manual activation is unaffected by Off.
+[[nodiscard]] inline std::uint8_t discovery_mode(const core::ActorSnapshot& actor,
+                                                 const config::ActivationConfig& activation,
+                                                 const config::ExtendedMcmConfig& extended) {
+    constexpr std::uint8_t kAuto = 0;
+    constexpr std::uint8_t kOff = 2;
+    if (extended.activate_named_only && !actor.is_unique()) return kOff;
+
+    std::string race{actor.race()};
+    std::ranges::transform(race, race.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::uint8_t creatures_mode = activation.include_creatures ? kAuto : extended.activate_creatures_mode;
+
+    std::uint8_t mode = kOff;
+    if (actor.teammate() || actor.companion_faction().value_or(false)) {
+        mode = extended.activate_followers;
+    } else if (is_child_actor(actor)) {
+        mode = static_cast<std::uint8_t>(activation.children_mode);
+    } else if (race.empty()) {
+        mode = kOff;
+    } else if (race.find("feral") != std::string::npos) {
+        mode = creatures_mode;
+    } else if (race.find("ghoul") != std::string::npos) {
+        mode = extended.activate_ghouls;
+    } else if (race.find("synth") != std::string::npos) {
+        mode = extended.activate_synths;
+    } else if (race.find("supermutant") != std::string::npos) {
+        mode = extended.activate_super_mutants;
+    } else if (race.find("robot") != std::string::npos || race.find("handy") != std::string::npos ||
+               race.find("protectron") != std::string::npos || race.find("assaultron") != std::string::npos ||
+               race.find("eyebot") != std::string::npos || race.find("sentrybot") != std::string::npos) {
+        mode = extended.activate_robots;
+    } else if (race.find("human") != std::string::npos) {
+        mode = extended.activate_humanoids;
+    } else if (is_known_creature_race(race)) {
+        mode = creatures_mode;
+    }
+
+    if (extended.activate_guards > mode && actor.is_guard()) {
+        mode = extended.activate_guards;
+    }
+    return mode;
+}
+
 [[nodiscard]] inline bool extended_activation_allowed(const core::ActorSnapshot& actor,
                                                       const config::ActivationConfig& activation,
                                                       const config::ExtendedMcmConfig& extended,
                                                       bool automatic) {
-    if (!extended.activation_overrides_present) {
-        return !automatic || automatic_actor_class_supported(actor.race(), activation.include_creatures);
-    }
-    const auto allows_mode = [automatic](std::uint8_t mode) noexcept {
-        if (mode == 0) return true;        // Auto
-        if (mode == 1) return !automatic;  // Manual
-        return false;                      // Off
-    };
-    std::string race{actor.race()};
-    std::ranges::transform(race, race.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    std::string name{actor.name()};
-    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (automatic && extended.activate_named_only) {
-        if (name.empty() || name == "settler" || name == "raider" || name == "gunner" ||
-            name == "scavenger" || name == "resident" || name == "provisioner" || name == "minuteman" ||
-            name.find("security") != std::string::npos || name.find("guard") != std::string::npos) {
-            return false;
-        }
-    }
-    if (name.find("guard") != std::string::npos || name.find("security") != std::string::npos) {
-        if (!allows_mode(extended.activate_guards)) return false;
-    }
-    if (race.find("feral") != std::string::npos) {
-        return allows_mode(extended.activate_creatures_mode);
-    }
-    if (race.find("ghoul") != std::string::npos) {
-        return allows_mode(extended.activate_ghouls);
-    }
-    if (race.find("synth") != std::string::npos) {
-        return allows_mode(extended.activate_synths);
-    }
-    if (race.find("supermutant") != std::string::npos) {
-        return allows_mode(extended.activate_super_mutants);
-    }
-    if (race.find("robot") != std::string::npos || race.find("handy") != std::string::npos ||
-        race.find("protectron") != std::string::npos || race.find("assaultron") != std::string::npos ||
-        race.find("eyebot") != std::string::npos || race.find("sentrybot") != std::string::npos) {
-        return allows_mode(extended.activate_robots);
-    }
-    if (race.find("human") != std::string::npos) {
-        return allows_mode(extended.activate_humanoids);
-    }
-    return allows_mode(extended.activate_creatures_mode);
+    // Manual activation always works even when the category's discovery mode is Off.
+    if (!automatic) return true;
+    return discovery_mode(actor, activation, extended) == 0;
 }
 
 struct Ray final {

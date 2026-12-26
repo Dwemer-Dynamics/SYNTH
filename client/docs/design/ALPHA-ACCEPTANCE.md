@@ -363,7 +363,8 @@ See [AUTO-CHAT.md](AUTO-CHAT.md#automated-checks).
 
 ## Name addressing
 
-Off by default: `[Dialogue] NameAddressing` (client) and `SPEECH_NAME_TARGETING` (server, voice only).
+On by default on the client (`[Dialogue] NameAddressing=true`); off by default on the server
+(`SPEECH_NAME_TARGETING`, voice only).
 
 - [ ] Flat in game, typed: with nobody under the crosshair and Nick Valentine farther than Piper, "Nick, what do you
   think?" goes to Nick and shows "Speaking to Nick Valentine". Aimed at Piper, or with Piper picked in the chat, it

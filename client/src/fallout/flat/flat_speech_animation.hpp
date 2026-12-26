@@ -56,10 +56,9 @@ public:
         if (!frame) return;
         auto* actor = RE::TESForm::GetFormByID<RE::Actor>(frame->actor_id);
         if (!actor || actor->IsDeleted() || actor->IsDisabled() || !actor->Get3D() ||
-            !is_supported_humanoid(*actor) ||
             !actor->currentProcess || !actor->currentProcess->middleHigh) {
             if (unavailable_utterance_ != frame->utterance_id) {
-                REX::INFO("SYNTH lipsync unavailable: speaker={:08X} utterance={} needs a live supported humanoid face",
+                REX::INFO("SYNTH lipsync unavailable: speaker={:08X} utterance={} needs a live face",
                           frame->actor_id, frame->utterance_id);
                 unavailable_utterance_ = frame->utterance_id;
             }
@@ -105,20 +104,6 @@ private:
     using LipUpdate = bool (*)(FlatSpeechFaceView*, float);
 
     using MergePermit = audio::SpeechMergePermit;
-
-    // Human, Ghoul, and Gen1/Gen2 Synth humanoid races (plus ActorTypeNPC keyword); view() still verifies
-    // the exact FaceGen vtable before writing any speech_expression channel.
-    [[nodiscard]] static bool is_supported_humanoid(const RE::Actor& actor) {
-        if (!actor.race) return false;
-        const auto race_id = actor.race->GetFormID();
-        if (race_id == 0x00013746U || race_id == 0x000EAFB6U || // HumanRace, GhoulRace
-            race_id == 0x000E8D09U || race_id == 0x0010BD65U) { // SynthGen1Race, SynthGen2Race
-            return true;
-        }
-        if (actor.race->HasKeywordString("ActorTypeNPC")) return true;
-        if (const auto* npc = actor.GetNPC(); npc && npc->HasKeywordString("ActorTypeNPC")) return true;
-        return false;
-    }
 
     static bool install() {
         if (attempted_) return false;

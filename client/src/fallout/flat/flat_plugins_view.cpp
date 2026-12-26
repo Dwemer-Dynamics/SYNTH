@@ -9,6 +9,7 @@
 #include "ui/server_page_url.hpp"
 #include "ui/theme_colour.hpp"
 #include <PrismaUI_F4_Modern_API.h>
+#include <REX/REX/LOG.h>
 
 #include <algorithm>
 #include <atomic>
@@ -944,156 +945,178 @@ void close() noexcept {
     }
 }
 
-PumpResult pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
+PumpResult pump_impl(core::RuntimeGeneration argGeneration, bool argBlocked) {
     PumpResult result;
-    try {
-        if (pending && !view) {
-            if (pending->generation != argGeneration) {
-                close();
-                return result;
-            }
-            if (Clock::now() >= pending->deadline || argBlocked || !foreground()) {
-                close();
-                result.notice = "SYNTH Plugins unavailable. Try again.";
-                return result;
-            }
-            if (!available()) {
-                close();
-                result.notice = "SYNTH Plugins unavailable.";
-                return result;
-            }
-            if (flat_menu::active() || flat_server_page::active() || provider.HasAnyActiveFocus()) {
-                return result;
-            }
-            base_url = std::move(pending->base_url);
-            connect_timeout_ms = pending->connect_timeout_ms;
-            generation = pending->generation;
-            pending.reset();
-            if (!create_view()) {
-                close();
-                result.notice = "SYNTH Plugins unavailable.";
-            }
-            return result;
-        }
-        if (!view) return result;
-        if (generation != argGeneration || argBlocked || !foreground() || !available() || !views.IsValid(view)) {
+    if (pending && !view) {
+        if (pending->generation != argGeneration) {
             close();
             return result;
         }
-        const auto health = views.GetViewHealth(view);
-        if (!shown) {
-            if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= deadline ||
-                (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
-                close();
-                if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) == 0) result.notice = "SYNTH Plugins unavailable.";
-                return result;
-            }
-            if (health < api::ViewHealth::kDomReady) return result;
-            std::optional<std::string> answer;
-            {
-                std::scoped_lock lock{gate};
-                answer = std::exchange(version_reply, std::nullopt);
-            }
-            if (!answer || !asked) {
-                if (!asked) {
-                    asked = true;
-                    interop.RegisterJSListener(view, "synthPluginsCommand", [](const char* text) {
-                        try {
-                            const auto size = text ? strnlen(text, kMaxCommandBytes + 1) : 0;
-                            std::scoped_lock lock{gate};
-                            if (listening && active_view != 0 && size > 0 && size <= kMaxCommandBytes &&
-                                pending_commands.size() < 16) {
-                                pending_commands.emplace_back(text, size);
-                            }
-                        } catch (...) {}
-                    });
-                    const auto probe = "String(" + std::to_string(opening) + ") + ':' + String(window.synthPluginsVersion)";
-                    interop.Invoke(view, probe.c_str(), [](const char* text) {
-                        try {
-                            const auto size = text ? strnlen(text, 48) : 0;
-                            std::scoped_lock lock{gate};
-                            if (listening && active_view != 0) version_reply = std::string{text ? text : "", size};
-                        } catch (...) {}
-                    });
-                }
-                return result;
-            }
-            const auto expected = std::to_string(opening) + ":" + std::string{kPageVersion};
-            if (*answer != expected && *answer != "\"" + expected + "\"") {
-                close();
-                result.notice = "SYNTH Plugins view is out of date.";
-                return result;
-            }
-            if (provider.HasAnyActiveFocus() || flat_menu::active() || flat_server_page::active()) {
-                close();
-                result.notice = "SYNTH Plugins unavailable. Try again.";
-                return result;
-            }
-            const auto hue = ui::theme::css();
-            interop.InteropCall(view, "synthTheme", hue.c_str());
-            views.Show(view);
-            if (!views.Focus(view, false, false) || !views.HasFocus(view)) {
-                close();
-                result.notice = "SYNTH Plugins unavailable. Try again.";
-                return result;
-            }
-            if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(view, true);
-            shown = true;
-            const auto first = ++request_receipt;
-            send_state("list", "loading", nullptr);
-            enqueue_list_or_scan(false, first);
-            return result;
-        }
-        const bool fatal_health = health == api::ViewHealth::kLoadFailed ||
-            health == api::ViewHealth::kDomReadyTimeout || health == api::ViewHealth::kUnresponsive;
-        if (health == api::ViewHealth::kJsError && !js_error_logged) {
-            js_error_logged = true;
-        }
-        if (fatal_health || !views.HasFocus(view)) {
+        if (Clock::now() >= pending->deadline || argBlocked || !foreground()) {
             close();
+            result.notice = "SYNTH Plugins unavailable. Try again.";
             return result;
         }
-
-        // Drain completed HTTP calls for this opening.
-        if (worker) {
-            const auto completed = worker->take_completions();
-            for (const auto& done : completed) {
-                if (done.opening != opening) continue;
-                switch (done.kind) {
-                case AsyncWork::Kind::list:
-                case AsyncWork::Kind::scan:
-                    handle_list_completion(done, result);
-                    break;
-                case AsyncWork::Kind::form:
-                    handle_form_completion(done);
-                    break;
-                case AsyncWork::Kind::save:
-                    handle_save_completion(done, result);
-                    break;
-                case AsyncWork::Kind::toggle:
-                    handle_toggle_completion(done, result);
-                    break;
-                }
-            }
+        if (!available()) {
+            close();
+            result.notice = "SYNTH Plugins unavailable.";
+            return result;
         }
-
-        // Drain incoming JS commands for this opening.
-        std::vector<std::string> commands;
-        {
-            std::scoped_lock lock{gate};
-            commands.reserve(pending_commands.size());
-            while (!pending_commands.empty()) {
-                commands.push_back(std::move(pending_commands.front()));
-                pending_commands.pop_front();
-            }
+        if (flat_menu::active() || flat_server_page::active() || provider.HasAnyActiveFocus()) {
+            return result;
         }
-        for (const auto& raw : commands) {
-            if (!view) break;
-            process_command(raw, result);
+        base_url = std::move(pending->base_url);
+        connect_timeout_ms = pending->connect_timeout_ms;
+        generation = pending->generation;
+        pending.reset();
+        if (!create_view()) {
+            close();
+            result.notice = "SYNTH Plugins unavailable.";
         }
         return result;
-    } catch (...) {
+    }
+    if (!view) return result;
+    if (generation != argGeneration || argBlocked || !foreground() || !available() || !views.IsValid(view)) {
         close();
+        return result;
+    }
+    const auto health = views.GetViewHealth(view);
+    if (!shown) {
+        if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= deadline ||
+            (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
+            const bool escaped = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+            close();
+            if (!escaped) result.notice = "SYNTH Plugins unavailable.";
+            return result;
+        }
+        if (health < api::ViewHealth::kDomReady) return result;
+        std::optional<std::string> answer;
+        {
+            std::scoped_lock lock{gate};
+            answer = std::exchange(version_reply, std::nullopt);
+        }
+        if (!answer || !asked) {
+            if (!asked) {
+                asked = true;
+                interop.RegisterJSListener(view, "synthPluginsCommand", [](const char* text) {
+                    try {
+                        const auto size = text ? strnlen(text, kMaxCommandBytes + 1) : 0;
+                        std::scoped_lock lock{gate};
+                        if (listening && active_view != 0 && size > 0 && size <= kMaxCommandBytes &&
+                            pending_commands.size() < 16) {
+                            pending_commands.emplace_back(text, size);
+                        }
+                    } catch (const std::exception& error) {
+                        REX::WARN("SYNTH flat_plugins_view: command callback failed: {}", error.what());
+                    } catch (...) {
+                        REX::WARN("SYNTH flat_plugins_view: command callback threw unknown exception");
+                    }
+                });
+                const auto probe = "String(" + std::to_string(opening) + ") + ':' + String(window.synthPluginsVersion)";
+                interop.Invoke(view, probe.c_str(), [](const char* text) {
+                    try {
+                        const auto size = text ? strnlen(text, 48) : 0;
+                        std::scoped_lock lock{gate};
+                        if (listening && active_view != 0) version_reply = std::string{text ? text : "", size};
+                    } catch (const std::exception& error) {
+                        REX::WARN("SYNTH flat_plugins_view: version probe failed: {}", error.what());
+                    } catch (...) {
+                        REX::WARN("SYNTH flat_plugins_view: version probe threw unknown exception");
+                    }
+                });
+            }
+            return result;
+        }
+        const auto expected = std::to_string(opening) + ":" + std::string{kPageVersion};
+        if (*answer != expected && *answer != "\"" + expected + "\"") {
+            close();
+            result.notice = "SYNTH Plugins view is out of date.";
+            return result;
+        }
+        if (provider.HasAnyActiveFocus() || flat_menu::active() || flat_server_page::active()) {
+            close();
+            result.notice = "SYNTH Plugins unavailable. Try again.";
+            return result;
+        }
+        const auto hue = ui::theme::css();
+        interop.InteropCall(view, "synthTheme", hue.c_str());
+        views.Show(view);
+        if (!views.Focus(view, false, false) || !views.HasFocus(view)) {
+            close();
+            result.notice = "SYNTH Plugins unavailable. Try again.";
+            return result;
+        }
+        if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(view, true);
+        shown = true;
+        const auto first = ++request_receipt;
+        send_state("list", "loading", nullptr);
+        enqueue_list_or_scan(false, first);
+        return result;
+    }
+    const bool fatal_health = health == api::ViewHealth::kLoadFailed ||
+        health == api::ViewHealth::kDomReadyTimeout || health == api::ViewHealth::kUnresponsive;
+    if (health == api::ViewHealth::kJsError && !js_error_logged) {
+        js_error_logged = true;
+        REX::WARN("SYNTH flat_plugins_view: non-fatal JS error reported inside Plugins view (keeping view open)");
+    }
+    if (fatal_health || !views.HasFocus(view)) {
+        close();
+        return result;
+    }
+
+    // Drain completed HTTP calls for this opening.
+    if (worker) {
+        const auto completed = worker->take_completions();
+        for (const auto& done : completed) {
+            if (done.opening != opening) continue;
+            switch (done.kind) {
+            case AsyncWork::Kind::list:
+            case AsyncWork::Kind::scan:
+                handle_list_completion(done, result);
+                break;
+            case AsyncWork::Kind::form:
+                handle_form_completion(done);
+                break;
+            case AsyncWork::Kind::save:
+                handle_save_completion(done, result);
+                break;
+            case AsyncWork::Kind::toggle:
+                handle_toggle_completion(done, result);
+                break;
+            }
+        }
+    }
+
+    // Drain incoming JS commands for this opening.
+    std::vector<std::string> commands;
+    {
+        std::scoped_lock lock{gate};
+        commands.reserve(pending_commands.size());
+        while (!pending_commands.empty()) {
+            commands.push_back(std::move(pending_commands.front()));
+            pending_commands.pop_front();
+        }
+    }
+    for (const auto& raw : commands) {
+        if (!view) break;
+        process_command(raw, result);
+    }
+    return result;
+}
+
+PumpResult pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
+    try {
+        return pump_impl(argGeneration, argBlocked);
+    } catch (const std::exception& error) {
+        REX::WARN("SYNTH flat_plugins_view: pump failed: {}", error.what());
+        close();
+        PumpResult result;
+        result.notice = "SYNTH Plugins unavailable. Try again.";
+        return result;
+    } catch (...) {
+        REX::WARN("SYNTH flat_plugins_view: pump threw unknown exception");
+        close();
+        PumpResult result;
         result.notice = "SYNTH Plugins unavailable. Try again.";
         return result;
     }

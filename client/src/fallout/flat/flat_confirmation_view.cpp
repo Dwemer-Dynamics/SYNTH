@@ -7,6 +7,7 @@
 #include "ui/hud_layout.hpp"
 #include "ui/theme_colour.hpp"
 #include <PrismaUI_F4_Modern_API.h>
+#include <REX/REX/LOG.h>
 
 #include <chrono>
 #include <cstdint>
@@ -54,6 +55,7 @@ Kind active_kind{Kind::trade};
 std::uint64_t active_token{0};
 RollbackCallback active_rollback_cb;
 WarningCallback active_warning_cb;
+WarningCallback active_warning_failed_cb;
 std::string active_title;
 std::string active_message;
 core::RuntimeGeneration active_generation{};
@@ -131,8 +133,10 @@ void destroy_view() noexcept {
 void retire(bool cancel_prompt, bool notify_rollback_interrupted = true) noexcept {
     const auto src = std::exchange(active_source, Source::none);
     const auto tok = std::exchange(active_token, 0);
+    const bool was_shown = shown;
     auto rollback_cb = std::exchange(active_rollback_cb, {});
     auto warning_cb = std::exchange(active_warning_cb, {});
+    auto warning_failed_cb = std::exchange(active_warning_failed_cb, {});
     active_kind = Kind::trade;
     active_title.clear();
     active_message.clear();
@@ -147,10 +151,15 @@ void retire(bool cancel_prompt, bool notify_rollback_interrupted = true) noexcep
                 (void)actions::confirm::prompt().answer(tok, false);
             } else if (src == Source::rollback && rollback_cb && notify_rollback_interrupted) {
                 rollback_cb(RollbackAnswer::interrupted);
-            } else if (src == Source::warning && warning_cb) {
-                warning_cb();
+            } else if (src == Source::warning) {
+                if (!was_shown && warning_failed_cb) warning_failed_cb();
+                else if (warning_cb) warning_cb();
             }
-        } catch (...) {}
+        } catch (const std::exception& error) {
+            REX::WARN("SYNTH flat_confirmation_view: retire callback failed: {}", error.what());
+        } catch (...) {
+            REX::WARN("SYNTH flat_confirmation_view: retire callback threw unknown exception");
+        }
     }
 }
 
@@ -163,7 +172,8 @@ void mark_installed_if_ready() noexcept {
 
 bool start_view(Source src, Kind kind, std::uint64_t tok,
                 std::string title, std::string message, core::RuntimeGeneration generation,
-                RollbackCallback rollback_cb = {}, WarningCallback warning_cb = {}) noexcept {
+                RollbackCallback rollback_cb = {}, WarningCallback warning_cb = {},
+                WarningCallback warning_failed_cb = {}) noexcept {
     destroy_view();
     const auto next_opening = ++opening;
     {
@@ -192,6 +202,7 @@ bool start_view(Source src, Kind kind, std::uint64_t tok,
     active_token = tok;
     active_rollback_cb = std::move(rollback_cb);
     active_warning_cb = std::move(warning_cb);
+    active_warning_failed_cb = std::move(warning_failed_cb);
     active_title = limit_utf8(title, kMaxTitleBytes);
     active_message = limit_utf8(message, kMaxMessageBytes);
     active_generation = generation;
@@ -269,13 +280,18 @@ bool open_rollback(Kind kind, std::string title, std::string message,
 }
 
 bool open_warning(Kind kind, std::string message,
-                  core::RuntimeGeneration generation, WarningCallback on_closed) noexcept {
+                  core::RuntimeGeneration generation, WarningCallback on_closed,
+                  WarningCallback on_failed) noexcept {
     try {
         if (!pauses_game(kind) || message.empty()) return false;
         if (!available() || active() || !foreground() || provider.HasAnyActiveFocus()) return false;
         return start_view(Source::warning, kind, 0, {}, std::move(message),
-                          generation, {}, std::move(on_closed));
+                          generation, {}, std::move(on_closed), std::move(on_failed));
+    } catch (const std::exception& error) {
+        REX::WARN("SYNTH flat_confirmation_view: open_warning failed: {}", error.what());
+        return false;
     } catch (...) {
+        REX::WARN("SYNTH flat_confirmation_view: open_warning threw unknown exception");
         return false;
     }
 }
@@ -336,7 +352,11 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                             if (listening_opening != 0 && active_view != 0 && !pending_answer) {
                                 pending_answer = std::move(copy);
                             }
-                        } catch (...) {}
+                        } catch (const std::exception& error) {
+                            REX::WARN("SYNTH flat_confirmation_view: answer callback failed: {}", error.what());
+                        } catch (...) {
+                            REX::WARN("SYNTH flat_confirmation_view: answer callback threw unknown exception");
+                        }
                     });
                     const auto script = "String(window.synthConfirmationVersion) + ':' + '" + std::to_string(opening) + "'";
                     interop.Invoke(view, script.c_str(), [](const char* result) {
@@ -354,7 +374,11 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                                 tag == std::to_string(listening_opening)) {
                                 version_reply = std::string{ver};
                             }
-                        } catch (...) {}
+                        } catch (const std::exception& error) {
+                            REX::WARN("SYNTH flat_confirmation_view: version probe failed: {}", error.what());
+                        } catch (...) {
+                            REX::WARN("SYNTH flat_confirmation_view: version probe threw unknown exception");
+                        }
                     });
                     return;
                 }
@@ -399,6 +423,7 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                 health == api::ViewHealth::kDomReadyTimeout || health == api::ViewHealth::kUnresponsive;
             if (health == api::ViewHealth::kJsError && !js_error_logged) {
                 js_error_logged = true;
+                REX::WARN("SYNTH flat_confirmation_view: non-fatal JS error reported inside confirmation dialog (keeping view open)");
             }
             if (fatal_health || !views.HasFocus(view)) {
                 retire(true);

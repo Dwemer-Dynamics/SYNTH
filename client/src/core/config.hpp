@@ -10,7 +10,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -90,47 +89,33 @@ struct HotkeysConfig {
     std::uint32_t continue_speaking{};
     std::uint32_t chat_status{};
     std::uint32_t item_npc{};
-    // Extended CHIM 4 parity hotkeys (bindable via SYNTH_mcm.ini or SYNTH_custom.ini). Unbound by default.
+    // Extended hotkeys (bindable via SYNTH_mcm.ini or SYNTH_custom.ini). Unbound by default.
     std::uint32_t recent_context{};
-    std::uint32_t interact{};
     std::uint32_t configure_npc{};
     std::uint32_t release_orders{};
     std::uint32_t utilities{};
 };
 
-// DirectInput scan codes that never produce typed text characters inside an input/textarea.
-// Used so pressing a function/navigation hotkey toggles Chat/Settings closed without interfering with typing.
-[[nodiscard]] inline bool is_non_text_dik_key(std::uint32_t code) noexcept {
-    return (code >= 0x3BU && code <= 0x44U) || code == 0x57U || code == 0x58U ||
-           (code >= 0x64U && code <= 0x66U) || code == 0x3AU || code == 0x45U || code == 0x46U ||
-           code == 0x1DU || code == 0x38U || code == 0x9DU || code == 0xB7U || code == 0xB8U ||
-           code == 0xC5U || code == 0xC7U || code == 0xC8U || code == 0xC9U || code == 0xCBU ||
-           code == 0xCDU || code == 0xCFU || code == 0xD0U || code == 0xD1U || code == 0xD2U ||
-           code == 0xD3U;
-}
-
 // Runtime preferences persisted in Data/F4SE/Plugins/SYNTH_mcm.ini (matches settings_catalog.hpp extended_settings).
 struct ExtendedMcmConfig {
     bool operator==(const ExtendedMcmConfig&) const = default;
-    // True once any [AutoActivate] granular key is loaded from SYNTH_mcm.ini so default Config{} keeps legacy behavior.
-    bool activation_overrides_present{};
     std::uint8_t activate_humanoids{0};       // 0 = Auto, 1 = Manual, 2 = Off
     std::uint8_t activate_followers{0};
-    std::uint8_t activate_ghouls{1};
-    std::uint8_t activate_synths{1};
-    std::uint8_t activate_super_mutants{1};
-    std::uint8_t activate_robots{1};
+    std::uint8_t activate_ghouls{0};
+    std::uint8_t activate_synths{0};
+    std::uint8_t activate_super_mutants{0};
+    std::uint8_t activate_robots{0};
     std::uint8_t activate_creatures_mode{2};
     std::uint8_t activate_guards{0};
     bool activate_named_only{false};
     bool perception_enabled{true};
-    std::uint32_t seat_search_radius{1400};
-    std::uint32_t seat_max_height_delta{200};
-    double seat_duration_game_hours{2.0};
-    bool seat_allow_owned{false};
+    std::uint32_t seat_search_radius{1500};
+    std::uint32_t seat_max_height_delta{256};
+    double seat_duration_game_hours{6.0};
+    bool seat_allow_owned{true};
     bool seat_ground_fallback{true};
     bool pip_vision_gestures{true};
-    double voice_max_recording_seconds{10.0};
+    double voice_max_recording_seconds{15.0};
 };
 
 // [AutoActivate] ChildrenMode: 0 = Auto, 1 = Manual (default), 2 = Off.
@@ -701,8 +686,6 @@ inline void apply(Config& config,
         config.hotkeys.item_npc = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "RecentContext")
         config.hotkeys.recent_context = parse_range(value, 0, 255, qualified);
-    else if (section == "Hotkeys" && key == "Interact")
-        config.hotkeys.interact = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "ConfigureNpc")
         config.hotkeys.configure_npc = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "ReleaseOrders")
@@ -1038,7 +1021,6 @@ inline void apply_extended_setting(Config& config, std::string_view section, std
     const auto apply_mode = [&](std::uint8_t& field) {
         if (const auto v = as_u32(0, 2)) {
             field = static_cast<std::uint8_t>(*v);
-            config.extended.activation_overrides_present = true;
         }
     };
     if (section == "AutoActivate") {
@@ -1053,7 +1035,6 @@ inline void apply_extended_setting(Config& config, std::string_view section, std
         else if (key == "NamedOnly") {
             if (const auto v = as_bool()) {
                 config.extended.activate_named_only = *v;
-                config.extended.activation_overrides_present = true;
             }
         }
     } else if (section == "Perception" && key == "Enabled") {
@@ -1075,13 +1056,11 @@ inline void apply_extended_setting(Config& config, std::string_view section, std
     } else if (section == "Voice" && key == "MaxRecordingSeconds") {
         if (const auto v = as_double(1.0, 15.0)) config.extended.voice_max_recording_seconds = *v;
     } else if (section == "Hotkeys") {
+        // Explicit 0 unbinds a previously configured hotkey.
         const auto bind = [&](std::uint32_t& field) {
-            if (const auto v = as_u32(0, 255)) {
-                if (*v != 0 || field == 0) field = *v;
-            }
+            if (const auto v = as_u32(0, 255)) field = *v;
         };
         if (key == "RecentContext") bind(config.hotkeys.recent_context);
-        else if (key == "Interact") bind(config.hotkeys.interact);
         else if (key == "ConfigureNpc") bind(config.hotkeys.configure_npc);
         else if (key == "ReleaseOrders") bind(config.hotkeys.release_orders);
         else if (key == "Utilities") bind(config.hotkeys.utilities);
@@ -1115,26 +1094,10 @@ inline void merge_extended_text(Config& config, std::string_view text) noexcept 
 inline void merge_extended_file(Config& config, const std::filesystem::path& path) noexcept {
     std::error_code error;
     if (!std::filesystem::is_regular_file(path, error) || error) return;
-    try {
-        merge_extended_text(config, detail::read_file(path));
-    } catch (...) {}
-}
-
-// Applies a pre-parsed map (from ui::read_extended_settings()) into `config`.
-inline void apply_extended_map(Config& config, const std::map<std::string, double>& values) noexcept {
-    for (const auto& [full_key, val] : values) {
-        const auto dot = full_key.find('.');
-        if (dot == std::string::npos || !std::isfinite(val)) continue;
-        const auto section = std::string_view{full_key}.substr(0, dot);
-        const auto key = std::string_view{full_key}.substr(dot + 1);
-        std::string text;
-        if (std::floor(val) == val) {
-            text = std::to_string(static_cast<long long>(val));
-        } else {
-            text = std::to_string(val);
-        }
-        apply_extended_setting(config, section, key, text);
-    }
+    std::ifstream stream{path, std::ios::binary};
+    if (!stream) return;
+    std::string contents{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+    if (!stream.bad()) merge_extended_text(config, contents);
 }
 
 }  // namespace synth::config

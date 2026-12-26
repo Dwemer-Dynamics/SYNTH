@@ -69,7 +69,6 @@ public:
     // Wheel actions are directional; Hotkeys.ManualActivate toggles confirmed state.
     enum class ManualAction : unsigned char { toggle, enable, disable };
     using OnDeactivated = std::function<void(const std::string&)>;
-    using OnActivated = std::function<void(const std::string&)>;
 
     struct Dependencies final {
         const config::Config& configuration;
@@ -87,7 +86,6 @@ public:
         LineSink line;
         Notify notify;
         OnDeactivated on_deactivated{};
-        OnActivated on_activated{};
     };
 
     explicit ActivationTriggers(Dependencies dependencies)
@@ -105,8 +103,7 @@ public:
           ambient_ready_{std::move(dependencies.ambient_ready)},
           line_{std::move(dependencies.line)},
           notify_{std::move(dependencies.notify)},
-          on_deactivated_{std::move(dependencies.on_deactivated)},
-          on_activated_{std::move(dependencies.on_activated)} {
+          on_deactivated_{std::move(dependencies.on_deactivated)} {
         if (!ambient_ready_ || !line_ || !notify_)
             throw std::invalid_argument{"activation triggers require ambient mode, line and notification sinks"};
     }
@@ -333,7 +330,6 @@ public:
                                 active_quest_actors_.push_back(key);
                             }
                         }
-                        if (on_activated_) on_activated_(key);
                         if (manual) {
                             notify_("SYNTH activated " + actor.display_name);
                         } else if (snapshot->game_time_ticks() > 0) {
@@ -709,7 +705,6 @@ private:
     LineSink line_;
     Notify notify_;
     OnDeactivated on_deactivated_;
-    OnActivated on_activated_;
     std::mutex activation_mutex_;
     std::string last_automatic_actor_;
     AutomaticActivationCadence automatic_activation_cadence_;

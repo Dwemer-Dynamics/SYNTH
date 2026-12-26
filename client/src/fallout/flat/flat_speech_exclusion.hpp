@@ -216,6 +216,9 @@ private:
         if (!actor || actor == RE::PlayerCharacter::GetSingleton() || actor->IsDeleted() || actor->IsDisabled() ||
             actor->IsDead(false) || !actor->Get3D() || !actor->currentProcess ||
             commonlib::origin_plugin(*actor) != identity.origin_plugin) return false;
+        // Scene Safety: skip actors currently in a scene or vanilla dialogue so we do not cut the game's lines.
+        if (actor->GetCurrentScene() || actor->talkingToPlayer ||
+            actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage)) return false;
         const auto* native = dialogue_handle()(actor->currentProcess, 0);
         if (!native || native->soundID == std::numeric_limits<std::uint32_t>::max()) return true;
         auto sound = *native;

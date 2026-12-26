@@ -348,7 +348,8 @@ struct UtilitiesReturn {
     bool companion_orders_ready{};
 };
 std::optional<UtilitiesReturn> utilities_return;
-bool opening_utilities{}, opening_item_npc{}, opening_chat{}, opening_master{}, opening_interact{};
+bool opening_utilities{}, opening_item_npc{}, opening_chat{}, opening_master{};
+bool in_utilities_view{}, in_item_npc_view{};
 std::uint64_t settings_revision{};
 std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
 client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
@@ -1028,21 +1029,15 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (!utilities && !opening_chat && !untargeted() && !recipientIsObject &&
             npc_active && !npc_dead && owner->connection_ready()) {
             if (!publish(epoch, codec.interactState("available"))) return false;
-            if (opening_interact) {
-                auto& active_picker = picker.emplace();
-                active_picker.opening = codec.opening().serial;
-                active_picker.transfer_authorized = false;
-                active_picker.expires = Clock::now() + std::chrono::seconds{30};
-                active_picker.lastPump = Clock::now();
-            }
         }
         if (!objectChoices.empty() && !publish_object_choices(epoch, *scene, *owner)) return false;
         if (view && epoch == serial) {
+            in_utilities_view = utilities;
+            in_item_npc_view = initial_item_npc;
             opening_utilities = false;
             opening_item_npc = false;
             opening_chat = false;
             opening_master = false;
-            opening_interact = false;
             if (!utilities) start_portraits(allowed.initial_chat);
         }
         return true;
@@ -1726,6 +1721,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (!reply.empty() && !publish(epoch, reply)) return false;
     }
     if (previous != codec.opening()) {
+        in_utilities_view = false;
+        in_item_npc_view = false;
         stop_diary_audio();
         diary = {};
         creator.back();
@@ -2183,9 +2180,14 @@ std::optional<Codec::ControlChange> take_control() noexcept { return std::exchan
 
 bool is_focused() noexcept { return focused; }
 
-bool accepts_text_input() noexcept {
-    return settings_session.has_value() || startup_generation.has_value() ||
-           opening_item_npc || opening_chat || picker.has_value() || codec.in_chat();
+ActiveView active_view() noexcept {
+    if (!view) return ActiveView::none;
+    if (startup_generation.has_value()) return ActiveView::startup;
+    if (settings_session.has_value()) return ActiveView::settings;
+    if (opening_item_npc || in_item_npc_view) return ActiveView::item_npc;
+    if (opening_utilities || in_utilities_view) return ActiveView::utilities;
+    if (opening_chat || codec.in_chat()) return ActiveView::chat;
+    return ActiveView::menu;
 }
 
 bool captures_input() noexcept {
@@ -2200,7 +2202,8 @@ void close() noexcept {
     }
     wheel_npc_id = 0;
     opening_master = false;
-    opening_interact = false;
+    in_utilities_view = false;
+    in_item_npc_view = false;
     const auto old = std::exchange(view, 0);
     if (!old && !recipient && !startup_generation && !settings_session) return;
     utilities_return.reset();
@@ -2348,7 +2351,6 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
     }
     runtime_id = std::move(resolved_runtime_id);
     opening_item_npc = false;
-    opening_interact = false;
     opening_chat = open_chat;
     opening_master = open_master;
     recipient = target;
@@ -2399,7 +2401,6 @@ bool open_untargeted(const core::RuntimeSnapshot& scene, const core::Cancellatio
         session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
     runtime_id.clear();
     opening_item_npc = false;
-    opening_interact = false;
     opening_chat = open_chat;
     opening_master = !open_chat;
     recipient = Target{.session = session, .playthrough_id = save};
@@ -2421,7 +2422,6 @@ bool open_utilities(const core::RuntimeSnapshot& scene, const core::Cancellation
         session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
     runtime_id.clear();
     opening_item_npc = false;
-    opening_interact = false;
     opening_chat = false;
     opening_master = false;
     opening_utilities = true;
@@ -2438,12 +2438,6 @@ bool open_utilities(const core::RuntimeSnapshot& scene, const core::Cancellation
         opening_utilities = false;
         return false;
     }
-    return true;
-}
-
-bool open_interact(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby, bool companion_orders) {
-    if (!open(scene, target, nearby, companion_orders, false, false)) return false;
-    opening_interact = true;
     return true;
 }
 
@@ -2466,9 +2460,10 @@ bool open_configure_npc(client::PluginSession& owner, const core::RuntimeSnapsho
     if (const auto receipt = owner.menu_receipt(target.session)) {
         directory.capture(receipt, scene, dir_rows, dir_frozen);
     }
+    if (!directory.active()) return false;
     settings_session = target.session;
     utilities_return = UtilitiesReturn{target, scene.world()->scene, {}, false};
-    settings_open_npc = directory.active();
+    settings_open_npc = true;
     npcDirectory = std::move(directory);
     if (!create_view()) {
         close();

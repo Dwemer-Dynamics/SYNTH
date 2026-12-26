@@ -742,6 +742,26 @@ public:
         is_child_ = value;
         return std::move(*this);
     }
+    [[nodiscard]] bool is_unique() const noexcept { return is_unique_; }
+    [[nodiscard]] ActorSnapshot with_is_unique(bool value) const & {
+        auto result = *this;
+        result.is_unique_ = value;
+        return result;
+    }
+    [[nodiscard]] ActorSnapshot with_is_unique(bool value) && noexcept {
+        is_unique_ = value;
+        return std::move(*this);
+    }
+    [[nodiscard]] bool is_guard() const noexcept { return is_guard_; }
+    [[nodiscard]] ActorSnapshot with_is_guard(bool value) const & {
+        auto result = *this;
+        result.is_guard_ = value;
+        return result;
+    }
+    [[nodiscard]] ActorSnapshot with_is_guard(bool value) && noexcept {
+        is_guard_ = value;
+        return std::move(*this);
+    }
     [[nodiscard]] const std::optional<PackageSnapshot>& current_package() const noexcept {
         return current_package_;
     }
@@ -857,6 +877,8 @@ private:
     std::optional<bool> companion_faction_;
     std::optional<bool> hearing_path_clear_;
     bool is_child_{false};
+    bool is_unique_{false};
+    bool is_guard_{false};
 };
 
 class RuntimeSnapshot final {

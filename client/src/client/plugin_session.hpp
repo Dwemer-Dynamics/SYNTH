@@ -450,9 +450,6 @@ public:
                        [this](const std::string& key) {
                            rechat_.forget(key);
                            reading_.clear();
-                       },
-                       [this](const std::string& key) {
-                           on_npc_managed(key, {});
                        }}},
           diary_{{configuration_, client_, network_, context_, terminal_, runtime_paused_, halting_, cancellation_.token(),
                   // VR passes its observer quest's rest edges here; flat its native rest hooks.
@@ -4927,6 +4924,8 @@ private:
         const auto form = confirm::detail::parse_form_id(actor.form_id);
         if (!form || *form == 0 || *form == 0x14 || actor.origin_plugin.empty() || actor.playthrough_id.empty()) return;
         std::scoped_lock lock{pre_reply_voice_hold_mutex_};
+        // Release any previous NPC's pre-reply hold when the player addresses a different NPC.
+        pre_reply_voice_hold_.clear();
         pre_reply_voice_hold_.holdForReply({*form, actor.origin_plugin, actor.playthrough_id}, now);
     }
 

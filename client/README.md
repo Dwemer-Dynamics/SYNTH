@@ -70,7 +70,7 @@ folder. Git ignores it, and the in-game pages write to it.
 - `[Hotkeys]` takes DirectInput scan codes. All hotkeys are unbound by default.
 - `[Input]`, `[OpenMic]`, `[Audio]`, `[Behavior]`, `[AutoActivate]` and `[Distance]` control
   speech input, playback, pause, combat and NPC selection.
-- `[Actions] CompanionOrders=false` (flat and VR, unverified in game) lets an NPC follow you, stop
+- `[Actions] CompanionOrders=true` (flat and VR, unverified in game) lets an NPC follow you, stop
   following or take a seat when it agrees in conversation
   ([docs/design/COMPANION-ORDERS.md](docs/design/COMPANION-ORDERS.md)).
 - **Automatic NPC Portraits** in flat Settings → Dialogue & HUD is off by default.
