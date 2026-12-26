@@ -131,6 +131,118 @@ class NpcMaster
         return $this->rows->unboundByName($this->table, $npcName);
     }
 
+    /**
+     * Batch-resolve multiple NPC names in 1-2 queries instead of N sequential getByName() calls,
+     * preserving native-request uniqueness/ownership rules and legacy unbound scoping.
+     *
+     * @param list<string> $npcNames
+     * @return array<string, array<string, mixed>> Keyed by input name
+     */
+    public function getByNames(array $npcNames): array
+    {
+        $uniqueNames = [];
+        $native = synth_npc_native_request();
+        $rechatNarrator = $native && synth_protocol_owns_rechat(\Synth\Bootstrap::requestEvent()['json']);
+        foreach ($npcNames as $name) {
+            $name = (string) $name;
+            if ($name === '' || ($name === 'The Narrator' && !$rechatNarrator)) {
+                continue;
+            }
+            $uniqueNames[$name] = true;
+        }
+        if ($uniqueNames === []) {
+            return [];
+        }
+        $namesList = array_keys($uniqueNames);
+        if (!$native) {
+            return $this->rows->unboundByNames($this->table, $namesList);
+        }
+
+        synth_protocol_assert_request_active();
+        if (\Synth\Bootstrap::has('SYNTH_NATIVE_PROFILE_BINDINGS')) {
+            $bindings = \Synth\Bootstrap::config('SYNTH_NATIVE_PROFILE_BINDINGS');
+            $actorIdsByName = [];
+            foreach ($namesList as $name) {
+                $binding = $bindings[$name] ?? null;
+                if (is_array($binding) && intval($binding['actor_identity_id'] ?? 0) > 0) {
+                    $actorIdsByName[$name] = intval($binding['actor_identity_id']);
+                }
+            }
+            if ($actorIdsByName === []) {
+                return [];
+            }
+            $rowsById = $this->rows->byActorIdentities($this->table, array_values($actorIdsByName));
+            $result = [];
+            foreach ($actorIdsByName as $name => $actorId) {
+                if (isset($rowsById[$actorId])) {
+                    $result[$name] = $rowsById[$actorId];
+                }
+            }
+            return $result;
+        }
+
+        $event = \Synth\Bootstrap::requestEvent()['json'];
+        $context = synth_protocol_current_context($this->db, $event);
+        if (!$context) {
+            return [];
+        }
+        $target = synth_protocol_response_actor_identity($this->db, $event, $context);
+        if ($target === null) {
+            return [];
+        }
+        $participants = array_merge([$context['target'] ?? null], $context['payload']['audience'] ?? []);
+        $identitiesByName = [];
+        $identitiesToResolve = [];
+        foreach ($namesList as $name) {
+            $trimmed = trim($name);
+            $matches = [];
+            if (is_array($target) && strcasecmp(trim((string) ($target['display_name'] ?? '')), $trimmed) === 0) {
+                $matches = [$target];
+            } else {
+                foreach ($participants as $identity) {
+                    if (!is_array($identity)) continue;
+                    if (strcasecmp(trim((string) ($identity['display_name'] ?? '')), $trimmed) !== 0) continue;
+                    $key = strtoupper((string) ($identity['form_id'] ?? '')) . '|'
+                        . strtolower((string) ($identity['origin_plugin'] ?? '')) . '|'
+                        . (string) ($identity['playthrough_id'] ?? '');
+                    $matches[$key] = $identity;
+                }
+            }
+            if (count($matches) === 1) {
+                $idRow = reset($matches);
+                $key = strtoupper((string) ($idRow['form_id'] ?? '')) . '|'
+                    . strtolower((string) ($idRow['origin_plugin'] ?? '')) . '|'
+                    . (string) ($idRow['playthrough_id'] ?? '');
+                $identitiesByName[$name] = $key;
+                $identitiesToResolve[$key] = [
+                    'form_id' => (string) ($idRow['form_id'] ?? ''),
+                    'origin_plugin' => (string) ($idRow['origin_plugin'] ?? ''),
+                    'playthrough_id' => (string) ($idRow['playthrough_id'] ?? ''),
+                ];
+            }
+        }
+        if ($identitiesToResolve === []) {
+            return [];
+        }
+        $actorIdsByKey = \Synth\Core\DbManager\Dao\ActorIdentityDao::current($this->db)->findIdsInSessionBatch(
+            strval($event['session_id']),
+            strval($event['runtime_variant']),
+            array_values($identitiesToResolve)
+        );
+        if ($actorIdsByKey === []) {
+            return [];
+        }
+        $rowsById = $this->rows->byActorIdentities($this->table, array_values($actorIdsByKey));
+        $result = [];
+        foreach ($identitiesByName as $name => $key) {
+            $actorId = $actorIdsByKey[$key] ?? null;
+            if ($actorId !== null && isset($rowsById[$actorId])) {
+                $result[$name] = $rowsById[$actorId];
+            }
+        }
+        return $result;
+    }
+
     // Read NPC by md5
     public function getByMD5($md5Hash)
     {

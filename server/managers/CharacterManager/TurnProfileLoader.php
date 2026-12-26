@@ -67,7 +67,9 @@ final class TurnProfileLoader
 
             // If this is The Narrator, use Narrator class instead of NpcMaster
             if ($isNarratorProfile) {
-                $narrator = new \Synth\Core\DbManager\Settings\Narrator();
+                $narrator = $narrator instanceof \Synth\Core\DbManager\Settings\Narrator
+                    ? $narrator
+                    : (\Synth\Managers\Narrator\TurnNarratorInit::init() ?? new \Synth\Core\DbManager\Settings\Narrator());
                 $narratorData = $narrator->getNarratorData();
 
                 // Load narrator settings into GLOBALS (includes NARRATOR_DIARY_ENABLED, etc.)
@@ -236,8 +238,7 @@ final class TurnProfileLoader
                     error_log("[SYNTH CORE] USING CORE PROFILE {$currentNpcData["npc_name"]}")    ;
 
 
-                    // Profile has been migrated
-                    $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData, false);
+                    // Profile has been migrated (globals are installed once below after profile/connector globals).
                     \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $currentNpcData);
 
                     $profile=new \Synth\Core\DbManager\Characters\CoreProfile();
@@ -334,7 +335,9 @@ final class TurnProfileLoader
             ], true);
 
             if ($isNarratorRequestWithoutProfile) {
-                $narrator = new \Synth\Core\DbManager\Settings\Narrator();
+                $narrator = $narrator instanceof \Synth\Core\DbManager\Settings\Narrator
+                    ? $narrator
+                    : (\Synth\Managers\Narrator\TurnNarratorInit::init() ?? new \Synth\Core\DbManager\Settings\Narrator());
                 $narratorData = $narrator->getNarratorData();
 
                 if ($narratorData && isset($narratorData["profile_id"])) {
@@ -412,7 +415,13 @@ final class TurnProfileLoader
         }
 
         if (synth_npc_native_request() && !synth_protocol_response_is_narrator()) {
-            $ownedProfile=(new \Synth\Core\DbManager\Characters\NpcMaster())->getByName(\Synth\Bootstrap::config('SYNTH_NAME'));
+            $synthName = trim((string) (\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
+            if (is_array($currentNpcData ?? null) && !empty($currentNpcData['md5'])
+                && $synthName !== '' && strcasecmp(trim((string) ($currentNpcData['npc_name'] ?? '')), $synthName) === 0) {
+                $ownedProfile = $currentNpcData;
+            } else {
+                $ownedProfile = (new \Synth\Core\DbManager\Characters\NpcMaster())->getByName(\Synth\Bootstrap::config('SYNTH_NAME'));
+            }
             if (!$ownedProfile || empty($ownedProfile['md5'])) throw new \RuntimeException('Native active profile owner unavailable.');
             synthRuntimeSetActiveProfile($ownedProfile['md5']);
         } else {

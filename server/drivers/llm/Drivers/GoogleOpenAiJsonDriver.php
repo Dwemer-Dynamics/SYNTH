@@ -127,6 +127,7 @@ class GoogleOpenAiJsonDriver
         }
 
         $pb=[];
+        $pb["system"]="";
         $pb["user"]="";
         
         $contextDataOrig=array_values(synth_provider_dialogue_context($contextData));
@@ -158,9 +159,14 @@ class GoogleOpenAiJsonDriver
                 }
 
                 if ($element["role"]=="system") {
-                    
-                    $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
-                    $contextDataCopy[]=$element;
+                    if ($pb["system"] === "") {
+                        $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
+                        $contextDataCopy[]=$element;
+                    } else {
+                        // Gemini OpenAI-compat enforces a single leading system role; keep post-history live context as user data.
+                        $pb["system"].="\n".$element["content"]."\n";
+                        $contextDataCopy[]=["role"=>"user","content"=>"[Live Scene Context]\n".$element["content"]];
+                    }
                     
                 } else if ($element["role"]=="user") {
                     if (empty($element["content"])) {

@@ -19,11 +19,20 @@ final class TurnCallBuilder
     {
         $gameRequest = &$turn->gameRequest;
         $startTime = $turn->startTime;
-        $head = $systemPrompt->head;
+        $head = is_array($systemPrompt->head) ? $systemPrompt->head : [];
+        $historyMessages = [];
+        if (is_array($systemPrompt->compactHistoryMessage)) {
+            $historyMessages[] = $systemPrompt->compactHistoryMessage;
+        }
+        if (is_array($contextDataFull) && $contextDataFull !== []) {
+            $historyMessages = array_merge($historyMessages, $contextDataFull);
+        }
+        $volatileSystemMessages = trim($systemPrompt->volatileSystemPrompt) !== ''
+            ? [['role' => 'system', 'content' => $systemPrompt->volatileSystemPrompt]]
+            : [];
         $promptCompositionSections = $systemPrompt->promptCompositionSections;
         $turnActorStates = $systemPrompt->turnActorStates;
         $equipmentActorStates = $systemPrompt->equipmentActorStates;
-        $equipmentPrompt = $systemPrompt->equipmentPrompt;
         $playerIdentity = $systemPrompt->playerIdentity;
         $targetIdentity = $systemPrompt->targetIdentity;
 
@@ -37,13 +46,13 @@ final class TurnCallBuilder
             // Manage function stuff
             // $contextData will be populated
 
-            $contextData = self::functionResult($turn, $request, $head, $contextDataFull, $LAST_ROLE);
+            $contextData = self::functionResult($turn, $request, $head, array_merge($historyMessages, $volatileSystemMessages), $LAST_ROLE);
 
 
         } else if ($gameRequest[0] == "cheatmode") {
 
             $prompt[] = array('role' => $LAST_ROLE, 'content' => $request);
-            $contextData = array_merge($head, ($contextDataFull), $prompt);
+            $contextData = array_merge($head, $historyMessages, $volatileSystemMessages, $prompt);
         }  else {
             // Ensure CURRENT_CONNECTOR is set
             if (!\Synth\Bootstrap::has('CURRENT_CONNECTOR') || empty(\Synth\Bootstrap::config('CURRENT_CONNECTOR'))) {
@@ -86,7 +95,7 @@ final class TurnCallBuilder
                 }
             }
 
-            $contextData = array_merge($head, ($contextDataFull), $prompt);
+            $contextData = array_merge($head, $historyMessages, $volatileSystemMessages, $prompt);
 
         }
 
@@ -116,15 +125,11 @@ final class TurnCallBuilder
                 $contextData[] = ['role' => 'user', 'content' => $offer];
             }
         }
-        // With its prompt section switched off the observation is not repeated here as unavailable either.
-        $contextData = synthPromptContextOptionEnabled('enabled_added_sections', 'current_observed_equipment')
-            ? synth_append_equipment_observer_context(
-                $contextData ?? [],
-                \Synth\Bootstrap::requestEvent()['json'] ?? [],
-                $equipmentPrompt,
-                $currentPlayerInput
-            )
-            : array_merge($contextData ?? [], $currentPlayerInput);
+        // Current observed equipment is already injected once in the post-history volatile system
+        // message (TurnPromptBuilder); append only the current player input here (no duplicate 2nd copy).
+        if ($currentPlayerInput !== []) {
+            $contextData = array_merge($contextData ?? [], $currentPlayerInput);
+        }
 
         if (isset($contextData) && is_array($contextData) && function_exists('synthApplyNarratorRoleplayNameToContext')) {
             $contextData = synthApplyNarratorRoleplayNameToContext($contextData);

@@ -559,9 +559,15 @@ class OpenAiJsonDriver
                 }
 
                 if ($element["role"]=="system") {
-                    // We should start chaging this to role=>"developer"
-                    $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
-                    $contextDataCopy[]=$element;
+                    if ($pb["system"] === "") {
+                        // We should start chaging this to role=>"developer"
+                        $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
+                        $contextDataCopy[]=$element;
+                    } else {
+                        // Preserve single-leading-system compatibility for strict OpenAI-compat/Jinja endpoints.
+                        $pb["system"].="\n".$element["content"]."\n";
+                        $contextDataCopy[]=["role"=>"user","content"=>"[Live Scene Context]\n".$element["content"]];
+                    }
 
                 } else if ($element["role"]=="user") {
                     if (empty($element["content"])) {

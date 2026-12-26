@@ -88,22 +88,33 @@ final class MiniMeClient
     public function analyze(string $text, bool $classify, \Closure $assertActive, int $timeoutMs = 400): array
     {
         $this->calls = [];
-        $answers = ['trigger' => null, 'embedding' => null, 'http_code' => 0];
+        $assertActive();
+        $pending = $this->startAnalyze($text, $classify, $timeoutMs);
+        if ($pending === null) {
+            return ['trigger' => null, 'embedding' => null, 'http_code' => 0];
+        }
+        return $this->finishAnalyze($pending, $assertActive);
+    }
+
+    /**
+     * Starts non-blocking curl_multi requests to MiniMe endpoints so network/inference work overlaps
+     * with downstream profile and history loading. Returns an RAII MiniMePrefetch handle bundle or null.
+     */
+    public function startAnalyze(string $text, bool $classify, int $timeoutMs = 400): ?MiniMePrefetch
+    {
         $url = $this->url();
         $text = trim($text);
         if ($url === null || $text === '' || strlen($text) > 65536 || !mb_check_encoding($text, 'UTF-8')) {
-            return $answers;
+            return null;
         }
 
-        $assertActive();
         $multi = curl_multi_init();
         $handles = [];
-        $bodies = [];
+        $bodies = new \ArrayObject([]);
         $startedAt = [];
-        $recorded = [];
+        $paths = $classify ? ['memory-trigger', 'embed'] : ['embed'];
         try {
             $json = json_encode(['text' => $text], JSON_THROW_ON_ERROR);
-            $paths = $classify ? ['memory-trigger', 'embed'] : ['embed'];
             foreach ($paths as $path) {
                 $handle = curl_init($url . '/' . $path);
                 $bodies[$path] = '';
@@ -116,7 +127,7 @@ final class MiniMeClient
                     CURLOPT_FOLLOWLOCATION => false,
                     CURLOPT_TIMEOUT_MS => $timeoutMs,
                     CURLOPT_NOSIGNAL => true,
-                    CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$bodies, $path): int {
+                    CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use ($bodies, $path): int {
                         if (strlen($bodies[$path]) + strlen($chunk) > 1024 * 1024) {
                             return 0;
                         }
@@ -127,7 +138,41 @@ final class MiniMeClient
                 $handles[$path] = $handle;
                 curl_multi_add_handle($multi, $handle);
             }
+            // Kick off the non-blocking sockets immediately without waiting for responses.
+            $running = 0;
+            curl_multi_exec($multi, $running);
+        } catch (\Throwable) {
+            foreach ($handles as $handle) {
+                @curl_multi_remove_handle($multi, $handle);
+            }
+            @curl_multi_close($multi);
+            return null;
+        }
 
+        return new MiniMePrefetch($multi, $handles, $bodies, $startedAt, $paths, $text, $classify);
+    }
+
+    /**
+     * Drives a previously started non-blocking MiniMe curl_multi request to completion and records diagnostics.
+     *
+     * @return array{trigger: ?bool, embedding: ?array, http_code: int}
+     */
+    public function finishAnalyze(MiniMePrefetch $pending, \Closure $assertActive): array
+    {
+        $this->calls = [];
+        $answers = ['trigger' => null, 'embedding' => null, 'http_code' => 0];
+        $multi = $pending->multiHandle();
+        $handles = $pending->handles();
+        $bodies = $pending->bodies;
+        $startedAt = $pending->startedAt;
+        $paths = $pending->paths;
+        $recorded = [];
+
+        if ($pending->isClosed() || !$multi instanceof \CurlMultiHandle) {
+            return $answers;
+        }
+
+        try {
             // Consume only completed responses. A partial timeout must never suppress a search.
             do {
                 $assertActive();
@@ -207,11 +252,14 @@ final class MiniMeClient
             $assertActive();
             return $answers;
         } finally {
-            foreach ($handles as $handle) {
-                curl_multi_remove_handle($multi, $handle);
-            }
-            curl_multi_close($multi);
+            self::abortAnalyze($pending);
         }
+    }
+
+    /** Cleanly closes an unused or completed non-blocking MiniMe curl_multi bundle. */
+    public static function abortAnalyze(MiniMePrefetch $pending): void
+    {
+        $pending->close();
     }
 
     /** Older servers omit metadata and sometimes encode the vector itself as JSON. */

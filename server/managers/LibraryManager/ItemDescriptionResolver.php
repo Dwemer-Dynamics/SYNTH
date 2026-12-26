@@ -78,6 +78,33 @@ final class ItemDescriptionResolver
         return self::select($owner, $local, $runtime, $db)['record'] ?? null;
     }
 
+    /**
+     * Resolve a mapped item from pre-fetched catalogue rows indexed by uppercase baseid
+     * (from ItemDescriptionCustom::catalogueRowsBatch), avoiding per-item DB queries.
+     *
+     * @param array<string, list<array{plugin:string,baseid:string,name:?string,description:?string,origin:string}>> $rowsByUpperId
+     */
+    public static function readMappedFromBatch(string $owner, string $local, string $runtime, array $rowsByUpperId): ?array
+    {
+        $width = str_starts_with($runtime, 'FE') ? 3 : 6;
+        if (!preg_match('/^[A-F0-9]{8}$/D', $runtime) || str_starts_with($runtime, 'FF')
+            || $local === '00000000' || str_pad(substr($runtime, -$width), 8, '0', STR_PAD_LEFT) !== $local) {
+            return null;
+        }
+        $wildcard = str_starts_with($runtime, 'FE') ? 'FEXXX'.substr($runtime, -3) : 'XX'.substr($runtime, -6);
+        $ids = [$local, $runtime];
+        if (strcasecmp($owner, 'Fallout.esm') !== 0) {
+            $ids[] = $wildcard;
+        }
+        $rows = [];
+        foreach (array_values(array_unique($ids)) as $id) {
+            foreach ($rowsByUpperId[strtoupper($id)] ?? [] as $row) {
+                $rows[] = $row;
+            }
+        }
+        return self::selectFromRows($owner, $local, $runtime, $rows)['record'] ?? null;
+    }
+
     // Advice and prompt reads must agree even when an alias was imported after generation.
     private static function select(string $owner, string $local, string $runtime, ?object $db): array
     {
@@ -91,6 +118,16 @@ final class ItemDescriptionResolver
         } catch (\Throwable) {
             return self::BLOCKED;
         }
+
+        return self::selectFromRows($owner, $local, $runtime, $rows);
+    }
+
+    /**
+     * @param list<array{plugin:string,baseid:string,name:?string,description:?string,origin:string}> $rows
+     */
+    private static function selectFromRows(string $owner, string $local, string $runtime, array $rows): array
+    {
+        $wildcard = str_starts_with($runtime, 'FE') ? 'FEXXX'.substr($runtime, -3) : 'XX'.substr($runtime, -6);
 
         // Match explicit plugin keys first. A bare padded local ID can belong to slot 00.
         $ownerKey = mb_strtolower($owner, 'UTF-8');

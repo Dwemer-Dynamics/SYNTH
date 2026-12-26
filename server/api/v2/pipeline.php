@@ -7,8 +7,8 @@ ini_set('log_errors', '1');
 
 @define("STOPALL_MAGIC_WORD", "/wake up/i");
 
-@define("MAXIMUM_SENTENCE_SIZE", 125);
-@define("MINIMUM_SENTENCE_SIZE", 75);
+@define("MAXIMUM_SENTENCE_SIZE", 200);
+@define("MINIMUM_SENTENCE_SIZE", 120);
 
 date_default_timezone_set('America/Los_Angeles');
 
@@ -305,12 +305,28 @@ $turnState->timing?->mark('input_prepared');
 // Player rewrite (PLAYER_RESPEECH): a "**" player line is rewritten into $gameRequest[3] (managers/ListenerManager).
 $player_rewrite_speech = \Synth\Managers\ListenerManager\TurnInput::rewritePlayerSpeech($turnContext);
 
-// Narrator inititalization
-// Note: We should check if we need to load Narrator profile in all type of requests.
+// Start non-blocking MiniMe prefetch after MAIN lock & player respeech so the 400ms budget never
+// expires while waiting on the lock, while overlapping MiniMe with profile & history loading.
+\Synth\Managers\MemoryManager\MemoryRecall::prefetchForTurn($turnContext);
+
+// Narrator initialization: skip on non-narrator NPC turns to save per-turn DB/config overhead.
 if (!empty(\Synth\Bootstrap::config('SYNTH_AMBIENT_NPC_EXCHANGE')['profile_token'])) {
     synthRuntimeSetActiveProfile(\Synth\Bootstrap::config('SYNTH_AMBIENT_NPC_EXCHANGE')['profile_token']);
 }
-$narrator = \Synth\Managers\Narrator\TurnNarratorInit::init();
+$needsNarratorInit = in_array($gameRequest[0] ?? '', [
+    'narrator_inputtext',
+    'narration',
+    'narrator_welcome',
+    'narrator_quest_comment',
+    'bored',
+    'cheatmode',
+    'instruction',
+], true)
+    || (($turnContext->wireEvent['payload']['control']['mode'] ?? '') === 'NARRATOR')
+    || synthRuntimeGetActiveProfile() === md5('The Narrator')
+    || synth_protocol_response_is_narrator()
+    || synth_protocol_owns_rechat($turnContext->wireEvent);
+$narrator = $needsNarratorInit ? \Synth\Managers\Narrator\TurnNarratorInit::init() : null;
 
 
 // Profile binding: the event or addressed NPC becomes the active runtime profile (managers/CharacterManager).

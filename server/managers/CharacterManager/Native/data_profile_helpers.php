@@ -465,7 +465,14 @@ function buildDynamicBiography(array $FOLLOWER_CONF, bool $forLetter = false, bo
     $ACTIVITY_ADD="";
 
     $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
-    $currentNpcData=$npcMaster->getByName($FOLLOWER_CONF["SYNTH_NAME"]);
+    $requestedNpcName = trim((string) ($FOLLOWER_CONF["SYNTH_NAME"] ?? ''));
+    $cachedNpcData = $FOLLOWER_CONF['SYNTH_CORE_CURRENT_NPC_DATA'] ?? null;
+    if (is_array($cachedNpcData) && $requestedNpcName !== ''
+        && strcasecmp(trim((string) ($cachedNpcData['npc_name'] ?? '')), $requestedNpcName) === 0) {
+        $currentNpcData = $cachedNpcData;
+    } else {
+        $currentNpcData = $npcMaster->getByName($FOLLOWER_CONF["SYNTH_NAME"]);
+    }
     $metaData=$npcMaster->getMetaData($currentNpcData);
     $extendedData=$npcMaster->getExtendedData($currentNpcData);
     $activityStatus = synthNormalizeActivityStatus($metaData);

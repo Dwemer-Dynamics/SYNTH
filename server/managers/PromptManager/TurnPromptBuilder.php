@@ -143,7 +143,8 @@ final class TurnPromptBuilder
                 : $playerIdentity,
             $targetIdentity,
             'synthLookupCapturedEquipmentDescription',
-            [\Synth\Managers\LibraryManager\ItemInstanceDescriptions::class, 'forItem']
+            [\Synth\Managers\LibraryManager\ItemInstanceDescriptions::class, 'forItem'],
+            (string) $dynamicBiography
         );
         if ($equipmentPrompt === '' && $audienceSnapshot !== null) {
             $equipmentPrompt = "\n\n<current_observed_equipment unavailable=\"true\">"
@@ -340,23 +341,41 @@ final class TurnPromptBuilder
         } catch (\Throwable $factsError) {
             \Logger::error("[automations] public facts skipped (" . get_class($factsError) . ")");
         }
-        // An object NPC (NpcRegistration\ObjectNpcWire) is an item, not a body: it hears and talks, and nothing more.
+        // An object NPC (NpcRegistration\ObjectNpcWire) is an item, not a body: static guidance stays in the stable prefix.
+        $objectNpcGuidance = "";
         if (!empty((\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA') ?? [])['object_binding'] ?? null)) {
-            $privateThoughtsBlock .= "\n\nYou are an object, not a person or a creature. You cannot move, walk, follow, fight, pick anything up or "
+            $objectNpcGuidance = "\n\nYou are an object, not a person or a creature. You cannot move, walk, follow, fight, pick anything up or "
                 . "use items; you can only hear what is said near you and speak.";
         }
 
-        // Put the character before the clock and PipVision so providers can reuse the unchanged profile prefix.
-        $systemPromptRaw = "<roleplay_instructions>\n" . \Synth\Bootstrap::config("PROMPT_HEAD") .
+        // Split volatile per-turn <activity> and <condition> blocks out of the static character biography
+        // so messages[0] stays an invariant cacheable prefix across turns (CHIM 4 2-system-message parity).
+        [$staticBiography, $volatileCharacterBlocks] = self::extractVolatileCharacterBlocks((string) $dynamicBiography);
+
+        $placeholders = [
+            "{PLAYER_NAME}" => $spectating ? "" : "{PLAYER_NAME}",
+            "#PLAYER_NAME#" => $spectating ? "" : \Synth\Bootstrap::config("PLAYER_NAME"),
+            "#SYNTH_NAME#" => function_exists('synthGetPromptCharacterName') ? synthGetPromptCharacterName() : \Synth\Bootstrap::config("SYNTH_NAME"),
+            "#NARRATOR_NAME#" => function_exists('synthGetNarratorRoleplayName') ? synthGetNarratorRoleplayName() : 'The Narrator',
+        ];
+
+        // messages[0] (role: system): STABLE PREFIX ONLY (roleplay instructions, static character bio/personality/speechstyle, static standing guidance).
+        $stablePromptRaw = "<roleplay_instructions>\n" . \Synth\Bootstrap::config("PROMPT_HEAD") .
             "\n</roleplay_instructions>" .
-            "\n\n<character>\n" . \Synth\Bootstrap::config("SYNTH_PERS") . $dynamicBiography . $latestDiaryContext . $privateThoughtsBlock . $characterBottomInjections .
-            "\n</character>" . $worldPrompt . ($visualContextPrompt !== '' ? "\n\n" . $visualContextPrompt : '') . $knowledgeSection .
+            "\n\n<character>\n" . \Synth\Bootstrap::config("SYNTH_PERS") . $staticBiography . $latestDiaryContext . $objectNpcGuidance . $characterBottomInjections .
+            "\n</character>" . $paralinguisticTagsPrompt . "\n";
+
+        // Post-history role: system message: ALL VOLATILE LIVE CONTEXT (clock/world, dynamic activity/condition,
+        // private thoughts, visual context, knowledge, general instructions, actions, combat, nearby/equipment/states).
+        $volatilePromptRaw = $volatileCharacterBlocks . $privateThoughtsBlock . $worldPrompt .
+            ($visualContextPrompt !== '' ? "\n\n" . $visualContextPrompt : '') . $knowledgeSection .
             "\n\n<general_instructions>\n" . \Synth\Bootstrap::config("COMMAND_PROMPT") .
-            "\n</general_instructions>" . $actionsList . $combatSection . $nearbySections . $promptBottomInjections . $paralinguisticTagsPrompt . "\n";
+            "\n</general_instructions>" . $actionsList . $combatSection . $nearbySections . $promptBottomInjections . "\n";
 
         $promptCompositionSections = [
             'roleplay_instructions' => \Synth\Bootstrap::config('PROMPT_HEAD') ?? '',
-            'character' => (\Synth\Bootstrap::config('SYNTH_PERS') ?? '') . ($dynamicBiography ?? '') . ($latestDiaryContext ?? '') . ($privateThoughtsBlock ?? '') . ($characterBottomInjections ?? ''),
+            'character' => (\Synth\Bootstrap::config('SYNTH_PERS') ?? '') . ($staticBiography ?? '') . ($latestDiaryContext ?? '') . ($objectNpcGuidance ?? '') . ($characterBottomInjections ?? ''),
+            'volatile_character' => ($volatileCharacterBlocks ?? '') . ($privateThoughtsBlock ?? ''),
             'world' => $worldPrompt ?? '',
             'visual_context' => $visualContextPrompt ?? '',
             'knowledge' => $knowledgeSection ?? '',
@@ -368,31 +387,34 @@ final class TurnPromptBuilder
             'paralinguistic_tags' => $paralinguisticTagsPrompt ?? '',
         ];
 
-        $systemPrompt = self::synthFormatPromptXmlSections(
-            strtr(
-                $systemPromptRaw,
-                [
-                    "{PLAYER_NAME}" => $spectating ? "" : "{PLAYER_NAME}",
-                    "#PLAYER_NAME#" => $spectating ? "" : \Synth\Bootstrap::config("PLAYER_NAME"),
-                    "#SYNTH_NAME#" => function_exists('synthGetPromptCharacterName') ? synthGetPromptCharacterName() : \Synth\Bootstrap::config("SYNTH_NAME"),
-                    "#NARRATOR_NAME#" => function_exists('synthGetNarratorRoleplayName') ? synthGetNarratorRoleplayName() : 'The Narrator',
-                ]
-            )
+        $stableSystemPrompt = self::synthApplyPromptContextOptionsToSystemPrompt(
+            self::synthFormatPromptXmlSections(strtr($stablePromptRaw, $placeholders))
+        );
+        $volatileSystemPrompt = self::synthApplyPromptContextOptionsToSystemPrompt(
+            self::synthFormatPromptXmlSections(strtr($volatilePromptRaw, $placeholders))
         );
 
-        $systemPrompt = self::synthApplyPromptContextOptionsToSystemPrompt($systemPrompt);
         // Resolve_Task may close only the numbered task list that survived composition into this prompt.
-        \Synth\Managers\NpcTaskManager\NpcTaskActions::confirmOffer($systemPrompt);
+        \Synth\Managers\NpcTaskManager\NpcTaskActions::confirmOffer($volatileSystemPrompt);
         $promptHeadMarkdownEnabled = filter_var(\Synth\Bootstrap::config('PROMPT_HEAD_MARKDOWN_ENABLED') ?? true, FILTER_VALIDATE_BOOLEAN);
-        $systemPrompt = synthFormatPromptHeadSection($systemPrompt, $promptHeadMarkdownEnabled);
+        $stableSystemPrompt = synthFormatPromptHeadSection($stableSystemPrompt, $promptHeadMarkdownEnabled);
+        $volatileSystemPrompt = synthFormatPromptHeadSection($volatileSystemPrompt, $promptHeadMarkdownEnabled);
 
-        $head[] = array('role' => 'system', 'content' => $systemPrompt);
-        $head = synthAppendCompactHistoryToPrompt($head, $compactHistoryBlock, $promptHeadMarkdownEnabled);
+        $head = [['role' => 'system', 'content' => $stableSystemPrompt]];
+        $compactHistoryMessage = null;
+        $trimmedCompactHistory = trim((string) $compactHistoryBlock);
+        if ($trimmedCompactHistory !== '') {
+            $formattedCompactHistory = $promptHeadMarkdownEnabled
+                ? "# Conversation History\n\n" . preg_replace('/^# /m', '- ', $trimmedCompactHistory)
+                : $trimmedCompactHistory;
+            $compactHistoryMessage = ['role' => 'user', 'content' => $formattedCompactHistory];
+        }
         \Logger::phaseEnd("prompt_dynamic_context_build", [
             "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
-            "system_chars" => strlen((string)$systemPrompt),
-            "nearby_chars" => strlen((string)$nearbySections),
-            "actions_chars" => strlen((string)$actionsList),
+            "system_chars" => strlen((string) $stableSystemPrompt),
+            "volatile_system_chars" => strlen((string) $volatileSystemPrompt),
+            "nearby_chars" => strlen((string) $nearbySections),
+            "actions_chars" => strlen((string) $actionsList),
         ], "info");
 
         if (!empty(\Synth\Bootstrap::config('WORLDKNOWLEDGE_HINT'))) {
@@ -405,6 +427,8 @@ final class TurnPromptBuilder
 
         $built = new TurnSystemPrompt();
         $built->head = $head;
+        $built->volatileSystemPrompt = trim((string) $volatileSystemPrompt) !== '' ? $volatileSystemPrompt : '';
+        $built->compactHistoryMessage = $compactHistoryMessage;
         $built->promptCompositionSections = $promptCompositionSections;
         $built->turnActorStates = $turnActorStates;
         $built->equipmentActorStates = $equipmentActorStates;
@@ -412,6 +436,32 @@ final class TurnPromptBuilder
         $built->playerIdentity = $playerIdentity;
         $built->targetIdentity = $targetIdentity;
         return $built;
+    }
+
+    /**
+     * Extracts volatile per-turn blocks (<activity>, <condition>) from $dynamicBiography so the
+     * stable system prefix stays identical across consecutive turns when live state changes.
+     *
+     * @return array{0: string, 1: string} [staticBiography, volatileBlocks]
+     */
+    public static function extractVolatileCharacterBlocks(string $dynamicBiography): array
+    {
+        $volatile = [];
+        $static = preg_replace_callback(
+            '/\n*<(activity|condition)>\s*.*?\s*<\/\1>\n*/s',
+            static function (array $match) use (&$volatile): string {
+                $trimmed = trim($match[0]);
+                if ($trimmed !== '') {
+                    $volatile[] = $trimmed;
+                }
+                return "\n";
+            },
+            $dynamicBiography
+        );
+        return [
+            is_string($static) ? $static : $dynamicBiography,
+            $volatile === [] ? '' : "\n\n" . implode("\n\n", $volatile),
+        ];
     }
 
     // The system prompt's XML sections and prompt context options (formerly processor/misc.php).

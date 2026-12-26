@@ -8,6 +8,7 @@ namespace Synth\Managers\MemoryManager;
 use Synth\Bootstrap;
 use Synth\Managers\ListenerManager\TurnAdmission;
 use Synth\Managers\MemoryManager\MiniMe\MiniMeClient;
+use Synth\Managers\MemoryManager\MiniMe\MiniMePrefetch;
 
 final class MemoryRecall
 {
@@ -22,6 +23,9 @@ final class MemoryRecall
 
     /** @var list<array<string, mixed>> Request-scoped audit records for every memory search of a dialogue turn. */
     private static array $audits = [];
+
+    /** @var array{request_id: string, text: string, classify: bool, pending: MiniMePrefetch}|null */
+    private static ?array $pendingPrefetch = null;
 
     /** Returns the most recent memory search audit record, or null if none occurred yet. */
     public static function lastAudit(): ?array
@@ -39,10 +43,81 @@ final class MemoryRecall
         return self::$audits;
     }
 
-    /** Clears captured request-scoped memory search audit records. */
+    /** Clears captured request-scoped memory search audit records and any unused MiniMe prefetch. */
     public static function resetAudits(): void
     {
         self::$audits = [];
+        self::clearPrefetch();
+    }
+
+    /** Aborts and clears any in-flight MiniMe prefetch handle bundle. */
+    public static function clearPrefetch(): void
+    {
+        if (self::$pendingPrefetch !== null) {
+            $pending = self::$pendingPrefetch['pending'];
+            self::$pendingPrefetch = null;
+            MiniMeClient::abortAnalyze($pending);
+        }
+    }
+
+    /** Returns whether an unconsumed MiniMe prefetch is currently registered (test helper). */
+    public static function hasPendingPrefetch(): bool
+    {
+        return self::$pendingPrefetch !== null && !self::$pendingPrefetch['pending']->isClosed();
+    }
+
+    /** Installs a prefetch bundle directly (used by unit tests verifying mismatch/early-return cleanup). */
+    public static function registerPrefetchForTest(string $requestId, string $text, bool $classify, MiniMePrefetch $pending): void
+    {
+        self::clearPrefetch();
+        self::$pendingPrefetch = [
+            'request_id' => $requestId,
+            'text' => $text,
+            'classify' => $classify,
+            'pending' => $pending,
+        ];
+    }
+
+    /**
+     * Kicks off non-blocking MiniMe curl_multi prefetch after TurnMainLock::acquire() and
+     * TurnInput::rewritePlayerSpeech() so the 400ms timeout never expires waiting on the lock,
+     * while overlapping MiniMe with TurnProfileLoader and TurnHistoryLoader.
+     */
+    public static function prefetchForTurn(\Synth\Managers\DialogueManager\TurnContext $turn): void
+    {
+        self::clearPrefetch();
+        if (empty(Bootstrap::claimedRequest())) {
+            return;
+        }
+        $event = Bootstrap::requestEvent()['json'] ?? [];
+        if (($event['protocol_version'] ?? null) !== 2
+            || ($event['type'] ?? '') !== 'input_text'
+            || !TurnAdmission::typedInput($event)
+            || !filter_var(Bootstrap::config('FEATURES')['MEMORY_EMBEDDING']['ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            return;
+        }
+        synth_protocol_assert_request_active();
+        $rawLine = self::turnLine(is_array($turn->gameRequest) ? $turn->gameRequest : []);
+        $line = function_exists('synthNormalizeMemorySearchInput')
+            ? synthNormalizeMemorySearchInput($rawLine)
+            : trim($rawLine);
+        if ($line === '' || str_contains($line, "\0") || strlen($line) > 65536 || !mb_check_encoding($line, 'UTF-8')) {
+            return;
+        }
+        $client = new MiniMeClient();
+        if (!$client->enabled()) {
+            return;
+        }
+        $pending = $client->startAnalyze($line, true);
+        if ($pending === null) {
+            return;
+        }
+        self::$pendingPrefetch = [
+            'request_id' => strval($event['request_id'] ?? ''),
+            'text' => $line,
+            'classify' => true,
+            'pending' => $pending,
+        ];
     }
 
     /** The request timestamp may be wall time. Only the bound scene supplies game days. */
@@ -108,6 +183,7 @@ final class MemoryRecall
         ];
         if (empty(Bootstrap::claimedRequest()) || (Bootstrap::requestEvent()['json']['protocol_version'] ?? null) !== 2
             || !filter_var(Bootstrap::config('FEATURES')['MEMORY_EMBEDDING']['ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            self::clearPrefetch();
             $audit['reason'] = 'Memory search is disabled or the request is not a claimed v2 dialogue turn.';
             self::recordAudit($audit, $started);
             return [];
@@ -115,6 +191,7 @@ final class MemoryRecall
         synth_protocol_assert_request_active();
         $automatic = is_array($input);
         if ($automatic && self::gameTime() <= 0) {
+            self::clearPrefetch();
             $audit['outcome'] = 'skipped';
             $audit['reason'] = 'Game time is not available for this turn.';
             self::recordAudit($audit, $started);
@@ -127,6 +204,7 @@ final class MemoryRecall
         }
         $line = synthNormalizeMemorySearchInput($input);
         if ($line === '' || ($reply !== null && trim($reply) === '')) {
+            self::clearPrefetch();
             $audit['outcome'] = 'skipped';
             $audit['reason'] = 'Search query text is empty.';
             self::recordAudit($audit, $started);
@@ -135,6 +213,7 @@ final class MemoryRecall
 
         $text = $reply === null ? $line : $line . "\n" . $reply;
         if (str_contains($text, "\0") || strlen($text) > 65536 || !mb_check_encoding($text, 'UTF-8')) {
+            self::clearPrefetch();
             $audit['outcome'] = 'skipped';
             $audit['reason'] = 'Search text failed UTF-8 or size validation.';
             self::recordAudit($audit, $started);
@@ -149,8 +228,22 @@ final class MemoryRecall
                 && $eventType === 'input_text';
             $client = new MiniMeClient();
             $audit['minime']['attempted'] = true;
+            $requestId = strval(Bootstrap::requestEvent()['json']['request_id'] ?? '');
+            $prefetched = null;
+            if (self::$pendingPrefetch !== null
+                && self::$pendingPrefetch['request_id'] === $requestId
+                && self::$pendingPrefetch['text'] === $text
+                && self::$pendingPrefetch['classify'] === $classify) {
+                $prefetched = self::$pendingPrefetch['pending'];
+                self::$pendingPrefetch = null;
+            } else {
+                // Always abort an unconsumed/mismatched prefetch instead of leaving sockets open.
+                self::clearPrefetch();
+            }
             try {
-                $intent = $client->analyze($text, $classify, \synth_protocol_assert_request_active(...));
+                $intent = $prefetched !== null
+                    ? $client->finishAnalyze($prefetched, \synth_protocol_assert_request_active(...))
+                    : $client->analyze($text, $classify, \synth_protocol_assert_request_active(...));
             } catch (\SYNTHProtocolCancelled $error) {
                 throw $error;
             } catch (\Throwable $error) {
@@ -168,6 +261,8 @@ final class MemoryRecall
                 return [];
             }
             $embedding = $intent['embedding'] ?? null;
+        } else {
+            self::clearPrefetch();
         }
         // The reader and player occur throughout their own history. Keep their names out of the text rank.
         $names = $actor . ' ' . (string) Bootstrap::config('PLAYER_NAME');

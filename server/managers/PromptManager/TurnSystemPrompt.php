@@ -10,6 +10,8 @@ use Synth\Managers\ContextManager\TurnPartyContext;
 final class TurnSystemPrompt
 {
     public $head = null;
+    public string $volatileSystemPrompt = '';
+    public ?array $compactHistoryMessage = null;
     public $promptCompositionSections = null;
     public $turnActorStates = null;
     public $equipmentActorStates = null;

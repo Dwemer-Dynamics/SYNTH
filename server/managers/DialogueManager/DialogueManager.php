@@ -266,36 +266,113 @@ final class DialogueManager
             'lines' => $spoken, 'world' => $situation['world'] ?? []]);
     }
 
-    // Hold a short opening until a whole sentence brings it to the first-line minimum.
-    // Later sentences keep their individual utterances. Always flush a short reply at stream end.
+    // CHIM 4 ReplyChunker parity: 15-char min on line 1, 120-char min on later lines,
+    // 200-char max with natural ,;:—– clause cutting at >= 30 chars. Always flush on $final.
     public static function takeSentences(string &$buffer, bool $final, bool $firstLine = true): array
     {
         $lines = [];
-        $start = 0;
-        $shortEnd = 0;
-        foreach (ReplySentences::boundaries($buffer, $final) as [$end, $next]) {
-            $line = trim(substr($buffer, $start, $end - $start));
-            if ($firstLine && mb_strlen($line) < ReplySentences::FIRST_LINE_MIN_CHARS) {
-                $shortEnd = $next;
+        $maxSentence = min(self::MAX_LINE_CHARS, ReplySentences::MAX_SENTENCE_CHARS);
+
+        while (true) {
+            $buffer = ltrim($buffer);
+            if ($buffer === '') {
+                break;
+            }
+            $firstBoundary = null;
+            foreach (ReplySentences::boundaries($buffer, $final) as $pair) {
+                $firstBoundary = $pair;
+                break;
+            }
+
+            // Cut an oversized single sentence (>200 chars) at a natural clause mark (>=30 chars),
+            // including mid-stream on Line 1 so long unpunctuated openings never stall or overflow.
+            $candidate = $firstBoundary === null ? $buffer : substr($buffer, 0, $firstBoundary[0]);
+            if (mb_strlen(trim($candidate), 'UTF-8') > $maxSentence) {
+                $cut = ReplySentences::clauseCutPosition($candidate, $buffer, $maxSentence, ReplySentences::MIN_CUT_CHARS);
+                if ($cut !== null) {
+                    $piece = trim(substr($buffer, 0, $cut));
+                    if ($piece !== '') {
+                        $lines[] = $piece;
+                        $firstLine = false;
+                    }
+                    $buffer = ltrim(substr($buffer, $cut));
+                    continue;
+                }
+            }
+
+            if ($firstBoundary === null) {
+                break;
+            }
+
+            $minChars = $firstLine ? ReplySentences::FIRST_LINE_MIN_CHARS : ReplySentences::LATER_LINE_MIN_CHARS;
+            $shortEnd = 0;
+            $emitted = false;
+            foreach (ReplySentences::boundaries($buffer, $final) as [$end, $next]) {
+                $line = trim(substr($buffer, 0, $end));
+                $lineLen = mb_strlen($line, 'UTF-8');
+                // Joining another sentence must never turn two legal lines into an oversized one.
+                if ($shortEnd > 0 && $lineLen > $maxSentence) {
+                    $lines[] = trim(substr($buffer, 0, $shortEnd));
+                    $buffer = ltrim(substr($buffer, $shortEnd));
+                    $firstLine = false;
+                    $emitted = true;
+                    break;
+                }
+                if ($lineLen < $minChars) {
+                    $shortEnd = $next;
+                    continue;
+                }
+                if ($lineLen > $maxSentence) {
+                    $cut = ReplySentences::clauseCutPosition($line, $buffer, $maxSentence, ReplySentences::MIN_CUT_CHARS);
+                    if ($cut !== null) {
+                        $piece = trim(substr($buffer, 0, $cut));
+                        if ($piece !== '') {
+                            $lines[] = $piece;
+                            $firstLine = false;
+                        }
+                        $buffer = ltrim(substr($buffer, $cut));
+                        $emitted = true;
+                        break;
+                    }
+                }
+                $lines[] = $line;
+                $buffer = ltrim(substr($buffer, $next));
+                $firstLine = false;
+                $emitted = true;
+                break;
+            }
+            if ($emitted) {
                 continue;
             }
-            // Joining the opener must never turn two legal lines into an oversized one.
-            if ($shortEnd && mb_strlen($line) > self::MAX_LINE_CHARS) {
+            if ($shortEnd > 0 && mb_strlen(trim($buffer), 'UTF-8') > $maxSentence
+                && ($final || !ReplySentences::pendingBoundaryFits($buffer, $maxSentence))) {
                 $lines[] = trim(substr($buffer, 0, $shortEnd));
-                $line = trim(substr($buffer, $shortEnd, $end - $shortEnd));
+                $buffer = ltrim(substr($buffer, $shortEnd));
+                $firstLine = false;
+                continue;
             }
-            $lines[] = $line;
-            $firstLine = false;
-            $start = $next;
-            $shortEnd = 0;
+            break;
         }
-        $buffer = substr($buffer, $start);
-        if ($shortEnd && mb_strlen(trim($buffer)) > self::MAX_LINE_CHARS
-            && ($final || !ReplySentences::pendingBoundaryFits($buffer, self::MAX_LINE_CHARS))) {
-            $lines[] = trim(substr($buffer, 0, $shortEnd));
-            $buffer = substr($buffer, $shortEnd);
+
+        if ($final && trim($buffer) !== '') {
+            while (mb_strlen(trim($buffer), 'UTF-8') > $maxSentence) {
+                $cut = ReplySentences::clauseCutPosition($buffer, $buffer, $maxSentence, ReplySentences::MIN_CUT_CHARS);
+                if ($cut === null) {
+                    break;
+                }
+                $piece = trim(substr($buffer, 0, $cut));
+                if ($piece === '') {
+                    break;
+                }
+                $lines[] = $piece;
+                $buffer = ltrim(substr($buffer, $cut));
+            }
+            $rest = trim($buffer);
+            if ($rest !== '') {
+                $lines[] = $rest;
+            }
+            $buffer = '';
         }
-        if ($final && trim($buffer) !== '') { $lines[] = trim($buffer); $buffer = ''; }
         return $lines;
     }
 }

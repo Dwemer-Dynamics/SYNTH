@@ -32,8 +32,8 @@ use Throwable;
 
 final class NpcPerception
 {
-    /** At most this long per game call, and never past the request's game-read budget. */
-    public const MAX_TIMEOUT_MS = 600;
+    /** At most this long per game call, and never past the request's game-read budget (CHIM 4 150ms parity). */
+    public const MAX_TIMEOUT_MS = 150;
     /** How old, in real seconds, a stored scan of the same session may be and still be shown. */
     public const MAX_AGE_SECONDS = 60;
     public const MAX_TAGS = 24;

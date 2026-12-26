@@ -212,10 +212,10 @@ function split_at_end_of_sentence($paragraph) {
 
 function split_sentences($paragraph)
 {
-    // Normalize newlines to periods -dont know what this is fixing, but i can see what it is breaking (.\n becomes .. is that useful?)- matt
-//    $paragraph = strtr($paragraph, array(" \n\n" => ".", " \n" => ".", "\n\n" => ".", '\n' => ".", "\n" => "."));
-
-    if (strlen($paragraph) <= MAXIMUM_SENTENCE_SIZE) {
+    $maxSize = defined('MAXIMUM_SENTENCE_SIZE')
+        ? (int) MAXIMUM_SENTENCE_SIZE
+        : \Synth\Managers\DialogueManager\ReplySentences::MAX_SENTENCE_CHARS;
+    if (mb_strlen((string) $paragraph, 'UTF-8') <= $maxSize) {
         return [$paragraph];
     }
 
@@ -228,51 +228,82 @@ function split_sentences($paragraph)
 
 function split_sentences_stream($paragraph)
 {
-    if (strlen($paragraph) <= MAXIMUM_SENTENCE_SIZE) {
+    $paragraph = (string) $paragraph;
+    $firstMin = \Synth\Managers\DialogueManager\ReplySentences::FIRST_LINE_MIN_CHARS;
+    $laterMin = defined('MINIMUM_SENTENCE_SIZE')
+        ? max((int) MINIMUM_SENTENCE_SIZE, \Synth\Managers\DialogueManager\ReplySentences::LATER_LINE_MIN_CHARS)
+        : \Synth\Managers\DialogueManager\ReplySentences::LATER_LINE_MIN_CHARS;
+    $maxSize = defined('MAXIMUM_SENTENCE_SIZE')
+        ? max((int) MAXIMUM_SENTENCE_SIZE, \Synth\Managers\DialogueManager\ReplySentences::MAX_SENTENCE_CHARS)
+        : \Synth\Managers\DialogueManager\ReplySentences::MAX_SENTENCE_CHARS;
+    $minCut = \Synth\Managers\DialogueManager\ReplySentences::MIN_CUT_CHARS;
+
+    if (mb_strlen($paragraph, 'UTF-8') <= $maxSize) {
         return [$paragraph];
     }
 
-    // Split at sentence boundaries
-    $sentences = split_at_end_of_sentence($paragraph);
+    // Split at sentence boundaries, then cut oversized (>200-char) sentences at natural clause marks (>=30 chars).
+    $rawSentences = split_at_end_of_sentence($paragraph);
+    $sentences = [];
+    foreach ($rawSentences as $rawSentence) {
+        $piece = trim((string) $rawSentence);
+        if ($piece === '') {
+            continue;
+        }
+        while (mb_strlen($piece, 'UTF-8') > $maxSize && !hasUnclosedSingleAsteriskBlock($piece)) {
+            $cut = \Synth\Managers\DialogueManager\ReplySentences::clauseCutPosition($piece, $piece, $maxSize, $minCut, true);
+            if ($cut === null) {
+                break;
+            }
+            $head = trim(substr($piece, 0, $cut));
+            $tail = trim(substr($piece, $cut));
+            if ($head === '' || $tail === '') {
+                break;
+            }
+            $sentences[] = $head;
+            $piece = $tail;
+        }
+        if ($piece !== '') {
+            $sentences[] = $piece;
+        }
+    }
 
-    // Combine sentences to fit within MINIMUM_SENTENCE_SIZE and MAXIMUM_SENTENCE_SIZE
+    // Combine sentences using CHIM 4 ReplyChunker thresholds: 15-char min on line 1, 120-char min on later lines, 200-char max.
     $splitSentences = [];
     $currentSentence = '';
 
     foreach ($sentences as $sentence) {
         $sentence = trim($sentence);
-        if (empty($sentence)) {
+        if ($sentence === '') {
             continue;
         }
 
-        if (empty($currentSentence)) {
-            // Start a new chunk
+        if ($currentSentence === '') {
             $currentSentence = $sentence;
         } else {
             $combined = $currentSentence . ' ' . $sentence;
             $currentHasOpenAsteriskBlock = hasUnclosedSingleAsteriskBlock($currentSentence);
 
             // Keep multi-sentence *...* spans intact even if they temporarily exceed the normal max size.
-            if (strlen($combined) > MAXIMUM_SENTENCE_SIZE && !$currentHasOpenAsteriskBlock) {
+            if (mb_strlen($combined, 'UTF-8') > $maxSize && !$currentHasOpenAsteriskBlock) {
                 $splitSentences[] = $currentSentence;
                 $currentSentence = $sentence;
             } else {
-                // Add to current sentence
                 $currentSentence = $combined;
+            }
+        }
 
-                // If we've reached minimum size and we're between min and max, we can flush
-                //EXPERIMENT: talk more in one go (longer subtitle text, fewer TTS calls)
-                $talkMore = true; //false to split as soon as we reach min len (old behavior), true to pack up to max
-                if (!$talkMore && strlen($currentSentence) >= MINIMUM_SENTENCE_SIZE) {
-                    $splitSentences[] = $currentSentence;
-                    $currentSentence = '';
-                }
+        if (!hasUnclosedSingleAsteriskBlock($currentSentence)) {
+            $targetMin = $splitSentences === [] ? $firstMin : $laterMin;
+            if (mb_strlen($currentSentence, 'UTF-8') >= $targetMin) {
+                $splitSentences[] = $currentSentence;
+                $currentSentence = '';
             }
         }
     }
 
     // Flush the last accumulated chunk
-    if (!empty($currentSentence)) {
+    if ($currentSentence !== '') {
         $splitSentences[] = $currentSentence;
     }
 

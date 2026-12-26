@@ -347,9 +347,15 @@ class Player2JsonDriver
                 }
 
                 if ($element["role"]=="system") {
-                    // We should start chaging this to role=>"developer"
-                    $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
-                    $contextDataCopy[]=$element;
+                    if ($pb["system"] === "") {
+                        // We should start chaging this to role=>"developer"
+                        $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
+                        $contextDataCopy[]=$element;
+                    } else {
+                        // Keep single-leading-system compatibility while preserving post-history live context.
+                        $pb["system"].="\n".$element["content"]."\n";
+                        $contextDataCopy[]=["role"=>"user","content"=>"[Live Scene Context]\n".$element["content"]];
+                    }
                     
                 } else if ($element["role"]=="user") {
                     if (empty($element["content"])) {

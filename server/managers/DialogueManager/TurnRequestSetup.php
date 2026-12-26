@@ -36,6 +36,10 @@ final class TurnRequestSetup
     // empty script line queue and audio filters, and a new TurnState.
     public static function begin(): TurnState
     {
+        if (function_exists('synth_protocol_reset_context_cache')) {
+            synth_protocol_reset_context_cache();
+        }
+        \Synth\Managers\MemoryManager\MemoryRecall::clearPrefetch();
         Bootstrap::coalescePath('FUNCTIONS_ARE_ENABLED', [], false);
         Bootstrap::set('runid', uniqid("run_", false));
         Bootstrap::set('SCRIPTLINE_EXPRESSION', "");

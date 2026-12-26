@@ -404,6 +404,114 @@ function lookupStrictDescriptionByFormID(string $formId): ?array {
     return lookupDescriptionRecordByCandidates($candidates, true, $formId);
 }
 
+/**
+ * Batch-load catalog descriptions and instance extras (named variants + fitted mod effects)
+ * for all captured equipped items in a single DB query instead of per-item N+1 queries.
+ *
+ * @param list<array<string, mixed>> $items
+ * @return array{descriptions: array<int, ?string>, instances: array<int, array{named_item: ?array{name: string, description: string}, effect: ?array{name: string, description: string}, mod_tags: list<string>}>}
+ */
+function synthLookupCapturedEquipmentBatch(array $items, ?object $db = null): array {
+    $descriptions = [];
+    $instances = [];
+    if ($items === []) {
+        return ['descriptions' => $descriptions, 'instances' => $instances];
+    }
+
+    $db = $db ?? \Synth\Bootstrap::db();
+    $validBase = [];
+    $candidateIds = [];
+    foreach ($items as $idx => $item) {
+        $descriptions[$idx] = null;
+        $modTags = \Synth\Managers\LibraryManager\ItemInstanceDescriptions::weaponModTags(is_array($item) ? $item : []);
+        $instances[$idx] = ['named_item' => null, 'effect' => null, 'mod_tags' => $modTags];
+        if (!is_array($item)) {
+            continue;
+        }
+        $formId = (string) ($item['form_id'] ?? '');
+        $plugin = (string) ($item['origin_plugin'] ?? '');
+        if (!preg_match('/^0x[0-9a-f]{8}$/iD', $formId)
+            || strcasecmp(substr($formId, 2, 2), 'FF') === 0
+            || strcasecmp($formId, '0x00000000') === 0
+            || $plugin === '' || trim($plugin) !== $plugin || strlen($plugin) > 255
+            || !mb_check_encoding($plugin, 'UTF-8') || preg_match('/[\x00-\x1f\x7f|\\\\\/]/', $plugin)
+            || !preg_match('/\.(esm|esp|esl)$/iD', $plugin)) {
+            continue;
+        }
+        $localFormId = synthExtractLocalFormIdFromRuntimeFormId($formId);
+        $runtime = strtoupper(substr($formId, 2));
+        $wildcard = str_starts_with($runtime, 'FE') ? 'FEXXX' . substr($runtime, -3) : 'XX' . substr($runtime, -6);
+        $validBase[$idx] = [$plugin, $localFormId, $runtime];
+        $candidateIds[] = strtoupper($localFormId);
+        $candidateIds[] = $runtime;
+        if (strcasecmp($plugin, 'Fallout.esm') !== 0) {
+            $candidateIds[] = $wildcard;
+        }
+    }
+
+    $candidateIds = array_values(array_unique(array_merge(
+        $candidateIds,
+        \Synth\Managers\LibraryManager\ItemInstanceDescriptions::collectCandidateIds($items)
+    )));
+    if ($candidateIds === [] || !is_object($db)) {
+        return ['descriptions' => $descriptions, 'instances' => $instances];
+    }
+
+    try {
+        $rows = \Synth\Core\Entities\System\ItemDescriptionCustom::catalogueRowsBatch($db, $candidateIds);
+    } catch (\Throwable) {
+        return ['descriptions' => $descriptions, 'instances' => $instances];
+    }
+
+    $rowsByUpperId = [];
+    $customExact = [];
+    $stockExact = [];
+    foreach ($rows as $row) {
+        $upperId = strtoupper((string) ($row['baseid'] ?? ''));
+        if ($upperId === '') {
+            continue;
+        }
+        $rowsByUpperId[$upperId][] = $row;
+        $exactKey = ((string) ($row['plugin'] ?? '')) . '|' . ((string) ($row['baseid'] ?? ''));
+        if (($row['origin'] ?? '') === 'stock') {
+            if (!isset($stockExact[$exactKey]) && ($row['description'] ?? '') !== '') {
+                $stockExact[$exactKey] = (string) $row['description'];
+            }
+        } elseif (!isset($customExact[$exactKey])) {
+            $customExact[$exactKey] = $row;
+        }
+    }
+
+    foreach ($validBase as $idx => [$plugin, $localFormId, $runtime]) {
+        $exactKey = $plugin . '|' . $localFormId;
+        $row = $customExact[$exactKey] ?? null;
+        if ($row !== null && in_array($row['origin'] ?? null, ['game', 'picture', 'auto'], true)) {
+            $preferred = \Synth\Managers\LibraryManager\ItemDescriptionResolver::readMappedFromBatch(
+                $plugin,
+                $localFormId,
+                $runtime,
+                $rowsByUpperId
+            );
+            if ($preferred !== null && $preferred['plugin'] === $plugin && $preferred['baseid'] === $localFormId) {
+                $descriptions[$idx] = (string) $preferred['description'];
+            }
+        } elseif ($row !== null && ($row['description'] ?? '') !== '') {
+            $descriptions[$idx] = (string) $row['description'];
+        } elseif (isset($stockExact[$exactKey])) {
+            $descriptions[$idx] = $stockExact[$exactKey];
+        }
+    }
+
+    foreach ($items as $idx => $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $instances[$idx] = \Synth\Managers\LibraryManager\ItemInstanceDescriptions::forItemFromBatch($item, $rowsByUpperId);
+    }
+
+    return ['descriptions' => $descriptions, 'instances' => $instances];
+}
+
 /** Catalog text for a captured item, scoped to its observed origin plugin. */
 function synthLookupCapturedEquipmentDescription(string $formId, string $plugin): ?string {
     $db = \Synth\Bootstrap::db();

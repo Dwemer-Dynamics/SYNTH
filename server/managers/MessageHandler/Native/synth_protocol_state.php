@@ -379,6 +379,7 @@ function synth_protocol_persist_context($db, array $event, string $sessionId, ar
         strval($contextJson), ($event['protocol_version'] ?? 1) === 2, $rejectedAnchor)) {
         throw new RuntimeException('Unable to persist acknowledged context and history frontier');
     }
+    synth_protocol_reset_context_cache();
     // Only the local event loses a rejected anchor. Preserve the stored wire payload for retries.
     if ($rejectedAnchor) {
         unset($event['payload']['loaded_context']);
@@ -2427,9 +2428,57 @@ function synth_protocol_listener_private_context(array $context): array
     return $context;
 }
 
+// Per-request memoization store for synth_protocol_current_context() and synth_protocol_prompt_snapshot().
+// Keyed by a WeakMap on $db (never recyclable spl_object_id) and canonical event + speaker-override hashes.
+// Composite rechat and action_result contexts are never cached because they depend on live lock/activation state.
+function synth_protocol_context_cache_map(bool $reset = false): \WeakMap
+{
+    static $map = null;
+    if ($reset || !$map instanceof \WeakMap) {
+        $map = new \WeakMap();
+    }
+    return $map;
+}
+
+function synth_protocol_reset_context_cache(): void
+{
+    synth_protocol_context_cache_map(true);
+}
+
+function synth_protocol_context_cache_key($db, array $event): ?string
+{
+    if (!is_object($db) || ($event['protocol_version'] ?? 1) !== 2) {
+        return null;
+    }
+    $sequence = intval($event['context_sequence'] ?? 0);
+    if ($sequence < 1) {
+        return null;
+    }
+    $type = strval($event['type'] ?? '');
+    // Composite action_result and rechat contexts read live activation/inventory/lock state and must never be cached.
+    if ($type === 'action_result'
+        || ($type === 'trigger' && ($event['payload']['kind'] ?? '') === 'rechat')
+        || synth_protocol_owns_rechat($event)) {
+        return null;
+    }
+    if (!function_exists('synth_protocol_canonical_json')) {
+        require_once dirname(__DIR__, 3) . '/managers/ListenerManager/Native/synth_ingress.php';
+    }
+    $picked = \Synth\Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
+    $pickedHash = is_array($picked) ? hash('sha256', synth_protocol_canonical_json($picked)) : '';
+    return hash('sha256', synth_protocol_canonical_json($event)) . '|' . $pickedHash;
+}
+
 // Response consumers share a fresh inventory view; admission and persisted captures retain the original context.
 function synth_protocol_current_context($db, array $event): ?array
 {
+    $cacheKey = synth_protocol_context_cache_key($db, $event);
+    $map = synth_protocol_context_cache_map();
+    if ($cacheKey !== null && isset($map[$db]) && array_key_exists($cacheKey, $map[$db]['current_context'])) {
+        synth_protocol_assert_request_active();
+        return $map[$db]['current_context'][$cacheKey];
+    }
+
     $context=synth_protocol_original_context($db,$event);
     if ($context!==null && in_array($event['type'] ?? '', ['input_text','input_audio'], true)
         && ($event['payload']['control']['mode'] ?? '')==='WHISPER')
@@ -2458,6 +2507,15 @@ function synth_protocol_current_context($db, array $event): ?array
     if ($context!==null && is_array($picked) && ($event['type'] ?? '')==='trigger'
         && $picked['request_id']===($event['request_id'] ?? null)
         && (!isset($picked['owner']) || $picked['owner']===$event)) $context['target']=$picked['identity'];
+
+    if ($cacheKey !== null && $context !== null) {
+        $bucket = $map[$db] ?? ['current_context' => [], 'prompt_snapshot' => []];
+        if (count($bucket['current_context']) >= 16) {
+            array_shift($bucket['current_context']);
+        }
+        $bucket['current_context'][$cacheKey] = $context;
+        $map[$db] = $bucket;
+    }
     return $context;
 }
 
@@ -2497,6 +2555,12 @@ function synth_protocol_prompt_snapshot($db): ?array
     $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
     if (($event['protocol_version'] ?? 1) !== 2) return null;
     if (!is_object($db)) return [];
+    $cacheKey = synth_protocol_context_cache_key($db, $event);
+    $map = synth_protocol_context_cache_map();
+    if ($cacheKey !== null && isset($map[$db]) && array_key_exists($cacheKey, $map[$db]['prompt_snapshot'])) {
+        synth_protocol_assert_request_active();
+        return $map[$db]['prompt_snapshot'][$cacheKey];
+    }
     $context = synth_protocol_current_context($db, $event);
     $payload = is_array($context['payload'] ?? null) ? $context['payload'] : [];
     // Native source records are audit evidence, not witnessed prompt context. Read the owned history projection instead.
@@ -2506,12 +2570,21 @@ function synth_protocol_prompt_snapshot($db): ?array
     } else {
         $payload=array_replace($payload,synth_protocol_prompt_quests($payload));
     }
+    if ($cacheKey !== null && $context !== null) {
+        $bucket = $map[$db] ?? ['current_context' => [], 'prompt_snapshot' => []];
+        if (count($bucket['prompt_snapshot']) >= 16) {
+            array_shift($bucket['prompt_snapshot']);
+        }
+        $bucket['prompt_snapshot'][$cacheKey] = $payload;
+        $map[$db] = $bucket;
+    }
     return $payload;
 }
 
 // Transcription is derived input; the immutable wire event remains the canonical owner of every reader.
 function synth_protocol_bind_dialogue_context($db, array $wireEvent, array &$gameRequest, ?string $transcript = null): string
 {
+    synth_protocol_reset_context_cache();
     \Synth\Bootstrap::forget('SYNTH_TURN_QUEST_PROMPT');
     \Synth\Bootstrap::forget('SYNTH_PRIVATE_OBJECT_TURN');
     if (!in_array($wireEvent['type'] ?? '', ['input_text', 'input_audio', 'action_result'], true)) {
@@ -2611,6 +2684,7 @@ function synth_protocol_bind_dialogue_context($db, array $wireEvent, array &$gam
 // Bind a closed client trigger using the context selected by its protocol version.
 function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$gameRequest, ?string &$stopReason = null): bool
 {
+    synth_protocol_reset_context_cache();
     \Synth\Bootstrap::forget('SYNTH_TURN_QUEST_PROMPT');
     \Synth\Bootstrap::forget('SYNTH_PRIVATE_OBJECT_TURN');
     \Synth\Bootstrap::forget('SYNTH_AMBIENT_NPC_EXCHANGE');
