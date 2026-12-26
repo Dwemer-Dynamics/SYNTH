@@ -84,7 +84,7 @@ enum class RuntimeActionName : unsigned char {
     move_to,
     // A SYNTH order: follow one named nearby actor (form = that actor's FormID), never the player.
     follow_actor,
-    // Interact Recipe (recipe_steps): restores the NPC's own Health or crippled limbs and reports each step; flat only.
+    // Interact Recipe (recipe_steps): restores the NPC's own Health, crippled limbs, or Rads and reports each step; flat only.
     interact_recipe,
     // Release any held SYNTH order for the NPC (flat + VR; allowed in group orders and wordless replies).
     end_order,
@@ -199,7 +199,7 @@ struct RuntimeActionRequest final {
     std::optional<SelectedStack> selected_stack{};
     // interact_recipe only: 1 to 5 steps in order. A step runs only when every earlier step it needs applied.
     struct RecipeStep {
-        enum class Effect : unsigned char { heal, restore_limbs } effect{};
+        enum class Effect : unsigned char { heal, restore_limbs, cure_rads } effect{};
         float value{};
         std::vector<std::size_t> needs;
     };
