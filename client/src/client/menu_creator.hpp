@@ -46,6 +46,12 @@ public:
     static constexpr std::size_t MAX_PENDING = 4;
     // A request the server has not answered by then is answered with status 0 (the HTTP call itself is shorter).
     static constexpr auto WAIT = std::chrono::seconds{12};
+    // LLM character generation and in-game Papyrus spawn need more headroom than fast catalog/list reads.
+    static constexpr auto LONG_WAIT = std::chrono::seconds{25};
+
+    [[nodiscard]] static constexpr std::chrono::seconds wait_for(std::string_view operation) noexcept {
+        return (operation == "spawn" || operation == "generate") ? LONG_WAIT : WAIT;
+    }
 
     void back() {
         pending_.clear();
@@ -53,6 +59,14 @@ public:
     }
 
     [[nodiscard]] bool active() const { return !pending_.empty(); }
+
+    // True while an in-flight spawn request needs live simulation frames so Papyrus CreateCharacterByFormIds can execute.
+    [[nodiscard]] bool spawning() const noexcept {
+        for (const auto& item : pending_) {
+            if (item.action.operation == "spawn" && !item.result->done.load(std::memory_order_acquire)) return true;
+        }
+        return false;
+    }
 
     // Forwards one request, or answers it at once with status 0 when it cannot be sent.
     template<class Owner>
@@ -63,6 +77,7 @@ public:
         }
         auto result = std::make_shared<Result>();
         auto id = ticket();
+        const auto timeout = wait_for(action.operation);
         if (action.operation == "spawn") CharacterPlacement::get().grant(id);
         if (pending_.size() >= MAX_PENDING ||
             !owner.creator_request(std::move(id), action.operation, action.payload, [slot = result](int argStatus, std::string argBody) {
@@ -72,7 +87,7 @@ public:
             })) {
             result->done.store(true, std::memory_order_release);
         }
-        pending_.push_back({std::move(action), std::move(result), Clock::now() + WAIT});
+        pending_.push_back({std::move(action), std::move(result), Clock::now() + timeout});
     }
 
     // Answers every finished or expired request of the current opening.

@@ -10,6 +10,8 @@
 #include "fallout/flat/flat_plugins_view.hpp"
 #include "fallout/flat/ExchangeTarget.h"
 #include "fallout/flat/FlatCharacterSpawn.h"
+#include "fallout/flat/flat_menu_pause.hpp"
+#include "features/bgl/BglMapTileService.h"
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
 #include "features/settings/KnownNpcBridge.h"
@@ -555,6 +557,7 @@ struct Exchange {
     std::shared_ptr<Read> read{std::make_shared<Read>()};
     Clock::time_point lastPump{Clock::now()};
     bool confirming{};
+    bool offered{};
 
     Exchange(const Target& target, std::uint64_t stamp)
         : receipt(wheelDirectoryOwner), child(target.session), opening(codec.opening().serial), lifetime(stamp) {}
@@ -566,18 +569,62 @@ struct Picker {
     enum class Step { prepare, acquiring, choosing, releasing, resume, recording, result };
     Step step{Step::prepare};
     std::shared_ptr<const core::MenuBridge::InteractRows> rows;
-    // Misc items offered only for a described action; they never reach the transfer path.
+    // Items offered only for a described action; they never reach the transfer path.
     std::shared_ptr<const core::MenuBridge::InteractRows> extras;
-    std::uint64_t ticks{}, request{};
-    bool verified{};
+    std::uint64_t opening{}, ticks{}, request{};
+    Clock::time_point expires{Clock::now() + std::chrono::seconds{30}};
+    Clock::time_point lastPump{Clock::now()};
+    bool transfer_authorized{}, pause_acquired{}, verified{};
     std::map<std::uint32_t, std::uint64_t> recipientCounts;
-    // A described action waits for the resume, then goes to the recipient as an action turn.
+    // A described action submitted as an action turn.
     std::optional<protocol_native::PlayerAction> action;
     std::string text;
 };
 std::optional<Picker> picker;
 std::shared_ptr<Exchange::Read> compareOffer;
 bool compareReady{};
+
+// Collect eligible player inventory items for Describe-only Interact when exchange transfer is unavailable.
+core::MenuBridge::InteractRows collect_describe_only_items(const core::RuntimeSnapshot& scene) {
+    core::MenuBridge::InteractRows items;
+    const auto& inv = scene.player().inventory();
+    std::map<std::uint32_t, unsigned> bases;
+    for (const auto& item : inv) ++bases[item.form_id];
+    for (const auto& item : inv) {
+        if (items.size() >= 512U) break;
+        if (!item.valid() || item.form_id == 0xF || item.count == 0 ||
+            item.display_name.find_first_not_of(" \t\r\n\v\f") == std::string::npos ||
+            item.display_name.size() > 255U || item.display_name.contains('\0') || bases[item.form_id] != 1)
+            continue;
+        if (item.form_type == 0x1D || item.form_type == 0x2B || item.form_type == 0x2C ||
+            item.form_type == 0x30 || item.form_type == 0x23) {
+            items.push_back(item);
+        }
+    }
+    return items;
+}
+
+// Submit a described Interact action (or descriptive quick action) while temporarily releasing runtime_paused_,
+// matching Chat send in plugin_entry.cpp so SYNTHPause never causes submit_text() to silently refuse.
+bool submit_interact_description(client::PluginSession& owner, const Target& target, const Snapshot& scene,
+                                 std::string text, protocol_native::PlayerAction action) {
+    if (!scene || text.empty()) return false;
+    const auto controls = owner.control_state();
+    if (controls.pending || controls.everyone || !protocol_native::player_mood_mode(controls.selection.mode))
+        return false;
+    const bool was_paused = owner.runtime_paused();
+    const bool unpause_for_send = was_paused && !commonlib::external_menu_mode_active();
+    if (unpause_for_send) owner.set_runtime_paused(false);
+    auto draft = target;
+    draft.manual_chat = true;
+    draft.automatic = false;
+    draft.nearest_fallback = false;
+    draft.conversation_mode = controls.selection.mode;
+    draft.conversation_model_slot = controls.selection.model_slot;
+    const bool sent = owner.submit_text(scene, std::move(text), &draft, nullptr, false, &action);
+    if (!sent && unpause_for_send) owner.set_runtime_paused(true);
+    return sent;
+}
 
 // One game-thread selection. Request numbers correlate UI transitions only.
 // The acknowledged receipt, revocable child and one-use preview never cross the bridge.
@@ -868,6 +915,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             allowed.initialize = true;
             allowed.quest_stop = owner->quest_stop_readback().phase != utilities::QuestStopReadback::Phase::unavailable;
             allowed.custom_location = owner->place_readback().phase != utilities::PlaceReadback::Phase::unavailable;
+            allowed.map_tiles = true;
         }
         const bool utilities = opening_utilities;
         if (utilities && (!allowed.voice_ticket || owner->halting() ||
@@ -961,6 +1009,11 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
         native_choices.clear();
         if (!publish(epoch, state)) return false;
+        // Always enable Interact immediately for any active living NPC (do not gate on /api/v1/context/exchange).
+        if (!utilities && !opening_chat && !untargeted() && !recipientIsObject &&
+            npc_active && !npc_dead && owner->connection_ready()) {
+            if (!publish(epoch, codec.interactState("available"))) return false;
+        }
         if (!objectChoices.empty() && !publish_object_choices(epoch, *scene, *owner)) return false;
         if (view && epoch == serial) {
             opening_utilities = false;
@@ -1256,15 +1309,35 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     const auto event = codec.command(*scene, effective_raw);
     if (!has_focus && !(event.hud && !event.hud->panel)) return true;
     if (event.interact) {
-        if (!owner->wheel_npc_active(*scene, target) || !compareReady || !exchange || exchange->read || exchange->confirming ||
-            exchange->opening != previous.serial || !exchangeTarget(exchange->receipt, target, *scene)) return false;
-        picker.emplace();
+        if (untargeted() || recipientIsObject || !owner->wheel_npc_active(*scene, target) ||
+            !owner->connection_ready() || (exchange && exchange->confirming)) return false;
+        const bool can_transfer = compareReady && exchange && !exchange->read && !exchange->confirming &&
+            exchange->opening == previous.serial && exchangeTarget(exchange->receipt, target, *scene);
+        auto& active_picker = picker.emplace();
+        active_picker.opening = previous.serial;
+        active_picker.transfer_authorized = can_transfer;
+        active_picker.expires = Clock::now() + std::chrono::seconds{30};
+        active_picker.lastPump = Clock::now();
         compareReady = false;
         return true;
     }
+    if (event.interact_action) {
+        if (untargeted() || recipientIsObject || !owner->wheel_npc_active(*scene, target) || !owner->connection_ready())
+            return false;
+        auto prompt = Codec::interact_action_prompt(event.interact_action->id);
+        const bool sent = !prompt.empty() &&
+            submit_interact_description(*owner, target, scene, std::move(prompt), protocol_native::PlayerAction{{}, 0U});
+        if (!view || epoch != serial) return true;
+        return publish(epoch, codec.interactState(sent ? "sent" : "refused"));
+    }
     if (event.exchange_cancel) {
+        const bool was_offered = exchange && exchange->offered;
         exchange.reset();
-        return publish(epoch, codec.exchange_state(false));
+        if (was_offered && !publish(epoch, codec.exchange_state(false))) return false;
+        if (!untargeted() && !recipientIsObject && owner->wheel_npc_active(*scene, target) && owner->connection_ready()) {
+            return publish(epoch, codec.interactState("available"));
+        }
+        return true;
     }
     if (event.exchange_confirm) {
         if (!owner->wheel_npc_active(*scene, target) || !exchange || exchange->read || exchange->confirming || exchange->child.is_cancelled() || previous.serial != exchange->opening ||
@@ -1327,6 +1400,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (event.creator) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
         creator.start(*owner, *event.creator, previous);
+        // Release SYNTHPause immediately when spawning so Papyrus CreateCharacterByFormIds (PlaceAtMe) runs in live frames.
+        if (event.creator->operation == "spawn" && creator.spawning()) {
+            FlatMenuPause::sync(false);
+        }
         return true;
     }
     if (event.life_map) {
@@ -1411,6 +1488,23 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return true;
     }
     if (event.utility != Codec::UtilityAction::none) {
+        // Build Map Tiles keeps Utilities open so the player watches live progress updates via mapTilesState.
+        if (event.utility == Codec::UtilityAction::map_tiles_start ||
+            event.utility == Codec::UtilityAction::map_tiles_stop) {
+            auto& tile_service = features::bgl::BglMapTileService::instance();
+            if (owner->connection_ready() && !target.session.is_cancelled()) {
+                if (event.utility == Codec::UtilityAction::map_tiles_start) {
+                    tile_service.start_build({}, true, owner->server_base_url());
+                } else {
+                    tile_service.stop();
+                }
+            }
+            codec.map_tiles_resend();
+            const auto progress = tile_service.progress();
+            const auto reply = codec.map_tiles_state({progress.running, progress.done, progress.total,
+                                                      progress.ready, progress.uploaded, progress.message});
+            return reply.empty() || publish(epoch, reply);
+        }
         // Like the voice import: the menu closes and the session runs the card's action on this thread.
         if (owner->connection_ready() && !target.session.is_cancelled()) {
             switch (event.utility) {
@@ -1419,6 +1513,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             case Codec::UtilityAction::initialize_start: (void)owner->start_initialize(); break;
             case Codec::UtilityAction::initialize_stop: (void)owner->stop_initialize(); break;
             case Codec::UtilityAction::quests_stop: (void)owner->stop_ai_quests(); break;
+            case Codec::UtilityAction::map_tiles_start:
+            case Codec::UtilityAction::map_tiles_stop:
             case Codec::UtilityAction::none: break;
             }
         }
@@ -1641,6 +1737,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 }
             }
             if (!recipientIsObject && !untargeted() && owner->wheel_npc_active(*scene, target) &&
+                owner->connection_ready()) {
+                if (!publish(epoch, codec.interactState("available"))) return false;
+            }
+            if (!recipientIsObject && !untargeted() && owner->wheel_npc_active(*scene, target) &&
                 exchangeTarget(wheelDirectoryOwner, target, *scene)) {
                 const auto stamp = commonlib::FlatInteractInspection::exchangeLifetime(target.playthrough_id);
                 if (stamp) {
@@ -1723,8 +1823,9 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
 }  // namespace
 
 bool interact_resuming() noexcept {
-    return picker && (picker->step == Picker::Step::releasing || picker->step == Picker::Step::resume ||
-                      picker->step == Picker::Step::recording);
+    return (picker && (picker->step == Picker::Step::releasing || picker->step == Picker::Step::resume ||
+                       picker->step == Picker::Step::recording)) ||
+           creator.spawning();
 }
 
 // Keep paused input separate from ordinary panel commands. Never capture inventory in menu mode.
@@ -1738,26 +1839,37 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
         return true;
     };
     try {
-        if (blocked || !recipient || !exchange) return fail();
+        if (blocked || !recipient) return fail();
+        if (picker->transfer_authorized && !exchange) return fail();
         const auto target = *recipient;
+        const auto now_time = Clock::now();
         const auto current = [&] {
-            return epoch == serial && picker && exchange && focused && foreground() && available() &&
-                views.IsValid(view) && views.HasFocus(view) && views.GetViewHealth(view) >= api::ViewHealth::kDomReady &&
-                views.GetViewHealth(view) < api::ViewHealth::kLoadFailed &&
-                !exchange->child.is_cancelled() && exchange->save == Inspection::exchangeEpoch.load() &&
-                exchange->opening == codec.opening().serial && target.session.generation() == runtime.generation() &&
-                Clock::now() < exchange->expires && Clock::now() - exchange->lastPump <= std::chrono::milliseconds{500} &&
-                exchange->receipt && (owner.runtime_paused() ?
-                    (((picker->step == Step::prepare || picker->step == Step::result) ||
-                      ((picker->step == Step::acquiring || picker->step == Step::choosing || picker->step == Step::releasing) &&
-                       Inspection::observe(exchange->opening) == Pause::held)) &&
-                     owner.diary_receipt(target.session) == exchange->receipt) :
-                    owner.menu_receipt(target.session) == exchange->receipt);
+            if (epoch != serial || !picker || !focused || !foreground() || !available() ||
+                !views.IsValid(view) || !views.HasFocus(view) || views.GetViewHealth(view) < api::ViewHealth::kDomReady ||
+                views.GetViewHealth(view) >= api::ViewHealth::kLoadFailed ||
+                picker->opening != codec.opening().serial || target.session.is_cancelled() ||
+                target.session.generation() != runtime.generation() ||
+                now_time >= picker->expires || now_time - picker->lastPump > std::chrono::milliseconds{500} ||
+                commonlib::external_menu_mode_active()) return false;
+            if (!picker->transfer_authorized) return true;
+            if (!exchange || exchange->child.is_cancelled() || exchange->save != Inspection::exchangeEpoch.load() ||
+                exchange->opening != codec.opening().serial || now_time >= exchange->expires || !exchange->receipt)
+                return false;
+            // Allow SYNTHPause and SYNTHInteractPause to transition cleanly across acquiring and releasing frames.
+            if (owner.runtime_paused()) {
+                if (picker->step == Step::resume || picker->step == Step::recording) return false;
+                if (picker->pause_acquired &&
+                    (picker->step == Step::acquiring || picker->step == Step::choosing || picker->step == Step::releasing) &&
+                    Inspection::observe(picker->opening) == Pause::invalid) return false;
+                return owner.diary_receipt(target.session) == exchange->receipt;
+            }
+            return owner.menu_receipt(target.session) == exchange->receipt;
         };
         if (!current()) return fail();
-        exchange->lastPump = Clock::now();
+        picker->lastPump = now_time;
+        if (exchange) exchange->lastPump = now_time;
         Event input;
-        if (!expected_echo.empty() && Clock::now() >= deadline) return fail();
+        if (!expected_echo.empty() && now_time >= deadline) return fail();
         bool invalid{}, echoed{};
         {
             std::scoped_lock lock{gate};
@@ -1781,71 +1893,116 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
         }
         if (expected_echo.empty() && Clock::now() >= next_probe) {
             expected_echo = R"({"version":1,"type":"focusProbe","token":")" + token +
-                R"(","opening":")" + std::to_string(exchange->opening) + R"(","nonce":")" + std::to_string(++probe_id) + R"("})";
+                R"(","opening":")" + std::to_string(picker->opening) + R"(","nonce":")" + std::to_string(++probe_id) + R"("})";
             deadline = Clock::now() + std::chrono::seconds{3};
             if (!publish(epoch, expected_echo) || !current()) return fail();
         }
         if (!input.command.empty() && picker->step != Step::choosing) return fail();
         const auto page = codec.opening();
         const auto clear = [&] {
-            return current() && Inspection::exchangeLifetime(target.playthrough_id) == exchange->lifetime;
+            if (!current()) return false;
+            if (!picker->transfer_authorized) return true;
+            return exchange && Inspection::exchangeLifetime(target.playthrough_id) == exchange->lifetime;
         };
         const auto capture = [&]() -> Snapshot {
             auto scene = runtime.capture_actor_snapshot(Clock::now(), target.form_id);
             if (!scene || !clear()) return {};
-            scene = runtime.enrich_actor_snapshot(scene, target.form_id);
-            if (!scene || !clear() || !exchangeTarget(exchange->receipt, target, *scene)) return {};
-            return scene;
+            auto enriched = runtime.enrich_actor_snapshot(scene, target.form_id);
+            if (picker->transfer_authorized) {
+                if (!enriched || !clear() || !exchangeTarget(exchange->receipt, target, *enriched)) return {};
+                return enriched;
+            }
+            return enriched ? enriched : scene;
         };
         const auto inspect = [&](const auto& now, const auto& actor, auto items) {
             return Inspection::inspect(runtime, now, actor, items);
+        };
+        const auto quick_actions = [&] {
+            const bool can_follow = companion_orders_ready && owner.configuration().behavior.companion_orders;
+            return Codec::default_interact_actions(can_follow, true);
         };
         if (picker->step == Step::prepare) {
             if (!clear()) return fail();
             const auto scene = capture();
             if (!scene) return fail();
-            auto rows = codec.interactBridge().offer_interact(*scene, page, target.session, inspect);
-            if (!clear()) return fail();
-            if (!rows) {
-                picker->step = Step::result;
-                // No movable item still yields an empty list; a null offer means the wheel is no longer current.
-                return publish(epoch, codec.interactState("unavailable")) || fail();
+            if (picker->transfer_authorized) {
+                auto rows = codec.interactBridge().offer_interact(*scene, page, target.session, inspect);
+                if (!clear()) return fail();
+                if (rows && Inspection::acquire(page.serial)) {
+                    // Bind the recipient side before pausing. Zero means absent from a complete inventory.
+                    if (const auto it = std::ranges::find(scene->actors(), target.form_id, &core::ActorSnapshot::form_id);
+                        it != scene->actors().end()) {
+                        for (const auto& item : it->inventory()) picker->recipientCounts[item.form_id] += item.count;
+                    }
+                    core::MenuBridge::InteractRows extras;
+                    std::map<std::uint32_t, unsigned> bases;
+                    for (const auto& item : scene->player().inventory()) ++bases[item.form_id];
+                    for (const auto& item : scene->player().inventory()) {
+                        if (item.valid() && item.form_type == 0x23 && item.form_id != 0xF && !item.equipped && bases[item.form_id] == 1)
+                            extras.push_back(item);
+                    }
+                    picker->extras = std::make_shared<const core::MenuBridge::InteractRows>(std::move(extras));
+                    picker->rows = std::move(rows);
+                    picker->pause_acquired = true;
+                    picker->step = Step::acquiring;
+                    picker->expires = exchange->expires = Clock::now() + std::chrono::seconds{2};
+                    return true;
+                }
+                // Gracefully degrade to Describe + Quick Actions when transfer offer/pause cannot be acquired.
+                picker->transfer_authorized = false;
             }
-            // Bind the recipient side before pausing. Zero means absent from a complete inventory.
-            const auto& actor = *std::ranges::find(scene->actors(), target.form_id, &core::ActorSnapshot::form_id);
-            for (const auto& item : actor.inventory()) picker->recipientCounts[item.form_id] += item.count;
-            core::MenuBridge::InteractRows extras;
-            std::map<std::uint32_t, unsigned> bases;
-            for (const auto& item : scene->player().inventory()) ++bases[item.form_id];
-            for (const auto& item : scene->player().inventory()) {
-                if (item.valid() && item.form_type == 0x23 && item.form_id != 0xF && !item.equipped && bases[item.form_id] == 1)
-                    extras.push_back(item);
-            }
-            picker->extras = std::make_shared<const core::MenuBridge::InteractRows>(std::move(extras));
-            picker->rows = std::move(rows);
-            picker->step = Step::acquiring;
-            exchange->expires = Clock::now() + std::chrono::seconds{2};
-            return Inspection::acquire(page.serial) || fail();
+            picker->rows = std::make_shared<const core::MenuBridge::InteractRows>();
+            picker->extras = std::make_shared<const core::MenuBridge::InteractRows>(collect_describe_only_items(*scene));
+            picker->step = Step::choosing;
+            picker->expires = Clock::now() + std::chrono::seconds{60};
+            const auto actions = quick_actions();
+            return publish(epoch, codec.interactState("choose", *picker->rows, 0, *picker->extras, actions)) || fail();
         }
         if (picker->step == Step::result) return clear() || fail();
         if (picker->step == Step::recording) {
+            if (!exchange || !exchange->read) return fail();
             const auto saved = exchange->read->result.load();
             if (!saved) return true;
             picker->step = Step::result;
             return publish(epoch, codec.interactState(saved > 0 && picker->verified ? "given" : "uncertain")) || fail();
         }
-        const auto pause = Inspection::observe(page.serial);
-        if (pause == Pause::invalid) return fail();
+        const auto pause = picker->pause_acquired ? Inspection::observe(page.serial) : Pause::released;
+        if (picker->pause_acquired && pause == Pause::invalid) return fail();
         if (picker->step == Step::acquiring) {
             if (pause == Pause::waiting) return true;
             if (pause != Pause::held) return fail();
             picker->step = Step::choosing;
-            exchange->expires = Clock::now() + std::chrono::seconds{30};
-            return publish(epoch, codec.interactState("choose", *picker->rows, 0, *picker->extras)) || fail();
+            picker->expires = Clock::now() + std::chrono::seconds{60};
+            if (exchange) exchange->expires = picker->expires;
+            const auto actions = quick_actions();
+            return publish(epoch, codec.interactState("choose", *picker->rows, 0, *picker->extras, actions)) || fail();
         }
         if (picker->step == Step::choosing) {
-            if (pause != Pause::held) return fail();
+            if (picker->pause_acquired && pause != Pause::held) return fail();
             if (input.command.empty()) return true;
+            if (auto quick = codec.selectInteractAction(input.command)) {
+                if (picker->pause_acquired) {
+                    Inspection::release(0);
+                    picker->pause_acquired = false;
+                }
+                if (quick->id == "follow_me" || quick->id == "wait_here") {
+                    host_request = MenuRequest{
+                        quick->id == "follow_me" ? MenuRequest::Kind::follow_player : MenuRequest::Kind::wait_here,
+                        target};
+                    close();
+                    return true;
+                }
+                auto prompt = Codec::interact_action_prompt(quick->id);
+                const auto scene = runtime.capture_actor_snapshot(Clock::now(), target.form_id);
+                const bool sent = !prompt.empty() &&
+                    submit_interact_description(owner, target, scene, std::move(prompt), protocol_native::PlayerAction{{}, 0U});
+                if (!view || epoch != serial || !picker) return true;
+                picker->step = Step::result;
+                picker->transfer_authorized = false;
+                picker->expires = Clock::now() + std::chrono::milliseconds{sent ? 1500 : 15000};
+                if (exchange) exchange->expires = picker->expires;
+                return publish(epoch, codec.interactState(sent ? "sent" : "refused")) || fail();
+            }
             if (auto describe = codec.selectDescribe(input.command)) {
                 // Resolve the ordinal against the rows the page was shown: transfer rows first, then the extras.
                 const auto shown = std::min<std::size_t>(picker->rows->size(), 256);
@@ -1854,51 +2011,48 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                 else if (describe->row > shown && describe->row - shown <= std::min(picker->extras->size(), 512 - shown))
                     item = &(*picker->extras)[describe->row - shown - 1];
                 if ((describe->row && !item) || (item && describe->amount > item->count) || !current() ||
-                    Inspection::observe(page.serial) != Pause::held) return fail();
+                    (picker->pause_acquired && Inspection::observe(page.serial) != Pause::held)) return fail();
                 std::string name = item ? item->display_name : std::string{};
                 std::ranges::replace_if(name, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; }, ' ');
                 if (name.find_first_not_of(' ') == std::string::npos) name.clear();
-                picker->action = protocol_native::PlayerAction{name, name.empty() ? 0U : static_cast<std::uint32_t>(describe->amount)};
-                picker->text = std::move(describe->text);
-                picker->request = describe->request;
-                picker->step = Step::releasing;
-                exchange->expires = Clock::now() + std::chrono::seconds{5};
-                Inspection::release(page.serial);
-                return true;
+                protocol_native::PlayerAction player_action{name, name.empty() ? 0U : static_cast<std::uint32_t>(describe->amount)};
+                if (picker->pause_acquired) {
+                    Inspection::release(0);
+                    picker->pause_acquired = false;
+                }
+                // Submit immediately without stalling on resumedTicks() or SYNTHPause double-pause.
+                const auto scene = runtime.capture_actor_snapshot(Clock::now(), target.form_id);
+                const bool sent = submit_interact_description(owner, target, scene, std::move(describe->text), std::move(player_action));
+                if (!view || epoch != serial || !picker) return true;
+                picker->step = Step::result;
+                picker->transfer_authorized = false;
+                picker->expires = Clock::now() + std::chrono::milliseconds{sent ? 1500 : 15000};
+                if (exchange) exchange->expires = picker->expires;
+                return publish(epoch, codec.interactState(sent ? "sent" : "refused")) || fail();
             }
+            if (!picker->transfer_authorized || !exchange) return fail();
             picker->request = codec.selectInteract(input.command, target.session);
             if (!picker->request || !current() || Inspection::observe(page.serial) != Pause::held) return fail();
             picker->step = Step::releasing;
-            exchange->expires = Clock::now() + std::chrono::seconds{5};
+            picker->expires = exchange->expires = Clock::now() + std::chrono::seconds{5};
+            // Release both SYNTHInteractPause and SYNTHPause together so Give/Compare gets live simulation ticks.
             Inspection::release(page.serial);
+            FlatMenuPause::sync(false);
             return true;
         }
         if (picker->step == Step::releasing) {
+            if (!picker->transfer_authorized || !exchange) return fail();
             if (pause == Pause::held || pause == Pause::waiting) return true;
             if (pause != Pause::released || !clear()) return fail();
+            // Ensure SYNTHPause has also drained before sampling baseline resumedTicks().
+            if (Inspection::ownMenuPauseActive() || owner.runtime_paused()) {
+                FlatMenuPause::sync(false);
+                return true;
+            }
             // Sample only after the close receipt. A later UI pump or pre-pause tick cannot prove resume.
             picker->ticks = Inspection::resumedTicks(target.playthrough_id, true);
             if (!picker->ticks) return true;
             if (!expected_echo.empty()) return true;
-            if (picker->action) {
-                // Only a spoken mode carries an action; the page shows Not sent for anything else.
-                picker->step = Step::result;
-                exchange->expires = Clock::now() + std::chrono::seconds{15};
-                Inspection::release(0);
-                const auto controls = owner.control_state();
-                auto draft = target;
-                draft.conversation_mode = controls.selection.mode;
-                draft.conversation_model_slot = controls.selection.model_slot;
-                const auto scene = capture();
-                const bool sent = scene && !controls.pending && !controls.everyone &&
-                    protocol_native::player_mood_mode(controls.selection.mode) &&
-                    owner.submit_text(scene, std::move(picker->text), &draft, nullptr, false, &*picker->action);
-                if (!view || epoch != serial) return true;
-                // Show a result card instead of closing. A sent card closes after a moment, since speech waits
-                // while this menu is open.
-                if (sent) exchange->expires = Clock::now() + std::chrono::milliseconds{1500};
-                return publish(epoch, codec.interactState(sent ? "sent" : "refused")) || fail();
-            }
             picker->step = Step::resume;
             // Require a document echo sent after the menu close, including on a fast server.
             next_probe = Clock::now();
@@ -1907,13 +2061,14 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             return (proposal && owner.read_exchange(exchange->receipt, exchange->child.token(), page.serial,
                 picker->request, exchange->read, true, proposal, picker->recipientCounts[proposal->item.form_id])) || fail();
         }
-        if (pause != Pause::released || !clear()) return fail();
+        if (!picker->transfer_authorized || !exchange || pause != Pause::released || !clear()) return fail();
         const auto ticks = Inspection::resumedTicks(target.playthrough_id, false);
         const auto result = exchange->read->result.load();
         if (ticks && ticks < picker->ticks) return fail();
         if (result < 0) {
             picker->step = Step::result;
             Inspection::release(0);
+            picker->pause_acquired = false;
             return publish(epoch, codec.interactState("unavailable")) || fail();
         }
         if (!result || !ticks || ticks == picker->ticks || !expected_echo.empty()) return true;
@@ -1975,16 +2130,18 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                 proof.donor == chosen->item.count - chosen->amount && proof.recipient == count + chosen->amount;
             picker->verified = proof.verified;
             picker->step = Step::recording;
-            exchange->expires = Clock::now() + std::chrono::seconds{15};
+            picker->expires = exchange->expires = Clock::now() + std::chrono::seconds{15};
             Inspection::release(0);
+            picker->pause_acquired = false;
             exchange->read = std::make_shared<Exchange::Read>();
             if (!owner.read_exchange(receipt, child, page.serial, id, exchange->read, true, chosen, count, proof))
                 exchange->read->result.store(-1);
             return true;
         }
         picker->step = Step::result;
-        exchange->expires = Clock::now() + std::chrono::seconds{15};
+        picker->expires = exchange->expires = Clock::now() + std::chrono::seconds{15};
         Inspection::release(0);
+        picker->pause_acquired = false;
         return publish(epoch, codec.interactState("compared", {}, count)) || fail();
     } catch (...) { return fail(); }
 }
@@ -3025,6 +3182,14 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                 if (!view || serial != epoch) return {};
             }
         }
+        if (focused && recipient && !codec.in_chat()) {
+            const auto epoch = serial;
+            const auto progress = features::bgl::BglMapTileService::instance().progress();
+            const auto tile_card = codec.map_tiles_state({progress.running, progress.done, progress.total,
+                                                          progress.ready, progress.uploaded, progress.message});
+            if (!tile_card.empty() && !publish(epoch, tile_card)) return failure();
+            if (!view || serial != epoch) return {};
+        }
         // Drain Cancel, close and document replacement before consuming either response.
         if (idle && exchange && owner && focused && recipient) {
             const auto epoch = serial;
@@ -3035,8 +3200,14 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                 Clock::now() >= exchange->expires || result < 0 ||
                 commonlib::FlatInteractInspection::exchangeLifetime(target.playthrough_id) != exchange->lifetime ||
                 owner->menu_receipt(target.session) != exchange->receipt) {
+                const bool was_offered = exchange->offered;
                 exchange.reset();
-                if (!publish(epoch, codec.exchange_state(false))) return failure();
+                if (was_offered) {
+                    if (!publish(epoch, codec.exchange_state(false))) return failure();
+                    if (!untargeted() && !recipientIsObject && !codec.in_chat() && owner->connection_ready()) {
+                        if (!publish(epoch, codec.interactState("available"))) return failure();
+                    }
+                }
                 return {};
             }
             if (!exchange->confirming && compareOffer && compareOffer->result.load() != 0) {
@@ -3057,6 +3228,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                     compareOffer = std::make_shared<Exchange::Read>();
                     if (!owner->read_exchange(exchange->receipt, exchange->child.token(), exchange->opening, 0, compareOffer, true))
                         compareOffer.reset();
+                    exchange->offered = true;
                     if (!publish(epoch, codec.exchange_state(true))) return failure();
                     return {};
                 }
