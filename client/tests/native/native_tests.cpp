@@ -5127,6 +5127,116 @@ void test_p8_recent_context_and_afterglow() {
 #endif
 }
 
+void test_p9_hotkey_portrait_browser() {
+    using namespace synth;
+    using namespace std::chrono_literals;
+
+    // 1. AutoPortraits portrait media ID & URL resolution: preserve real media/<sha256> and profile/... IDs,
+    //    never overwrite them with placeholders ("stored"/"present"/"manual"), and never emit bogus URLs.
+    {
+        client::AutoPortraits portraits;
+        const auto t0 = SnapshotClock::now();
+        portraits.enable(true, t0);
+        const std::string key = client::AutoPortraits::actor_key("save:p9", "Fallout4.esm", 0x0001A4DAU);
+        CHECK(key == "save:p9|Fallout4.esm|0x0001A4DA");
+
+        const std::string media_id = "media/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const std::string media_id_v2 = "media/fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        const std::string profile_id = "profile/preston_garvey.png";
+
+        CHECK(client::AutoPortraits::is_portrait_media_id(media_id));
+        CHECK(client::AutoPortraits::is_portrait_media_id(profile_id));
+        CHECK(!client::AutoPortraits::is_portrait_media_id("stored"));
+        CHECK(!client::AutoPortraits::is_portrait_media_id("present"));
+        CHECK(!client::AutoPortraits::is_portrait_media_id("manual"));
+        CHECK(!client::AutoPortraits::is_portrait_media_id("/ui/images/synth.png"));
+        CHECK(!client::AutoPortraits::is_portrait_media_id("media/"));
+        CHECK(!client::AutoPortraits::is_portrait_media_id("profile/"));
+        CHECK(!client::AutoPortraits::is_portrait_media_id("media/../secret"));
+        CHECK(!client::AutoPortraits::is_portrait_media_id("media/bad\"quote"));
+
+        CHECK(client::AutoPortraits::portrait_url_for("http://127.0.0.1:8110/synth/", media_id) ==
+              "http://127.0.0.1:8110/synth/media.php/" + media_id);
+        CHECK(client::AutoPortraits::portrait_url_for("http://127.0.0.1:8110/synth", profile_id) ==
+              "http://127.0.0.1:8110/synth/data/pictures/" + profile_id);
+        CHECK(client::AutoPortraits::portrait_url_for("http://127.0.0.1:8110/synth", "stored").empty());
+        CHECK(client::AutoPortraits::portrait_url_for("http://127.0.0.1:8110/synth", "present").empty());
+        CHECK(client::AutoPortraits::portrait_url_for("http://127.0.0.1:8110/synth", "manual").empty());
+        CHECK(client::AutoPortraits::portrait_url_for("http://127.0.0.1:8110/synth", "/ui/images/synth.png").empty());
+        CHECK(client::AutoPortraits::portrait_url_for("", media_id).empty());
+
+        // Real media ID stored via finish_render is preserved even if a later call passes empty or placeholder.
+        portraits.finish_render(key, true, media_id, t0);
+        CHECK(portraits.image_for(key) == media_id);
+        portraits.finish_render(key, true, "", t0 + 1s);
+        CHECK(portraits.image_for(key) == media_id);
+        portraits.on_managed(key, "", "manual", t0 + 2s);
+        CHECK(portraits.image_for(key) == media_id);
+
+        // A newer real media ID replaces the older one cleanly.
+        portraits.finish_render(key, true, media_id_v2, t0 + 3s);
+        CHECK(portraits.image_for(key) == media_id_v2);
+        CHECK(client::AutoPortraits::portrait_url_for("http://127.0.0.1:8110/synth", portraits.image_for(key)) ==
+              "http://127.0.0.1:8110/synth/media.php/" + media_id_v2);
+
+        // Empty finish_render for an NPC with no prior ID stores placeholder "stored", which never produces a URL.
+        const std::string key2 = client::AutoPortraits::actor_key("save:p9", "Fallout4.esm", 0x00019FDCU);
+        portraits.finish_render(key2, true, "", t0 + 4s);
+        CHECK(portraits.image_for(key2) == "stored");
+        CHECK(client::AutoPortraits::portrait_url_for("http://127.0.0.1:8110/synth", portraits.image_for(key2)).empty());
+        // Once a real server media ID arrives, it upgrades the placeholder.
+        portraits.on_managed(key2, "", media_id, t0 + 5s);
+        CHECK(portraits.image_for(key2) == media_id);
+    }
+
+    // 2. MenuBridgeCodec opening with initial_chat=true and portrait=false advertises initialChat/chat and omits npcPortrait,
+    //    and interactState("choose", rows, 0, extras) omits invented default quick actions (CHIM 4 1:1 parity).
+    {
+        client::MenuBridgeCodec codec;
+        const std::string probe = R"({"version":1,"action":"ready","page":"1-2-3-4","nonce":"9"})";
+        CHECK(codec.ready(probe, "9"));
+        core::CancellationSource session{RuntimeGeneration::initial()};
+        core::WorldState world{"Sanctuary Hills", "SanctuaryExt", "Commonwealth", "Clear", false, 100};
+        world.scene = core::SceneIdentity{0x0000DD77U, 0x0000003CU, "Fallout4.esm", "Fallout4.esm"};
+        const core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:p9"};
+        const core::ActorSnapshot npc{
+            0x0001A4DAU, "Marcy Long", {200, 0, 0}, "Fallout4.esm", "save:p9", true, false, false, false, false, 10,
+            "HumanRace", "female", "FemaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "normal", false, 0.0, false, false, false, std::nullopt, 0x00019FDCU, "Fallout4.esm"};
+        const core::RuntimeSnapshot snap{
+            core::Game::fallout4, RuntimeVariant::flat, session.token().generation(), 1, SnapshotClock::now(),
+            WorldPose{{0, 0, 0}, UnitVector3::from({1, 0, 0}), UnitVector3::from({0, 0, 1})},
+            std::nullopt, std::nullopt, std::nullopt, player, {npc}, 100, world};
+        const std::vector<client::MenuBridgeCodec::Row> rows{{npc.form_id(), npc.name(), {}, true, 200}};
+        client::MenuBridgeCodec::Permissions perms{};
+        perms.chat = true;
+        perms.send = true;
+        perms.portrait = false;
+        perms.initial_chat = true;
+        const auto opened = codec.open(snap, session.token(), "tok-1", rows, perms, true);
+        CHECK(!opened.empty());
+        CHECK(opened.find("\"initialChat\"") != std::string::npos);
+        CHECK(opened.find("\"chat\"") != std::string::npos);
+        CHECK(opened.find("\"npcPortrait\"") == std::string::npos);
+
+        // CHIM 4 1:1 Interact state: empty actions omits "actions" array completely.
+        const core::MenuBridge::InteractRows empty_rows;
+        const auto choose_msg = codec.interactState("choose", empty_rows, 0, empty_rows);
+        CHECK(!choose_msg.empty());
+        CHECK(choose_msg.find("\"actions\"") == std::string::npos);
+    }
+
+    // 3. Player server page URL frameability guard (playthrough validation).
+    {
+        CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=player&ingame=1"));
+        CHECK(ui::is_frameable_server_page_url("http://127.0.0.1:8110/synth/ui/configuration?tab=player&ingame=1&diary=1"));
+        CHECK(ui::is_frameable_server_page_url(
+            "http://127.0.0.1:8110/synth/ui/configuration?tab=player&ingame=1&playthrough=save:p9-uuid_1"));
+        CHECK(!ui::is_frameable_server_page_url(
+            "http://127.0.0.1:8110/synth/ui/configuration?tab=player&ingame=1&playthrough=bad space"));
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -5160,6 +5270,7 @@ int main() {
         test_p6_client_dialogue_parity();
         test_p7b_menu_pause_and_afterglow();
         test_p8_recent_context_and_afterglow();
+        test_p9_hotkey_portrait_browser();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

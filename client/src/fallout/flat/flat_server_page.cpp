@@ -12,9 +12,10 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <optional>
-#include <regex>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -90,51 +91,77 @@ std::string url;
 core::RuntimeGeneration generation;
 Clock::time_point deadline{};
 std::uint64_t opening{};
-bool shown{}, asked{};
+bool shown{}, asked{}, js_error_logged{};
 
 // Page callbacks may arrive off the game thread; they only leave a copied value here for the next pump.
 std::mutex gate;
 std::uint64_t listening{};
-std::optional<std::string> version, command;
+PrismaView active_view{};
+std::optional<std::string> version;
+std::deque<std::string> pending_commands;
 bool csp_fallback_requested{};
 
 void fallback(const std::string& target) {
+    if (target.empty()) return;
     ShellExecuteA(nullptr, "open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-void on_console_message(PrismaView, api::ConsoleMessageLevel level, const char* message) {
-    if (!message || !*message) return;
-    const std::string_view text{message, strnlen(message, 1024)};
-    if (level == api::ConsoleMessageLevel::Error) {
-        REX::WARN("SYNTH browser console [error]: {}", text);
-    } else if (level == api::ConsoleMessageLevel::Warning) {
-        REX::WARN("SYNTH browser console [warn]: {}", text);
-    } else {
-        REX::INFO("SYNTH browser console: {}", text);
-    }
-    if (text.find("Refused to frame") != std::string_view::npos ||
-        text.find("frame-src") != std::string_view::npos) {
-        std::scoped_lock lock{gate};
-        if (listening) csp_fallback_requested = true;
-    }
+bool is_csp_frame_refusal(api::ConsoleMessageLevel level, std::string_view text) noexcept {
+    if (level != api::ConsoleMessageLevel::Error) return false;
+    if (text.find("Refused to frame") != std::string_view::npos) return true;
+    return text.find("Refused to load") != std::string_view::npos &&
+           (text.find("frame-src") != std::string_view::npos || text.find("child-src") != std::string_view::npos);
+}
+
+void on_console_message(PrismaView source, api::ConsoleMessageLevel level, const char* message) {
+    try {
+        if (!message || !*message) return;
+        const std::string_view text{message, strnlen(message, 1024)};
+        {
+            std::scoped_lock lock{gate};
+            if (!listening || source == 0 || source != active_view) return;
+            if (is_csp_frame_refusal(level, text)) {
+                csp_fallback_requested = true;
+            }
+        }
+        if (level == api::ConsoleMessageLevel::Error) {
+            REX::WARN("SYNTH browser console [error]: {}", text);
+        } else if (level == api::ConsoleMessageLevel::Warning) {
+            REX::WARN("SYNTH browser console [warn]: {}", text);
+        } else {
+            REX::INFO("SYNTH browser console: {}", text);
+        }
+    } catch (...) {}
 }
 
 // Starts one opening of the local shell. The remote page loads only once the shell answers with its version.
 bool create() {
+    const auto next_opening = ++opening;
     {
         std::scoped_lock lock{gate};
-        listening = ++opening;
+        listening = next_opening;
+        active_view = 0;
         version.reset();
-        command.reset();
+        pending_commands.clear();
         csp_fallback_requested = false;
     }
-    view = create_owned_view("SYNTH/browser.html", [](PrismaView) {}, api::ViewRole::kPanel);
-    if (!view) return false;
+    const auto created = create_owned_view("SYNTH/browser.html", [](PrismaView) {}, api::ViewRole::kPanel);
+    if (!created) {
+        std::scoped_lock lock{gate};
+        listening = 0;
+        active_view = 0;
+        return false;
+    }
+    view = created;
+    {
+        std::scoped_lock lock{gate};
+        active_view = created;
+    }
     if (interop.RegisterConsoleCallback) {
         interop.RegisterConsoleCallback(view, on_console_message);
     }
     views.Hide(view);
-    shown = asked = false;
+    shown = asked = js_error_logged = false;
     deadline = Clock::now() + load_timeout;
     return true;
 }
@@ -152,16 +179,29 @@ bool active() noexcept { return view != 0 || pending.has_value(); }
 void close() noexcept {
     pending.reset();
     const auto old = std::exchange(view, 0);
+    const auto was_shown = std::exchange(shown, false);
+    const auto closed_opening = opening;
+    ++opening;
+    asked = false;
+    js_error_logged = false;
+    generation = {};
     {
         std::scoped_lock lock{gate};
         listening = 0;
+        active_view = 0;
         version.reset();
-        command.reset();
+        pending_commands.clear();
         csp_fallback_requested = false;
     }
     url.clear();
-    shown = false;
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
+        if (was_shown) {
+            try {
+                const auto closed_state = R"({"opening":")" + std::to_string(closed_opening) +
+                    R"(","status":"closed","url":""})";
+                interop.InteropCall(old, "synthBrowserSetState", closed_state.c_str());
+            } catch (...) {}
+        }
         if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(old, false);
         if (views.HasFocus(old)) views.Unfocus(old);
         views.Hide(old);
@@ -170,117 +210,160 @@ void close() noexcept {
 }
 
 const char* pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
-    if (pending && !view) {
-        // A newer game drops the request silently. Wait while the closing menu still holds the keyboard.
-        if (pending->generation != argGeneration) {
-            close();
-            return nullptr;
-        }
-        if (Clock::now() >= pending->deadline || argBlocked || !foreground()) {
-            close();
-            return "SYNTH server page unavailable. Try again.";
-        }
-        if (!available()) {
-            const auto target = std::move(pending->url);
-            close();
-            fallback(target);
-            return "SYNTH opened the server page in your browser.";
-        }
-        if (flat_menu::active() || flat_plugins_view::active() || provider.HasAnyActiveFocus()) return nullptr;
-        url = std::move(pending->url);
-        generation = pending->generation;
-        pending.reset();
-        if (!create()) {
-            const auto target = url;
-            close();
-            fallback(target);
-            return "SYNTH opened the server page in your browser.";
-        }
-        return nullptr;
-    }
-    if (!view) return nullptr;
-    if (generation != argGeneration || argBlocked || !foreground() || !available() || !views.IsValid(view)) {
-        close();
-        return nullptr;
-    }
-    const auto health = views.GetViewHealth(view);
-    if (!shown) {
-        // The shell failed to load or answer: PrismaUI cannot show it, so the system browser opens the page.
-        if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= deadline) {
-            const auto target = url;
-            close();
-            fallback(target);
-            return "SYNTH opened the server page in your browser.";
-        }
-        if (health < api::ViewHealth::kDomReady) return nullptr;
-        std::optional<std::string> answer;
-        {
-            std::scoped_lock lock{gate};
-            answer = std::exchange(version, std::nullopt);
-        }
-        // An answer that came before this opening registered its listener may belong to an earlier opening.
-        if (!answer || !asked) {
-            if (!asked) {
-                asked = true;
-                interop.RegisterJSListener(view, "synthBrowserCommand", [](const char* text) {
-                    const auto size = text ? strnlen(text, 257) : 0;
-                    std::scoped_lock lock{gate};
-                    if (listening && size && size <= 256) command = std::string{text, size};
-                });
-                interop.Invoke(view, "String(window.synthBrowserVersion)", [](const char* text) {
-                    const auto size = text ? strnlen(text, 17) : 0;
-                    std::scoped_lock lock{gate};
-                    if (listening) version = std::string{text ? text : "", size};
-                });
+    try {
+        if (pending && !view) {
+            // A newer game drops the request silently. Wait while the closing menu still holds the keyboard.
+            if (pending->generation != argGeneration) {
+                close();
+                return nullptr;
+            }
+            if (Clock::now() >= pending->deadline || argBlocked || !foreground()) {
+                REX::INFO("SYNTH flat_server_page: pending request cancelled (blocked={} foreground={})",
+                    argBlocked, foreground());
+                close();
+                return "SYNTH server page unavailable. Try again.";
+            }
+            if (!available()) {
+                const auto target = std::move(pending->url);
+                REX::WARN("SYNTH flat_server_page: PrismaUI unavailable; falling back to system browser");
+                close();
+                fallback(target);
+                return "SYNTH opened the server page in your browser.";
+            }
+            if (flat_menu::active() || flat_plugins_view::active() || provider.HasAnyActiveFocus()) return nullptr;
+            url = std::move(pending->url);
+            generation = pending->generation;
+            pending.reset();
+            if (!create()) {
+                const auto target = url;
+                REX::WARN("SYNTH flat_server_page: CreateView failed for browser.html; falling back to system browser");
+                close();
+                fallback(target);
+                return "SYNTH opened the server page in your browser.";
             }
             return nullptr;
         }
-        if (*answer != page_version && *answer != "\"" + std::string{page_version} + "\"") {
+        if (!view) return nullptr;
+        if (generation != argGeneration || argBlocked || !foreground() || !available() || !views.IsValid(view)) {
+            if (shown) {
+                REX::INFO("SYNTH flat_server_page: closing view (gen_match={} blocked={} foreground={} valid={})",
+                    generation == argGeneration, argBlocked, foreground(), available() && views.IsValid(view));
+            }
+            close();
+            return nullptr;
+        }
+        const auto health = views.GetViewHealth(view);
+        if (!shown) {
+            // The shell failed to load or answer: PrismaUI cannot show it, so the system browser opens the page.
+            if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= deadline) {
+                const auto target = url;
+                REX::WARN("SYNTH flat_server_page: shell load failed (health={} timed_out={}); falling back to browser",
+                    static_cast<int>(health), Clock::now() >= deadline);
+                close();
+                fallback(target);
+                return "SYNTH opened the server page in your browser.";
+            }
+            if (health < api::ViewHealth::kDomReady) return nullptr;
+            std::optional<std::string> answer;
+            {
+                std::scoped_lock lock{gate};
+                answer = std::exchange(version, std::nullopt);
+            }
+            // An answer that came before this opening registered its listener may belong to an earlier opening.
+            if (!answer || !asked) {
+                if (!asked) {
+                    asked = true;
+                    interop.RegisterJSListener(view, "synthBrowserCommand", [](const char* text) {
+                        try {
+                            const auto size = text ? strnlen(text, 257) : 0;
+                            std::scoped_lock lock{gate};
+                            if (listening && size && size <= 256 && pending_commands.size() < 8) {
+                                pending_commands.emplace_back(text, size);
+                            }
+                        } catch (...) {}
+                    });
+                    const auto probe = "String(" + std::to_string(opening) + ") + ':' + String(window.synthBrowserVersion)";
+                    interop.Invoke(view, probe.c_str(), [](const char* text) {
+                        try {
+                            const auto size = text ? strnlen(text, 48) : 0;
+                            std::scoped_lock lock{gate};
+                            if (listening) version = std::string{text ? text : "", size};
+                        } catch (...) {}
+                    });
+                }
+                return nullptr;
+            }
+            const auto expected = std::to_string(opening) + ":" + std::string{page_version};
+            if (*answer != expected && *answer != "\"" + expected + "\"") {
+                const auto target = url;
+                REX::WARN("SYNTH flat_server_page: browser shell version mismatch (got='{}' expected='{}'); falling back",
+                    *answer, expected);
+                close();
+                fallback(target);
+                return "SYNTH opened the server page in your browser.";
+            }
+            if (provider.HasAnyActiveFocus() || flat_menu::active() || flat_plugins_view::active()) {
+                close();
+                return "SYNTH server page unavailable. Try again.";
+            }
+            ui::theme::refresh();
+            const auto hue = ui::theme::css();
+            interop.InteropCall(view, "synthTheme", hue.c_str());
+            views.Show(view);
+            if (!views.Focus(view, false, false) || !views.HasFocus(view)) {
+                REX::WARN("SYNTH flat_server_page: Focus() failed for browser.html");
+                close();
+                return "SYNTH server page unavailable. Try again.";
+            }
+            if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(view, true);
+            shown = true;
+            // The URL passed frameable(): it carries no quote or backslash, so it is safe inside the JSON string.
+            const auto state = R"({"opening":")" + std::to_string(opening) + R"(","status":"open","url":")" + url + R"("})";
+            interop.InteropCall(view, "synthBrowserSetState", state.c_str());
+            return nullptr;
+        }
+        const bool fatal_health = health == api::ViewHealth::kLoadFailed ||
+            health == api::ViewHealth::kDomReadyTimeout || health == api::ViewHealth::kUnresponsive;
+        if (health == api::ViewHealth::kJsError && !js_error_logged) {
+            js_error_logged = true;
+            REX::WARN("SYNTH flat_server_page: non-fatal JS error reported inside framed page (keeping view open)");
+        }
+        if (fatal_health || !views.HasFocus(view)) {
+            REX::INFO("SYNTH flat_server_page: closing view (health={} has_focus={})",
+                static_cast<int>(health), views.HasFocus(view));
+            close();
+            return nullptr;
+        }
+        std::deque<std::string> commands;
+        bool csp_fallback = false;
+        {
+            std::scoped_lock lock{gate};
+            commands.swap(pending_commands);
+            csp_fallback = std::exchange(csp_fallback_requested, false);
+        }
+        const auto opening_str = std::to_string(opening);
+        const auto fallback_cmd = R"({"action":"fallback","opening":")" + opening_str + R"("})";
+        const auto close_cmd = R"({"action":"close","opening":")" + opening_str + R"("})";
+        bool wants_fallback = csp_fallback;
+        bool wants_close = false;
+        for (const auto& received : commands) {
+            if (received == fallback_cmd) wants_fallback = true;
+            else if (received == close_cmd) wants_close = true;
+        }
+        if (wants_fallback) {
             const auto target = url;
+            REX::WARN("SYNTH flat_server_page: CSP/frame refusal triggered system browser fallback (csp={})", csp_fallback);
             close();
             fallback(target);
             return "SYNTH opened the server page in your browser.";
         }
-        if (provider.HasAnyActiveFocus() || flat_menu::active() || flat_plugins_view::active()) {
-            close();
-            return "SYNTH server page unavailable. Try again.";
-        }
-        ui::theme::refresh();
-        const auto hue = ui::theme::css();
-        interop.InteropCall(view, "synthTheme", hue.c_str());
-        views.Show(view);
-        if (!views.Focus(view, false, false) || !views.HasFocus(view)) {
-            close();
-            return "SYNTH server page unavailable. Try again.";
-        }
-        if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(view, true);
-        shown = true;
-        // The URL passed frameable(): it carries no quote or backslash, so it is safe inside the JSON string.
-        const auto state = R"({"opening":")" + std::to_string(opening) + R"(","status":"open","url":")" + url + R"("})";
-        interop.InteropCall(view, "synthBrowserSetState", state.c_str());
+        // Only the local shell's confirmed Close of this opening closes the page.
+        if (wants_close) close();
         return nullptr;
-    }
-    if (health >= api::ViewHealth::kLoadFailed || !views.HasFocus(view)) {
+    } catch (...) {
         close();
-        return nullptr;
+        return "SYNTH server page unavailable. Try again.";
     }
-    std::optional<std::string> received;
-    bool csp_fallback = false;
-    {
-        std::scoped_lock lock{gate};
-        received = std::exchange(command, std::nullopt);
-        csp_fallback = std::exchange(csp_fallback_requested, false);
-    }
-    const auto opening_str = std::to_string(opening);
-    if (csp_fallback || (received && *received == R"({"action":"fallback","opening":")" + opening_str + R"("})")) {
-        const auto target = url;
-        close();
-        fallback(target);
-        return "SYNTH opened the server page in your browser.";
-    }
-    // Only the local shell's confirmed Close of this opening closes the page.
-    if (received && *received == R"({"action":"close","opening":")" + opening_str + R"("})") close();
-    return nullptr;
 }
 }  // namespace synth::adapters::flat_server_page
 #endif

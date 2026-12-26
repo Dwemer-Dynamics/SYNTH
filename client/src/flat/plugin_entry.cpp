@@ -2190,7 +2190,12 @@ void pump_runtime_impl(bool& dub_checked) {
                         while (!root.empty() && root.back() == '/') root.pop_back();
                         std::string url = root + "/ui/configuration?tab=player&ingame=1";
                         if (request->kind == Kind::server_player_diary) url += "&diary=1";
-                        if (!playthrough.empty() && playthrough != "unknown") url += "&playthrough=" + playthrough;
+                        if (!playthrough.empty() && playthrough != "unknown") {
+                            const std::string with_playthrough = url + "&playthrough=" + playthrough;
+                            if (synth::ui::is_frameable_server_page_url(with_playthrough)) {
+                                url = with_playthrough;
+                            }
+                        }
                         if (!flat_server_page::request(url, menu_generation)) {
                             if (synth::ui::is_frameable_server_page_url(url)) {
                                 ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -2480,10 +2485,10 @@ void pump_runtime_impl(bool& dub_checked) {
             const bool prisma_can_open = flat_menu::available() && !menu_mode && session->connection_ready() &&
                 !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() && !flat_confirmation_view::active();
             if (!target && !untargeted) {
-                // Opens the full menu with nobody targeted (or opens Chat directly in Everyone audience mode).
+                // Chat hotkey always opens the Chatbox directly (Narrator / Item NPC / Everyone chat).
                 const auto menu_session = session->menu_session();
                 if (prisma_can_open && snapshot && menu_session &&
-                    flat_menu::open_untargeted(*snapshot, *menu_session, everyone_audience)) {
+                    flat_menu::open_untargeted(*snapshot, *menu_session, true)) {
                     hand_input_to_menu();
                 } else {
                     present_notification("SYNTH: no eligible NPC within conversation range");
@@ -2491,12 +2496,12 @@ void pump_runtime_impl(bool& dub_checked) {
             } else if (untargeted && prisma_can_open && snapshot && session->menu_session() &&
                        flat_menu::open_untargeted(*snapshot, *session->menu_session(), true)) {
                 hand_input_to_menu();
-            } else if (!untargeted && prisma_can_open &&
-                       flat_menu::open(*snapshot, *target, nearby,
-                                       configuration.behavior.companion_orders && runtime->orders_ready(), everyone_audience)) {
-                hand_input_to_menu();
             } else if (!untargeted && target_deactivated) {
                 present_notification("SYNTH: " + target->display_name + " is deactivated. Activate them first.");
+            } else if (!untargeted && prisma_can_open &&
+                       flat_menu::open(*snapshot, *target, nearby,
+                                       configuration.behavior.companion_orders && runtime->orders_ready(), true)) {
+                hand_input_to_menu();
             } else if (!(untargeted ? synth::ui::Chatbox::request_open() :
                 synth::ui::Chatbox::request_open(*target, std::move(nearby)))) {
                 if (synth::ui::MenuFramework::available()) {
