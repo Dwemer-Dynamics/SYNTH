@@ -130,6 +130,12 @@
         notice.textContent = 'Saving...';
         post({action: 'saveAddress', token, request: ++request, address: address.value});
     };
+    address.addEventListener('keydown', event => {
+        if (!event.isComposing && (event.key === 'Enter' || event.keyCode === 13)) {
+            event.preventDefault();
+            if (!event.repeat) save.onclick();
+        }
+    });
     document.addEventListener('keydown', event => {
         if ((event.key !== 'Escape' && event.keyCode !== 27) || !token) return;
         event.preventDefault();

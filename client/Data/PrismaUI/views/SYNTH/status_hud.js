@@ -23,8 +23,6 @@
     var targetName = document.getElementById('target-name');
     var targetStatus = document.getElementById('target-status');
     var modeBadge = document.getElementById('mode-badge');
-    var profileRow = document.getElementById('profile-row');
-    var profileBadge = document.getElementById('profile-badge');
 
     // Decimal receipts stay exact even beyond JavaScript's integer precision.
     function newer(left, right) {
@@ -57,17 +55,11 @@
         targetStatus.textContent = '';
         voiceBadge.textContent = '';
         modeBadge.textContent = '';
-        if (profileBadge) { profileBadge.textContent = ''; }
-        if (profileRow) { profileRow.hidden = true; }
         hud.hidden = !facts;
         if (!facts) { return; }
         var target = facts.target;
         modeBadge.textContent = facts.mode ? clip(facts.mode, MODE_MAX_LENGTH) : DASH;
         modeBadge.classList.toggle('unknown', !facts.mode);
-        if (profileRow && profileBadge && facts.profile) {
-            profileBadge.textContent = clip(facts.profile, MODE_MAX_LENGTH);
-            profileRow.hidden = false;
-        }
         hud.dataset.corner = ['tl', 'tr', 'bl', 'br'][facts.corner] || 'tr';
         hud.classList.toggle('stacked', facts.stacked === true);
         voiceBadge.classList.toggle('on', facts.speaking);

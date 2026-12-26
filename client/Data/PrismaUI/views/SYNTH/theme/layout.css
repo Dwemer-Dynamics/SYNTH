@@ -3,3 +3,27 @@
     --synth-scrollbar: 8px;
     --synth-scrollbar-thin: 6px;
 }
+
+#master-modal [data-close], #utilities [data-close],
+#settings-shell .icon-button, #npc-editor .icon-button, #plugins-shell .icon-button,
+#life-panel #life-close, #synth-diaries-panel .panel-controls .btn-close,
+#focus-chatbox-modal [data-close], #synth-confirmation .confirmation-close {
+    --close-size: clamp(26px, var(--synth-close-size, 28px), 36px);
+    width: var(--close-size);
+    height: var(--close-size);
+    min-width: var(--close-size);
+    padding: 0;
+    line-height: 1;
+}
+
+/* Match the controller focus ring when navigating with the keyboard. */
+body.synth-keyboard :focus {
+    outline: 2px solid var(--synth-focus, var(--accent, #1aff80)) !important;
+    outline-offset: -2px;
+}
+
+/* Shared scrollbar styling for themed <select> popups (dropdown.js). */
+.synth-dropdown::-webkit-scrollbar { width: var(--synth-scrollbar, 8px); }
+.synth-dropdown::-webkit-scrollbar-track { background: transparent; }
+.synth-dropdown::-webkit-scrollbar-thumb { background: var(--synth-frame, var(--frame)); border-radius: 4px; }
+.synth-dropdown::-webkit-scrollbar-thumb:hover { background: var(--synth-fo, var(--accent)); }
