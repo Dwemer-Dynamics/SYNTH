@@ -324,12 +324,19 @@ public:
         return lock.owns_lock() && !active_ && pending_.empty();
     }
 
-    // Filler admission treats an active non-holding silent player echo preview (with no queued replies)
-    // as idle so instant local typed echo never cancels FillerTurn on frame 1.
+    // Filler admission treats active or queued non-holding silent player echo previews
+    // as idle so instant local typed echo never cancels FillerTurn before or after subtitle_frame().
     [[nodiscard]] bool idle_for_filler() {
         std::unique_lock lock{mutex_, std::try_to_lock};
-        if (!lock.owns_lock() || !pending_.empty()) return false;
-        return !active_ || (active_->silent_player_echo && !active_->echo_holds_reply);
+        if (!lock.owns_lock()) return false;
+        const auto non_holding_echo = [](const Caption& caption) noexcept {
+            return caption && caption->silent_player_echo && !caption->echo_holds_reply;
+        };
+        if (active_ && !non_holding_echo(active_)) return false;
+        for (const auto& queued : pending_) {
+            if (!non_holding_echo(queued)) return false;
+        }
+        return true;
     }
 
 private:

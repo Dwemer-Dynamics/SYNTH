@@ -4432,7 +4432,7 @@ void test_p6_client_dialogue_parity() {
             make_wire("input_voice"), "sess:p6", "req:1", "turn:1", 1, turn_src.token());
         CHECK(dead_voice_filler == nullptr);
 
-        // P0-3: Instant local typed echo active in DialogueCaptions must NOT cancel FillerTurn on frame 1.
+        // P0-3: Instant local typed echo (both pending before frame() and active after frame()) must NOT cancel FillerTurn.
         presentation::DialogueCaptions filler_captions;
         auto typed_preview = std::make_shared<presentation::DialogueCaption>();
         typed_preview->generation = gen.value();
@@ -4442,16 +4442,20 @@ void test_p6_client_dialogue_parity() {
         typed_preview->silent_player_echo = true;
         typed_preview->echo_holds_reply = false;
         filler_captions.enqueue(typed_preview);
-        CHECK(filler_captions.frame(gen.value(), {}, false, presentation::DialogueCaptions::Clock::now()) == typed_preview);
-        CHECK(!filler_captions.idle());
-        CHECK(filler_captions.idle_for_filler());
-
         struct StubPlayback final {
             bool start_filler(const core::CancellationToken&, std::uint64_t, audio::FillerSamples, float) noexcept {
                 return true;
             }
         } stub_playback;
-        // Pumping filler on frame 1 while typed_preview is active returns false (not yet due) WITHOUT cancelling!
+        // Frame N+1 host order: submit_filler_capture() runs BEFORE subtitle_frame() promotes typed_preview from pending_.
+        CHECK(!filler_captions.idle());
+        CHECK(filler_captions.idle_for_filler());
+        CHECK(!text_filler->play(stub_playback, turn_src.token(), gen.value(), filler_captions.idle_for_filler(), 1.0F));
+        CHECK(!text_filler->token.is_cancelled());
+        // After subtitle_frame() promotes typed_preview to active_, it remains idle for filler too.
+        CHECK(filler_captions.frame(gen.value(), {}, false, presentation::DialogueCaptions::Clock::now()) == typed_preview);
+        CHECK(!filler_captions.idle());
+        CHECK(filler_captions.idle_for_filler());
         CHECK(!text_filler->play(stub_playback, turn_src.token(), gen.value(), filler_captions.idle_for_filler(), 1.0F));
         CHECK(!text_filler->token.is_cancelled());
         // Pumping filler with ineligible (e.g. non-echo reply active -> idle_for_filler() == false) cancels it.
