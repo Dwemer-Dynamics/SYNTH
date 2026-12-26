@@ -215,8 +215,7 @@
         byId('send').disabled = busy || silent || controlsBusy || (selectedObject === 0 && groupUnavailable());
         chat.querySelectorAll('#chat-controls :is(button,select,input), #advanced-ai :is(button,select)').forEach(node => {
             if (node.closest('#chat-vision-wrap')) {
-                const needsTarget = node.dataset.visionKind === 'visionPortrait';
-                node.disabled = !!pendingSend || (needsTarget && !session?.name);
+                node.disabled = !!pendingSend;
                 return;
             }
             node.disabled = controlsBusy || !!pendingSend ||
@@ -224,7 +223,7 @@
                 (node.id === 'chat-spectator' && Boolean(spectatorPending));
         });
         const hasNpcTarget = Boolean(session?.name);
-        advanced.querySelectorAll('[data-advanced="visionPortrait"], [data-advanced="waitHere"], [data-advanced="releaseWait"]').forEach(button => {
+        advanced.querySelectorAll('[data-advanced="waitHere"], [data-advanced="releaseWait"]').forEach(button => {
             button.disabled = !!pendingSend || !hasNpcTarget;
         });
         note.disabled = busy || !!pendingNote;
@@ -480,33 +479,37 @@
 
     // Native issues one read per published row. Keep its silhouette until local decode succeeds.
     function showPortrait({rid, request, jpeg_base64: bytes}) {
-        if (retired || !Number.isInteger(rid) || rid < 1 || rid > 16 || request !== rid ||
+        if (retired || !session || !Number.isInteger(rid) || rid < 1 || rid > 16 || request !== rid ||
             portraits.has(rid) || typeof bytes !== 'string' || !bytes.length || bytes.length > 32768 ||
             bytes.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(bytes)) return;
         const owner = session;
-        const slot = owner.type === 'masterMenuSetState'
+        const isWheel = owner.type === 'masterMenuSetState';
+        const slot = isWheel
             ? rid === 1 && !byId('target').hidden && wheel.querySelector('.npc-wheel-portrait')
             : byId('chat-target-list').querySelector('[data-rid="' + rid + '"] .scene-avatar');
         if (!slot) return;
         const img = new Image();
         portraits.set(rid, img);
         img.alt = '';
+        if (isWheel) img.id = 'npc-wheel-portrait';
         img.onload = img.onerror = event => {
             img.onload = img.onerror = null;
             if (owner !== session || portraits.get(rid) !== img || !slot.isConnected ||
                 event.type !== 'load' || !img.naturalWidth || !img.naturalHeight ||
                 img.naturalWidth > 128 || img.naturalHeight > 192) {
                 img.removeAttribute('src');
+                if (portraits.get(rid) === img) portraits.delete(rid);
                 return;
             }
             slot.querySelector('.portrait-fallback')?.remove();
+            if (isWheel) slot.querySelector('#npc-wheel-portrait')?.remove();
             slot.append(img);
         };
         img.src = 'data:image/jpeg;base64,' + bytes;
     }
 
-    // Interact chooser: Quick Actions (when offered) + Describe What You Do with an optional item, or compare and give an item.
-    // The host owns the item list, actions, target and pause; the page sends only the chosen action id or description/item/amount.
+    // Interact chooser (CHIM 4 interact.js 1:1 parity): Describe What You Do with an optional item and amount,
+    // plus Compare/Give only when native exchange offers a transferable item. Never renders invented default actions.
     const picker = byId('interact-dialog');
     const itemChip = byId('interact-item'), quantity = byId('interact-amount'), compare = byId('interact-compare');
     const fields = byId('interact-fields'), progress = byId('interact-status'), leave = byId('interact-close');
@@ -518,31 +521,14 @@
     const canPick = picker && itemChip && quantity && compare && fields && progress && leave && describe &&
         intent && amountWrap && bytes && itemBox && itemSearch && itemList && typeof picker.showModal === 'function';
     const ITEM_KINDS = [['weapon', 'Weapons'], ['apparel', 'Apparel'], ['aid', 'Aid'], ['ammo', 'Ammo'], ['misc', 'Misc']];
-    const ACTION_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
-    const MAX_INTERACT_ACTIONS = 16;
     const MAX_INTENT_BYTES = 1000;
     let interactAvailable = false;
-    // The rows and quick actions of this opening, the chosen row (-1 for none), an unsent description and one in flight.
-    let offered = [], offeredActions = [], chosen = -1, keptDraft = '', sentDraft = '', interactActionSent = false;
+    // The rows of this opening, the chosen row (-1 for none), an unsent description and one in flight.
+    let offered = [], chosen = -1, keptDraft = '', sentDraft = '';
     const utf8Bytes = text => new TextEncoder().encode(text).length;
     const validItem = item => item && typeof item.name === 'string' && item.name.trim() && item.name.length <= 255 &&
         Number.isSafeInteger(item.count) && item.count >= 1 && ITEM_KINDS.some(([kind]) => kind === item.kind) &&
         typeof item.transfer === 'boolean' && Number.isSafeInteger(item.value);
-    function readInteractActions(list) {
-        if (!Array.isArray(list)) return [];
-        const seen = new Set();
-        const result = [];
-        for (const entry of list.slice(0, MAX_INTERACT_ACTIONS)) {
-            if (!entry || typeof entry !== 'object') continue;
-            if (typeof entry.id !== 'string' || !ACTION_ID_RE.test(entry.id) || seen.has(entry.id)) continue;
-            if (typeof entry.label !== 'string' || !entry.label.trim() || entry.label.length > 280) continue;
-            const description = typeof entry.description === 'string' && entry.description.trim() && entry.description.length <= 280
-                ? entry.description.trim() : '';
-            seen.add(entry.id);
-            result.push({id: entry.id, label: entry.label.trim(), description});
-        }
-        return result;
-    }
     function syncInteractAvailability() {
         const masterInteract = byId('interact-button');
         if (masterInteract) masterInteract.disabled = !interactAvailable;
@@ -555,60 +541,13 @@
         }
     }
     function clearInteractActions() {
-        offeredActions = [];
         if (actionsList) {
             actionsList.replaceChildren();
             actionsList.hidden = true;
         }
     }
-    function focusInteractAction(option) {
-        if (!actionsList || !option) return;
-        const all = Array.from(actionsList.querySelectorAll('.interact-action'));
-        for (const item of all) {
-            const current = item === option;
-            item.setAttribute('aria-selected', String(current));
-            item.tabIndex = current ? 0 : -1;
-        }
-        option.focus();
-        if (typeof option.scrollIntoView === 'function') option.scrollIntoView({block: 'nearest'});
-    }
-    function renderInteractActions(actions) {
-        clearInteractActions();
-        if (!actionsList || !actions.length) return;
-        offeredActions = actions;
-        actions.forEach((action, index) => {
-            const li = document.createElement('li');
-            li.className = 'interact-action';
-            li.id = 'interact-action-' + index;
-            li.setAttribute('role', 'option');
-            li.setAttribute('aria-selected', 'false');
-            li.dataset.actionIndex = String(index);
-            li.dataset.actionId = action.id;
-            li.tabIndex = index === 0 ? 0 : -1;
-            const label = document.createElement('span');
-            label.className = 'interact-action-label';
-            label.textContent = action.label;
-            li.append(label);
-            if (action.description) {
-                const desc = document.createElement('span');
-                desc.className = 'interact-action-description';
-                desc.textContent = action.description;
-                li.append(desc);
-            }
-            actionsList.append(li);
-        });
-        actionsList.hidden = false;
-    }
-    function chooseInteractAction(index) {
-        if (!picker.open || interactActionSent || index < 0 || index >= offeredActions.length) return;
-        const action = offeredActions[index];
-        interactActionSent = true;
-        busy('Running ' + action.label + '...');
-        command('interactAction', {id: action.id});
-    }
     function retirePicker() {
         interactAvailable = false;
-        interactActionSent = false;
         syncInteractAvailability();
         if (!canPick) return;
         clearInteractActions();
@@ -718,17 +657,16 @@
         }
         if (!picker.open) return;
         const name = byId('npc-wheel-name').textContent;
-        // An empty list still opens the chooser: the player can run Quick Actions or describe an action with no item.
+        // An empty list still opens the chooser: the player can describe an action with no item (CHIM 4 view 4).
         const rawItems = data.items === undefined ? [] : data.items;
         if (data.state === 'choose' && Array.isArray(rawItems) && rawItems.length <= 512 && rawItems.every(validItem)) {
             if (!fields.hidden) return;
-            interactActionSent = false;
             picker.dataset.busy = 'false';
             offered = rawItems;
             chosen = -1;
-            const actions = readInteractActions(data.actions);
-            renderInteractActions(actions);
-            progress.textContent = typeof data.message === 'string' && data.message.trim() ? data.message.trim() : 'Paused.';
+            // CHIM 4 interact.js view 4 parity: Interact is Describe What You Do alone; never show default action lists.
+            clearInteractActions();
+            progress.textContent = typeof data.message === 'string' && data.message.trim() ? data.message.trim() : '';
             intent.value = keptDraft;
             keptDraft = '';
             updateBytes();
@@ -737,14 +675,11 @@
             describe.hidden = false;
             if (interactHint) interactHint.hidden = false;
             leave.textContent = 'Cancel';
-            const firstAction = actionsList && !actionsList.hidden ? actionsList.querySelector('.interact-action') : null;
-            if (firstAction && !intent.value.trim()) focusInteractAction(firstAction);
-            else intent.focus();
+            intent.focus();
             return;
         }
         if (data.state === 'refused' && sentDraft) keptDraft = sentDraft;
         sentDraft = '';
-        interactActionSent = false;
         picker.dataset.busy = 'false';
         clearInteractActions();
         closeItems();
@@ -791,7 +726,6 @@
         if (!canPick || !interactAvailable || destination || picker.open || disconnected || pendingClose) return;
         offered = [];
         chosen = -1;
-        interactActionSent = false;
         clearInteractActions();
         closeItems();
         fields.hidden = true;
@@ -802,7 +736,7 @@
         if (interactTarget) interactTarget.textContent = byId('npc-wheel-name').textContent;
         if (outcome) outcome.hidden = true;
         picker.dataset.busy = 'true';
-        progress.textContent = 'Checking items...';
+        progress.textContent = 'Finding what you can do...';
         leave.textContent = 'Cancel';
         picker.showModal();
         leave.focus();
@@ -821,7 +755,7 @@
         };
         // The description goes to the NPC as an action, not speech, with the chosen item and amount when there is one.
         describe.onclick = () => {
-            if (!picker.open || fields.hidden || interactActionSent) return;
+            if (!picker.open || fields.hidden) return;
             const text = intent.value.replace(/\r/g, '').trim();
             if (!text) {
                 progress.textContent = 'Describe what you do first.';
@@ -855,16 +789,6 @@
             }
             leave.onclick();
         };
-        if (actionsList) {
-            actionsList.addEventListener('click', event => {
-                const option = event.target.closest?.('.interact-action');
-                if (option) chooseInteractAction(Number(option.dataset.actionIndex));
-            });
-            actionsList.addEventListener('mousemove', event => {
-                const option = event.target.closest?.('.interact-action');
-                if (option && document.activeElement !== option && document.activeElement !== intent) focusInteractAction(option);
-            });
-        }
         itemChip.onclick = openItems;
         intent.addEventListener('input', updateBytes);
         itemSearch.addEventListener('input', renderItems);
@@ -877,7 +801,7 @@
             const row = event.target.closest?.('.interact-picker-row');
             if (row && document.activeElement !== row) row.focus();
         });
-        // Enter sends from the description and Shift+Enter adds a line; arrows and Enter work Quick Actions and the item list.
+        // Enter sends from the description and Shift+Enter adds a line; arrows and Enter work the item list.
         picker.addEventListener('keydown', event => {
             if (event.isComposing) return;
             const active = document.activeElement;
@@ -900,21 +824,6 @@
                     if (!event.repeat) pickItem(Number(rows[at].dataset.row));
                 }
                 return;
-            }
-            if (actionsList && !actionsList.hidden) {
-                const opts = [...actionsList.querySelectorAll('.interact-action')];
-                const at = opts.indexOf(active);
-                if (at >= 0) {
-                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
-                        event.preventDefault();
-                        const next = event.key === 'Home' ? 0 : event.key === 'End' ? opts.length - 1
-                            : (at + opts.length + (event.key === 'ArrowDown' ? 1 : -1)) % opts.length;
-                        focusInteractAction(opts[next]);
-                    } else if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        if (!event.repeat) chooseInteractAction(at);
-                    }
-                }
             }
         });
         window.addEventListener('blur', () => { if (picker.open) leave.onclick(); });
@@ -1429,7 +1338,6 @@
         if (diarySlot) diarySlot.hidden = !wheelReady || !can('npcDiary');
         const otherSlot = wheel.querySelector('[data-slot=other]');
         if (otherSlot) otherSlot.hidden = !wheelReady || !(can('npcUpdate') || can('npcWait') || can('npcFollow') || can('npcDeactivate') || exchangeAvailable);
-        byId('npc-wheel-refresh').hidden = !available || !can('npcPortrait');
         byId('shortcuts').replaceChildren();
         const headerActions = master.querySelector('.menu-header-actions');
         headerActions.querySelectorAll('.menu-gear').forEach(node => node.remove());
@@ -2509,25 +2417,6 @@
             byId('npc-wheel-help').textContent = help.replace('{name}', byId('npc-wheel-name').textContent);
         });
     }
-    // Closes the menu. Native runs the portrait action for this NPC once the game has input again.
-    for (const [id, action, help] of [
-        ['npc-wheel-refresh', 'npcPortrait', 'Close the menu and take a new portrait of {name}.']]) {
-        const button = byId(id);
-        button.onpointerenter = () => button.focus();
-        button.onfocus = () => {
-            choices.forEach((slot, i) => {
-                slot.classList.remove('is-selected');
-                byId('npc-wheel-sectors').children[i].classList.remove('is-selected');
-            });
-            byId('npc-wheel-title').textContent = button.textContent;
-            byId('npc-wheel-help').textContent = help.replace('{name}', byId('npc-wheel-name').textContent);
-        };
-        button.onclick = () => {
-            if (destination || !wheelNpc?.active || wheelNpc.dead || !can(action)) return;
-            destination = action;
-            command(action);
-        };
-    }
 
     // One-shot Speech delivery modes: Whisper, Close, Normal, Shout. Resets to Normal after one line.
     const speech = {WHISPER: 'Whisper', CLOSE: 'Close', STANDARD: 'Normal', SHOUT: 'Shout'};
@@ -2947,10 +2836,6 @@
         if (waitBtn) waitBtn.title = hasNpcTarget ? 'Close chat. The NPC waits here until released or the wait expires.' : targetOnlyHint;
         const releaseWaitBtn = advanced.querySelector('[data-advanced="releaseWait"]');
         if (releaseWaitBtn) releaseWaitBtn.title = hasNpcTarget ? "Close chat. End this NPC's SYNTH wait." : targetOnlyHint;
-        const advPortraitBtn = advanced.querySelector('[data-advanced="visionPortrait"]');
-        if (advPortraitBtn) advPortraitBtn.title = hasNpcTarget ? 'Close chat. Take a new portrait of the NPC you are talking to.' : targetOnlyHint;
-        const toolbarPortraitBtn = byId('chat-vision-portrait');
-        if (toolbarPortraitBtn) toolbarPortraitBtn.title = hasNpcTarget ? 'Close chat. Take a new portrait of the NPC you are talking to.' : targetOnlyHint;
         byId('recipient').textContent = byId('recipient').title = data.name;
         byId('composer').hidden = !can('send');
         byId('chat-continue').hidden = !can('chatContinue');

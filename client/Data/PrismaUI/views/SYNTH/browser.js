@@ -109,10 +109,17 @@
     };
 
     // If the embedded browser's injected CSP refuses framing the local server, ask native to open the system browser.
+    // Ignore harmless frame-ancestors meta warnings or unrelated directives; only react to actual frame-src / child-src refusal.
     window.addEventListener('securitypolicyviolation', event => {
         if (retired || fallbackSent || !frame) return;
-        const directive = String(event.violatedDirective || event.effectiveDirective || '');
-        if (!directive.startsWith('frame-src') && !directive.startsWith('child-src')) return;
+        const effective = String(event.effectiveDirective || '').toLowerCase();
+        const violated = String(event.violatedDirective || '').toLowerCase();
+        if (effective === 'frame-ancestors' || violated.startsWith('frame-ancestors')) return;
+        const isFrameRefusal =
+            effective === 'frame-src' || effective === 'child-src' ||
+            violated.startsWith('frame-src') || violated.startsWith('child-src');
+        if (!isFrameRefusal) return;
+        if (event.target && event.target !== document && event.target !== window && event.target !== frame) return;
         fallbackSent = true;
         status.textContent = 'Opening in your system browser...';
         status.classList.remove('is-title');

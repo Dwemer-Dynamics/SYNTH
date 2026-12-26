@@ -216,8 +216,9 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     font-size: clamp(10px, 1.3vh, 15px);
     letter-spacing: 0.06em;
 }
-/* Interact chooser (CHIM 4 parity, Fallout 4 HUD themed): header with target name, status pulse,
-   Quick Actions listbox, Describe What You Do with searchable item picker, outcome card, and footer actions. */
+/* Interact chooser (CHIM 4 interact.css 1:1 parity, Fallout 4 HUD themed): header with target name,
+   status pulse, Describe What You Do with searchable item picker, server-supplied actions (hidden when empty),
+   outcome card, and footer actions. */
 #interact-dialog {
     color: var(--text);
     width: min(92vw, 620px);
@@ -289,7 +290,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 @media (prefers-reduced-motion: reduce) {
     #interact-dialog[data-busy="true"] #interact-status::before { animation: none; opacity: .75; }
 }
-/* Quick Actions listbox (CHIM 4 interact.css parity in Pip-Boy theme). */
+/* Server-supplied actions listbox (hidden whenever empty, CHIM 4 interact.css parity). */
 .interact-actions {
     min-height: 0;
     max-height: 220px;
@@ -435,7 +436,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #interact-bytes { flex: 0 0 100%; text-align: right; color: var(--muted); font-size: .8em; }
 #interact-bytes:empty { display: none; }
 #interact-bytes[data-over=true] { color: var(--danger-bright); }
-#interact-picker { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--frame); background: var(--surface); }
+#interact-picker { display: flex; flex-direction: column; gap: 6px; min-height: 0; margin: 0 18px 8px; padding: 8px; border: 1px solid var(--frame); background: var(--surface); }
 #interact-picker[hidden] { display: none; }
 #interact-picker-search { width: 100%; padding: 6px 10px; }
 #interact-picker-list { max-height: 14rem; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
@@ -826,9 +827,12 @@ aside { width: 300px; flex-shrink: 0; font-size: 14px; }
     inset: 0;
     width: 100%;
     height: 100%;
+    display: block;
     object-fit: cover;
+    object-position: center 20%;
     pointer-events: none;
 }
+.npc-wheel-portrait:has(img) svg { visibility: hidden; }
 .scene-avatar {
     position: relative;
     overflow: hidden;
@@ -1178,14 +1182,14 @@ select[aria-expanded="true"] {
 .npc-wheel-hints { color: var(--muted); }
 .npc-wheel-hints kbd { border-color: var(--frame); border-radius: 0; color: var(--fo); }
 .npc-wheel-hints button:hover, .npc-wheel-hints button:focus { background: var(--fo); color: var(--fo-ink); }
-.npc-wheel-actions button, #npc-wheel-refresh, #npc-wheel-menu {
+.npc-wheel-actions button, #npc-wheel-menu {
     color: var(--text);
     background: var(--surface-raised);
     border: 1px solid var(--frame);
     text-transform: uppercase;
 }
 #npc-wheel-menu { padding: 4px 12px; }
-.npc-wheel-actions button:is(:hover, :focus), #npc-wheel-refresh:is(:hover, :focus), #npc-wheel-menu:is(:hover, :focus) {
+.npc-wheel-actions button:is(:hover, :focus), #npc-wheel-menu:is(:hover, :focus) {
     color: var(--fo-ink);
     background: var(--fo);
     border-color: var(--fo);
