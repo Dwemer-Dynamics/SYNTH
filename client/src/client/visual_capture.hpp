@@ -460,7 +460,7 @@ private:
         auto* isolated = frozen.isolated ? &receipt : nullptr;
         const auto stopped = [this, &cancellation, portrait = isolated != nullptr] {
             return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
-                (portrait && (!client_.isolated_portrait_ready() || paused_.load() || halting_.load()));
+                (portrait && (!client_.isolated_portrait_ready() || halting_.load()));
         };
         if (stopped()) return std::nullopt;
         const auto upload = client_.upload_media(media, std::move(body), stopped, isolated);
