@@ -126,13 +126,18 @@
         buildBtn.type = 'button';
         buildBtn.title = 'Extract Fallout 4 terrain LOD tiles from your local archives and upload them to the server';
         buildBtn.hidden = !onBuildTiles;
+        const tileProgress = element('span', 'life-map-tile-progress');
+        tileProgress.setAttribute('aria-hidden', 'true');
+        tileProgress.hidden = true;
+        const tileProgressBar = element('span', 'life-map-tile-progress-bar');
+        tileProgress.append(tileProgressBar);
         const tileStatus = element('span', 'life-map-tile-status');
         tileStatus.setAttribute('aria-live', 'polite');
         const zoomOut = element('button', '', '−'), zoomIn = element('button', '', '+'), fit = element('button', '', 'Fit');
         zoomOut.type = zoomIn.type = fit.type = 'button';
         zoomOut.setAttribute('aria-label', 'Zoom out');
         zoomIn.setAttribute('aria-label', 'Zoom in');
-        toolbar.append(tileStatus, buildBtn, zoomOut, zoomIn, fit);
+        toolbar.append(tileStatus, tileProgress, buildBtn, zoomOut, zoomIn, fit);
         main.append(toolbar);
         const frame = element('div', 'life-map-frame');
         const canvas = element('canvas', 'life-map-canvas');
@@ -179,7 +184,7 @@
         // Terrain tile state for the currently shown map: keyed by level -> Map("x,y" -> {level, x, y, name, src, img, state}).
         let tileMap = new Map(TERRAIN.levels.map(lv => [lv, new Map()]));
         let gridOrigin = {x0: -96, y0: -96};
-        let loadingTiles = 0, scriptSerial = 0, buildRunning = false;
+        let loadingTiles = 0, terrainEpoch = 0, drawScheduled = false, scriptSerial = 0, buildRunning = false, lastReadyCount = 0;
         let playerPoint = null;
 
         readPalette();
@@ -309,12 +314,34 @@
         }
 
         function resetTerrain() {
+            terrainEpoch += 1;
             tileMap = new Map(TERRAIN.levels.map(lv => [lv, new Map()]));
             loadingTiles = 0;
+            lastReadyCount = 0;
+        }
+
+        function scheduleDraw() {
+            if (drawScheduled) return;
+            drawScheduled = true;
+            const run = () => {
+                drawScheduled = false;
+                draw();
+            };
+            if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(run);
+            else setTimeout(run, 0);
+        }
+
+        const SAFE_TILE_BASE_RE = /^cache\/terrain\/[a-z0-9-]{1,64}\/$/;
+        const SAFE_TILE_SCRIPT_RE = /^cache\/terrain\/[a-z0-9-]{1,64}\/index\.js$/;
+
+        function safeTileBase(mapEntry) {
+            if (!mapEntry || typeof mapEntry.id !== 'string' || !/^[a-z0-9-]{1,64}$/.test(mapEntry.id)) return '';
+            const fallback = 'cache/terrain/' + mapEntry.id + '/';
+            return typeof mapEntry.tileBase === 'string' && SAFE_TILE_BASE_RE.test(mapEntry.tileBase) ? mapEntry.tileBase : fallback;
         }
 
         function ingestTerrainRows(rows, tileBase) {
-            if (!Array.isArray(rows) || !tileBase) return 0;
+            if (!Array.isArray(rows) || typeof tileBase !== 'string' || !SAFE_TILE_BASE_RE.test(tileBase)) return 0;
             let added = 0;
             for (const row of rows) {
                 let lv, tx, ty, name;
@@ -330,20 +357,16 @@
                 const bucket = tileMap.get(lv);
                 const existing = bucket.get(key);
                 const src = tileBase + name;
-                if (existing && existing.src === src) continue;
+                if (existing && existing.src === src && existing.state !== 'failed') continue;
                 bucket.set(key, {level: lv, x: tx, y: ty, name, src, img: null, state: 'idle'});
                 added += 1;
             }
             return added;
         }
 
-        const SAFE_TILE_BASE_RE = /^cache\/terrain\/[a-z0-9-]{1,64}\/$/;
-        const SAFE_TILE_SCRIPT_RE = /^cache\/terrain\/[a-z0-9-]{1,64}\/index\.js$/;
-
         function loadTerrainIndexScript(mapEntry) {
-            if (!mapEntry || !mapEntry.id || !/^[a-z0-9-]{1,64}$/.test(mapEntry.id)) return;
-            const defaultBase = 'cache/terrain/' + mapEntry.id + '/';
-            const tileBase = typeof mapEntry.tileBase === 'string' && SAFE_TILE_BASE_RE.test(mapEntry.tileBase) ? mapEntry.tileBase : defaultBase;
+            const tileBase = safeTileBase(mapEntry);
+            if (!tileBase) return;
             const scriptUrl = typeof mapEntry.tileScript === 'string' && SAFE_TILE_SCRIPT_RE.test(mapEntry.tileScript) ? mapEntry.tileScript : (tileBase + 'index.js');
             const targetId = mapEntry.id;
             const el = document.createElement('script');
@@ -353,7 +376,11 @@
                 el.remove();
                 if (!shownMap || shownMap.id !== targetId) return;
                 const rows = window.__synthTerrainIndex?.[targetId];
-                if (Array.isArray(rows) && ingestTerrainRows(rows, tileBase) > 0) draw();
+                const added = Array.isArray(rows) ? ingestTerrainRows(rows, tileBase) : 0;
+                if (added > 0) {
+                    if (!buildRunning) updateTileCountStatus();
+                    draw();
+                }
             };
             el.onerror = () => { el.remove(); };
             document.head.append(el);
@@ -366,12 +393,30 @@
 
         function loadTile(tile) {
             if (tile.state !== 'idle' || loadingTiles >= TERRAIN.loading) return;
+            const epoch = terrainEpoch;
             tile.state = 'loading';
             loadingTiles += 1;
             const img = new Image();
             img.decoding = 'async';
-            img.onload = () => { tile.img = img; tile.state = 'ready'; loadingTiles = Math.max(0, loadingTiles - 1); draw(); };
-            img.onerror = () => { tile.state = 'failed'; loadingTiles = Math.max(0, loadingTiles - 1); draw(); };
+            img.onload = () => {
+                img.onload = img.onerror = null;
+                if (epoch !== terrainEpoch) return;
+                loadingTiles = Math.max(0, loadingTiles - 1);
+                if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                    tile.img = img;
+                    tile.state = 'ready';
+                } else {
+                    tile.state = 'failed';
+                }
+                scheduleDraw();
+            };
+            img.onerror = () => {
+                img.onload = img.onerror = null;
+                if (epoch !== terrainEpoch) return;
+                loadingTiles = Math.max(0, loadingTiles - 1);
+                tile.state = 'failed';
+                scheduleDraw();
+            };
             img.src = tile.src;
         }
 
@@ -429,8 +474,8 @@
                 const size = lv * TERRAIN.cell;
                 const startX = Math.floor((bounds.x0 / TERRAIN.cell - gridOrigin.x0) / lv) * lv + gridOrigin.x0;
                 const startY = Math.floor((bounds.y0 / TERRAIN.cell - gridOrigin.y0) / lv) * lv + gridOrigin.y0;
-                for (let tx = startX; tx * TERRAIN.cell <= bounds.x1; tx += lv) {
-                    for (let ty = startY; ty * TERRAIN.cell <= bounds.y1; ty += lv) {
+                for (let tx = startX; tx * TERRAIN.cell < bounds.x1; tx += lv) {
+                    for (let ty = startY; ty * TERRAIN.cell < bounds.y1; ty += lv) {
                         const tile = bucket.get(tx + ',' + ty);
                         if (!tile) continue;
                         if (tile.state === 'idle') loadTile(tile);
@@ -440,7 +485,9 @@
                         const nw = mode === 'town' ? townScreen(west, north) : toScreen(project(west, north));
                         const se = mode === 'town' ? townScreen(east, south) : toScreen(project(east, south));
                         const left = Math.floor(nw.x), top = Math.floor(nw.y);
-                        context.drawImage(tile.img, left, top, Math.ceil(se.x) - left + 1, Math.ceil(se.y) - top + 1);
+                        const drawW = Math.ceil(se.x) - left + 1, drawH = Math.ceil(se.y) - top + 1;
+                        if (drawW <= 0 || drawH <= 0) continue;
+                        context.drawImage(tile.img, left, top, drawW, drawH);
                         drewAny = true;
                     }
                 }
@@ -502,18 +549,46 @@
             placeLabel('You', at.x, at.y, 9, '700 12px ' + FONT, palette.accent, taken);
         }
 
+        function updateTileCountStatus() {
+            let count = 0;
+            for (const bucket of tileMap.values()) count += bucket.size;
+            tileStatus.textContent = count > 0 ? (count + ' terrain tiles') : '';
+        }
+
         function renderBuildProgress(prog) {
+            const wasRunning = buildRunning;
             buildRunning = Boolean(prog && prog.running);
             buildBtn.disabled = buildRunning;
             buildBtn.textContent = buildRunning ? 'Building Tiles…' : 'Build Map Tiles';
-            if (prog && prog.running) {
-                tileStatus.textContent = prog.message || ('Building ' + (prog.done || 0) + ' / ' + (prog.total || 0) + '…');
-            } else if (prog && typeof prog.message === 'string' && prog.message && prog.done > 0) {
+            const total = Number.isFinite(prog?.total) && prog.total > 0 ? Math.floor(prog.total) : 0;
+            const done = Number.isFinite(prog?.done) && prog.done >= 0 ? Math.floor(prog.done) : 0;
+            const ready = Number.isFinite(prog?.ready) && prog.ready >= 0 ? Math.floor(prog.ready) : 0;
+            if (buildRunning && total > 0) {
+                tileProgress.hidden = false;
+                tileProgressBar.style.width = Math.min(100, Math.round(done * 100 / total)) + '%';
+            } else {
+                tileProgress.hidden = true;
+                tileProgressBar.style.width = '0%';
+            }
+            if (buildRunning) {
+                tileStatus.textContent = (typeof prog.message === 'string' && prog.message)
+                    ? prog.message
+                    : ('Building ' + done + (total ? ' / ' + total : '') + ' tiles…');
+            } else if (prog && typeof prog.message === 'string' && prog.message && (done > 0 || ready > 0)) {
                 tileStatus.textContent = prog.message;
             } else {
-                let count = 0;
-                for (const bucket of tileMap.values()) count += bucket.size;
-                tileStatus.textContent = count > 0 ? (count + ' terrain tiles') : '';
+                updateTileCountStatus();
+            }
+            if (shownMap && (ready > lastReadyCount || (wasRunning && !buildRunning && ready > 0))) {
+                lastReadyCount = Math.max(lastReadyCount, ready);
+                for (const bucket of tileMap.values()) {
+                    for (const tile of bucket.values()) {
+                        if (tile.state === 'failed') tile.state = 'idle';
+                    }
+                }
+                loadTerrainIndexScript(shownMap);
+            } else if (ready > lastReadyCount) {
+                lastReadyCount = ready;
             }
         }
 
@@ -783,35 +858,33 @@
             }
         }
 
-        // The ground: hill-shaded terrain tiles when available, falling back cleanly to the cell grid where none exist.
+        // The ground: hill-shaded terrain tiles underneath the subtle Fallout cell grid.
         function drawGround() {
             const left = view.ox, top = view.oy, w = MAP.width * view.s, h = MAP.height * view.s;
             context.fillStyle = palette.ground;
             context.fillRect(left, top, w, h);
-            const drewTerrain = drawTerrainLayer(1);
-            if (!drewTerrain) {
-                const pxPerCell = CELL / (MAP.xMax - MAP.xMin) * MAP.width * view.s;
-                const step = pxPerCell >= 24 ? 1 : 8;
-                context.save();
-                context.beginPath();
-                context.rect(left, top, w, h);
-                context.clip();
-                context.lineWidth = 1;
-                context.strokeStyle = palette.grid;
-                context.beginPath();
-                for (let cell = Math.ceil(MAP.xMin / CELL / step) * step; cell * CELL <= MAP.xMax; cell += step) {
-                    const x = Math.round(toScreen(project(cell * CELL, 0)).x) + 0.5;
-                    context.moveTo(x, top);
-                    context.lineTo(x, top + h);
-                }
-                for (let cell = Math.ceil(MAP.yMin / CELL / step) * step; cell * CELL <= MAP.yMax; cell += step) {
-                    const y = Math.round(toScreen(project(0, cell * CELL)).y) + 0.5;
-                    context.moveTo(left, y);
-                    context.lineTo(left + w, y);
-                }
-                context.stroke();
-                context.restore();
+            drawTerrainLayer(1);
+            const pxPerCell = CELL / (MAP.xMax - MAP.xMin) * MAP.width * view.s;
+            const step = pxPerCell >= 24 ? 1 : 8;
+            context.save();
+            context.beginPath();
+            context.rect(left, top, w, h);
+            context.clip();
+            context.lineWidth = 1;
+            context.strokeStyle = palette.grid;
+            context.beginPath();
+            for (let cell = Math.ceil(MAP.xMin / CELL / step) * step; cell * CELL <= MAP.xMax; cell += step) {
+                const x = Math.round(toScreen(project(cell * CELL, 0)).x) + 0.5;
+                context.moveTo(x, top);
+                context.lineTo(x, top + h);
             }
+            for (let cell = Math.ceil(MAP.yMin / CELL / step) * step; cell * CELL <= MAP.yMax; cell += step) {
+                const y = Math.round(toScreen(project(0, cell * CELL)).y) + 0.5;
+                context.moveTo(left, y);
+                context.lineTo(left + w, y);
+            }
+            context.stroke();
+            context.restore();
             context.strokeStyle = palette.edge;
             context.strokeRect(Math.round(left) + 0.5, Math.round(top) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
         }
@@ -1361,7 +1434,7 @@
             gridOrigin = resolveGrid(next);
             playerPoint = Number.isFinite(next.playerX) && Number.isFinite(next.playerY) ? {x: next.playerX, y: next.playerY} : null;
             resetTerrain();
-            const tileBase = typeof next.tileBase === 'string' && next.tileBase ? next.tileBase : ('cache/terrain/' + next.id + '/');
+            const tileBase = safeTileBase(next);
             if (Array.isArray(next.tiles)) ingestTerrainRows(next.tiles, tileBase);
             if (Array.isArray(window.__synthTerrainIndex?.[next.id])) ingestTerrainRows(window.__synthTerrainIndex[next.id], tileBase);
             loadTerrainIndexScript(next);
@@ -1444,8 +1517,9 @@
                     crumbMaps.value = next.id;
                     gridOrigin = resolveGrid(next);
                     playerPoint = Number.isFinite(next.playerX) && Number.isFinite(next.playerY) ? {x: next.playerX, y: next.playerY} : null;
-                    const tileBase = typeof next.tileBase === 'string' && next.tileBase ? next.tileBase : ('cache/terrain/' + next.id + '/');
+                    const tileBase = safeTileBase(next);
                     if (Array.isArray(next.tiles)) ingestTerrainRows(next.tiles, tileBase);
+                    if (Array.isArray(window.__synthTerrainIndex?.[next.id])) ingestTerrainRows(window.__synthTerrainIndex[next.id], tileBase);
                     loadTerrainIndexScript(next);
                     renderBuildProgress(next.buildProgress);
                     placePlaces();
@@ -1505,6 +1579,10 @@
                 cardKey = '';
                 empty.hidden = true;
                 draw();
+            },
+            // Live mapTilesState progress update from native: updates progress bar, status, and reloads index.js as tiles land.
+            setBuildProgress(prog) {
+                renderBuildProgress(prog);
             },
             // For checks: where an NPC's pin is on the canvas, the view, and opening a settlement by name.
             screenOf(id) {
