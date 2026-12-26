@@ -7,7 +7,7 @@
  *              and voice cloning: GET /tts/cloning/<tab> (local samples, cached clones, no provider call) and
  *              POST /tts/cloning/<tab>/<check|speakers|sync|resync|delete|forget>, one voice per request; the batch
  *              sends voices one by one (Cartesia 2 s and Inworld 3 s apart) and stops at a rate limit;
- *   fallbacks  each TTS connector's fallback_male and fallback_female metadata, saved with PATCH /edit/tts-connector/{id}.
+ *   fallbacks  each TTS connector's default_male_voice_id and default_female_voice_id metadata, saved with PATCH /edit/tts-connector/{id}.
  * Both the samples and provider tabs upload samples (multipart POST /tts/voice-samples/upload) into data/voices.
  * Reading the page contacts no provider. Play sample reads the stored file; Audition is one provider call
  * each (POST /voice/preview.php), only when pressed, one at a time; cloning calls the provider only from its buttons.

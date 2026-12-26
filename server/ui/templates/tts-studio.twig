@@ -8,7 +8,7 @@
                (GET/POST /api/v1/tts/cloning/<provider>): the local samples against the provider's voices, check,
                speaker list, send (sync), re-send, delete, forget, clear cache and the batch of missing voices;
     higgs      SYNTH has no Higgs TTS 3 driver yet, so the tab only says so;
-    fallbacks  every TTS connector's male and female fallback voice (metadata fallback_male / fallback_female),
+    fallbacks  every TTS connector's male and female default voice (metadata default_male_voice_id / default_female_voice_id),
                written with PATCH /api/v1/edit/tts-connector/{id}.
   Both the samples tab and a provider tab upload samples into data/voices (POST /api/v1/tts/voice-samples/upload).
   Only the buttons that name a provider reach it (Play sample reads the stored file), and only when pressed. The voice
