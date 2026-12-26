@@ -470,7 +470,9 @@ public:
             dubs_.load("Data/F4SE/Plugins/SYNTH/Dubs", generation.value());
             if (dubs_.enabled()) speech_.prepare_dubs();
         }
-        portraits_.set_session(client_.runtime_session_id());
+        portrait_applied_session_ = client_.runtime_session_id();
+        portrait_applied_generation_ = generation.value();
+        portraits_.set_session(portrait_applied_session_);
         portraits_.enable(variant == core::RuntimeVariant::flat && configuration_.behavior.auto_portraits);
         conversation_holds_.set_post_speech_release(std::chrono::seconds{configuration_.audio.head_tracking_release_seconds});
         dialogue_.route_object_npcs({
@@ -3836,7 +3838,9 @@ public:
             return;
         }
         auto_portraits_gate_logged_.clear();
-        drain_portrait_completions(cancellation_.token().generation().value(), now);
+        const auto current_generation = cancellation_.token().generation().value();
+        sync_portrait_session(current_generation);
+        drain_portrait_completions(current_generation, now);
         if (!snapshot || !background_camera_idle()) return;
 
         // If a newer capture or activation status already applied for the actor of the pending
@@ -4892,8 +4896,21 @@ private:
         portrait_completions_.push_back(std::move(update));
     }
 
+    void sync_portrait_session(std::uint64_t generation) noexcept {
+        const auto& current = client_.runtime_session_id();
+        if (portrait_applied_session_ != current || portrait_applied_generation_ != generation) {
+            portrait_applied_session_ = current;
+            portrait_applied_generation_ = generation;
+            portrait_applied_seq_.clear();
+            observe_portrait_check_.reset();
+            observe_portrait_check_seq_ = 0;
+            portraits_.set_session(current);
+        }
+    }
+
     // Game thread: apply status checks and committed /itt.php portrait outcomes in per-actor sequence order.
     void drain_portrait_completions(std::uint64_t generation, core::SnapshotClock::time_point now) noexcept {
+        sync_portrait_session(generation);
         std::deque<PortraitUpdate> ready;
         {
             std::scoped_lock lock{portrait_completions_mutex_};
@@ -4928,17 +4945,21 @@ private:
             const auto& result = item.capture_result;
             if (result.succeeded) {
                 if (!result.media_id.empty()) {
-                    if (stale_for_actor) continue;
-                    portrait_applied_seq_[norm] = item.seq;
+                    if (!stale_for_actor) {
+                        portrait_applied_seq_[norm] = item.seq;
+                    }
                     if (item.is_automatic) {
                         portraits_.finish_render(norm, true, result.media_id, now, false, item.refresh);
                     } else {
                         portraits_.on_managed(norm, client_.runtime_session_id(), result.media_id, now);
                     }
+                    if (stale_for_actor) {
+                        portraits_.recheck_after_kept(norm, now);
+                    }
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
-                    REX::INFO("SYNTH AutoPortraits: committed headshot for {} (ref={:08X} media={} kept={})",
+                    REX::INFO("SYNTH AutoPortraits: committed headshot for {} (ref={:08X} media={} kept={} stale_recheck={})",
                         item.actor_name.empty() ? norm : item.actor_name,
-                        item.form, result.media_id, result.kept);
+                        item.form, result.media_id, result.kept, stale_for_actor);
 #endif
                 } else if (result.kept) {
                     if (!stale_for_actor) {
@@ -5170,6 +5191,8 @@ private:
     std::optional<PendingAutoPortrait> auto_portrait_pending_;
     bool auto_portrait_inflight_{};
     std::atomic<std::uint64_t> portrait_op_seq_{0};
+    std::string portrait_applied_session_;
+    std::uint64_t portrait_applied_generation_{0};
     std::unordered_map<std::string, std::uint64_t> portrait_applied_seq_;
     std::shared_ptr<AutoPortraits::Check> observe_portrait_check_;
     std::uint64_t observe_portrait_check_seq_{0};

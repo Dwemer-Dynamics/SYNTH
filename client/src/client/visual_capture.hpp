@@ -305,7 +305,10 @@ public:
                     }
                     if (background_portrait) return;
                     if (is_npc_portrait && !portrait_committed) {
-                        notify_("SYNTH PipVision: NPC portrait was not updated");
+                        const auto subject_name = frozen.subject ? frozen.subject->display_name : std::string{};
+                        notify_(subject_name.empty()
+                                    ? std::string{"SYNTH PipVision: NPC portrait could not be updated."}
+                                    : "SYNTH PipVision: the portrait of " + subject_name + " could not be updated.");
                         return;
                     }
                     if (frozen.interaction_mode == "describe" && frozen.subject && !react(frozen, *described, cancellation)) return;

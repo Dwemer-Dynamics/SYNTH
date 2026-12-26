@@ -4479,6 +4479,9 @@ int main() {
                 std::atomic_bool hold_first_itt{false};
                 std::atomic_bool release_held_itt{false};
                 std::atomic_bool itt_held_entered{false};
+                std::atomic_bool hold_first_activate{false};
+                std::atomic_bool release_held_activate{false};
+                std::atomic_bool activate_held_entered{false};
                 std::unordered_map<std::string, std::string> status_by_actor;
                 std::string committed_itt_media;
                 std::vector<std::string> targets;
@@ -4591,6 +4594,12 @@ int main() {
                         body += line("status", req_id + ":status", json::Value{protocol_native::object({
                             {"code", "context_accepted"}})});
                     } else if (type == "activate") {
+                        if (hold_first_activate.exchange(false)) {
+                            activate_held_entered.store(true);
+                            for (int w = 0; w < 400 && !release_held_activate.load(); ++w) {
+                                std::this_thread::sleep_for(std::chrono::milliseconds{5});
+                            }
+                        }
                         body += line("status", req_id + ":status", json::Value{protocol_native::object({
                             {"code", "activate_accepted"}})});
                     }
@@ -4722,45 +4731,76 @@ int main() {
                 }
                 session.pump(rt.generation().value(), rt);
                 bool announced_updated = false;
+                bool announced_could_not = false;
                 session.drain_notifications([&](const std::string& msg) {
                     if (msg.find("NPC portrait updated") != std::string::npos) announced_updated = true;
+                    if (msg.find("could not be updated") != std::string::npos) announced_could_not = true;
                 });
                 CHECK(!announced_updated);
+                CHECK(announced_could_not);
                 CHECK(session.portrait_media_for(marcy_key) == saved_media);
             }
             wire_raw->omit_itt_media.store(false);
 
-            // 3. Per-actor ordering: an older in-flight capture finishing AFTER a newer activation status
-            //    must NOT overwrite the newer status media ID.
+            // 3. Per-actor ordering: activate starts first, a capture is submitted before the activate ACK
+            //    (so activation status gets a higher seq and answers with the old image before /itt.php commits).
+            //    The committed non-empty id from the current generation must still be applied to the cache.
+            wire_raw->hold_first_activate.store(true);
+            wire_raw->release_held_activate.store(false);
+            wire_raw->activate_held_entered.store(false);
             wire_raw->hold_first_itt.store(true);
             wire_raw->release_held_itt.store(false);
             wire_raw->itt_held_entered.store(false);
             {
-                synth::client::VisualCapture::IsolatedFrame older_frame{fake_jpeg, [] { return true; }};
-                const auto tgt = make_marcy_target();
-                CHECK(session.submit_visual_capture(snap, "npc_portrait", &tgt, std::move(older_frame)));
-                for (int i = 0; i < 150 && !wire_raw->itt_held_entered.load(); ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds{10});
-                }
-                CHECK(wire_raw->itt_held_entered.load());
                 {
                     std::scoped_lock lk{wire_raw->mu};
                     wire_raw->status_by_actor["0x0001A4DA"] = newer_status_media;
                 }
-                const auto newer_act = make_marcy_target();
-                CHECK(session.activate_target(snap, true, &newer_act, synth::client::ActivationTriggers::ManualAction::enable));
+                const auto act_before_cap = make_marcy_target();
+                CHECK(session.activate_target(snap, true, &act_before_cap, synth::client::ActivationTriggers::ManualAction::enable));
+                for (int i = 0; i < 150 && !wire_raw->activate_held_entered.load(); ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+                }
+                CHECK(wire_raw->activate_held_entered.load());
+
+                synth::client::VisualCapture::IsolatedFrame capture_frame{fake_jpeg, [] { return true; }};
+                const auto tgt = make_marcy_target();
+                CHECK(session.submit_visual_capture(snap, "npc_portrait", &tgt, std::move(capture_frame)));
+
+                // Release activate so on_npc_activated queries status (higher seq) while /itt.php is held.
+                wire_raw->release_held_activate.store(true);
+                for (int i = 0; i < 150 && !wire_raw->itt_held_entered.load(); ++i) {
+                    session.pump(rt.generation().value(), rt);
+                    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+                }
+                CHECK(wire_raw->itt_held_entered.load());
                 for (int i = 0; i < 150 && session.portrait_media_for(marcy_key) != newer_status_media; ++i) {
                     session.pump(rt.generation().value(), rt);
                     std::this_thread::sleep_for(std::chrono::milliseconds{10});
                 }
                 CHECK(session.portrait_media_for(marcy_key) == newer_status_media);
+
+                // Release /itt.php commit: committed non-empty media_id must win in cache.
                 wire_raw->release_held_itt.store(true);
                 for (int i = 0; i < 150 && !session.external_ready(); ++i) {
                     session.pump(rt.generation().value(), rt);
                     std::this_thread::sleep_for(std::chrono::milliseconds{10});
                 }
                 session.pump(rt.generation().value(), rt);
-                CHECK(session.portrait_media_for(marcy_key) == newer_status_media);
+                CHECK(session.portrait_media_for(marcy_key) == committed_media);
+                // Because the commit arrived with seq < applied status seq, a follow-up status read is
+                // scheduled so a newer server/editor choice still wins on the next observe_portraits.
+                const std::string editor_choice_media = "media/" + std::string(64, 'e');
+                {
+                    std::scoped_lock lk{wire_raw->mu};
+                    wire_raw->status_by_actor["0x0001A4DA"] = editor_choice_media;
+                }
+                for (int i = 0; i < 150 && session.portrait_media_for(marcy_key) != editor_choice_media; ++i) {
+                    session.observe_portraits(snap, synth::core::SnapshotClock::now());
+                    session.pump(rt.generation().value(), rt);
+                    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+                }
+                CHECK(session.portrait_media_for(marcy_key) == editor_choice_media);
             }
 
             // 4. AUTOMATIC Afterglow pump path (observe_portraits -> IsolatedPortrait -> pump_auto_portrait -> /itt.php

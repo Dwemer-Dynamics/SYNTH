@@ -350,7 +350,11 @@ final class CaptureProcessor
                     return $fields;
                 });
                 if ($outcome === 'kept') {
-                    (new GalleryStorage($enginePath))->drop($media['media_id']);
+                    try {
+                        (new GalleryStorage($enginePath))->drop($media['media_id']);
+                    } catch (\Throwable $error) {
+                        \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'kept capture picture not released: ' . get_class($error));
+                    }
                 }
                 self::logInfo('portrait ' . $outcome . ': mode=npc_portrait perspective=' . $request['perspective'] . ' actor=' . ($subjectName !== '' ? $subjectName : $actorIdentityId) . ' record_id=' . $recordId);
                 \Logger::phaseEnd('itt', ['capture_id' => $request['capture_id'], 'record_id' => $recordId]);
