@@ -81,7 +81,7 @@ final class NpcRegistration
      *
      * @param array<string, mixed> $actor playthrough_id (from the session), runtime_actor_id, form_id, name, and the optional fields of the runtime_actor.register message
      */
-    public function registerRuntime(array $actor): RegistrationResult
+    public function registerRuntime(array $actor, ?string $sessionId = null): RegistrationResult
     {
         $playthrough = trim((string) ($actor['playthrough_id'] ?? ''));
         $id = strtolower((string) ($actor['runtime_actor_id'] ?? ''));
@@ -114,7 +114,11 @@ final class NpcRegistration
                 $status = RegistrationResult::RE_ADOPTED;
             } else {
                 // Create Character placed this actor: it speaks as the created profile (CharacterManager/CharacterCreator).
-                $characterId = $this->characters->placedCreatedCharacter($playthrough, $formId)
+                $base = $actor['base'] ?? [];
+                $local = self::localIdOrNull($base['local_id'] ?? null);
+                $created = $sessionId !== null && self::pluginOrNull($base['plugin'] ?? null) === 'synth.esp'
+                    && $local !== null && hexdec($local) >= 0xD00 && hexdec($local) < 0xE80;
+                $characterId = ($created ? $this->characters->placedCreatedCharacter($playthrough, $formId, $sessionId, $id) : null)
                     ?? $this->characters->createScoped($name, $playthrough, $formId);
                 $status = RegistrationResult::REGISTERED;
             }

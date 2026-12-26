@@ -189,6 +189,7 @@ final class CharacterCreatorFieldsTest extends DatabaseTestCase
                         'playthrough_id' => $params['playthrough_id'],
                         'session_id' => $params['session_id'],
                         'rid' => $this->rid,
+                        'runtime_actor_id' => '11111111-2222-4333-8444-5555' . strtolower(substr($this->rid, 2)),
                         'complete' => true,
                         'repeated' => false,
                     ];
@@ -247,7 +248,13 @@ final class CharacterCreatorFieldsTest extends DatabaseTestCase
             ],
         ]));
         $spawn1 = $creator->handle($req('spawn', ['id' => $c1['id'], 'revision' => $c1['revision'], 'name' => 'Wren Mercer']));
-        self::assertTrue($spawn1['confirmed']);
+        self::assertFalse($spawn1['confirmed']);
+        $conn->executeStatement(
+            "INSERT INTO public.core_npc_runtime_actor (playthrough_id, runtime_actor_id, character_id, last_form_id, name, base_plugin, base_local_id)
+             VALUES (?, '11111111-2222-4333-8444-5555ff002101', ?, 'FF002101', 'Wren Mercer', 'synth.esp', '000d00')",
+            [$playthroughId, $c1['id']]
+        );
+        self::assertTrue($creator->handle($req('state', ['id' => $c1['id']]))['confirmed']);
         self::assertTrue($spawn1['background_unsupported']);
         self::assertIsString($spawn1['background_note']);
         self::assertStringContainsString('Background Life is unavailable', $spawn1['background_note']);
@@ -283,7 +290,7 @@ final class CharacterCreatorFieldsTest extends DatabaseTestCase
             ],
         ]));
         $spawn2 = $creator->handle($req('spawn', ['id' => $c2['id'], 'revision' => $c2['revision'], 'name' => 'Harlan Brooks']));
-        self::assertTrue($spawn2['confirmed']);
+        self::assertFalse($spawn2['confirmed']);
         self::assertFalse($spawn2['background_unsupported']);
         self::assertNull($spawn2['background_note']);
 

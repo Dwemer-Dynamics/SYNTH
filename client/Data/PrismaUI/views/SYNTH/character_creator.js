@@ -139,6 +139,7 @@ function createCharacterCreator(byId, send, back) {
         if (!dirtyForm?.() || discard) return true;
         discard = true;
         message.textContent = 'Unsaved changes. Press again to discard them.';
+        message.scrollIntoView({block: 'nearest'});
         return false;
     };
     function clear() {
@@ -459,7 +460,11 @@ function createCharacterCreator(byId, send, back) {
             });
         }
         let saved, catalog, recipe, pending = false, changed = false, serial = 0, offset = 0, unknownVoice = '';
-        const report = error => { status.textContent = error.message || 'Could not load the creator.'; };
+        const backgroundNote = () => saved?.locked && saved.recipe?.background
+            ? ' Background Life is unavailable for created characters.' : '';
+        const report = error => {
+            status.textContent = (error.message || 'Could not load the creator.') + backgroundNote();
+        };
         const missingItems = () => recipe?.items.filter(row => !catalog?.items[row.id]) || [];
         const warning = document.createElement('div');
         warning.className = 'cc-missing';
@@ -906,6 +911,10 @@ function createCharacterCreator(byId, send, back) {
             fields.hidden = false;
             status.textContent = saved.confirmed ? 'Character is in your game.' : saved.locked ? 'Spawn not confirmed. Press Retry Spawn.' :
                 saved.recipe ? 'Creation settings saved.' : 'Review the suggested outfit and save creation settings.';
+            if (backgroundNote()) {
+                status.textContent += backgroundNote();
+                status.scrollIntoView({block: 'nearest'});
+            }
             if (!id) {
                 changed = !!imported.export_version;
                 status.textContent = !changed ? '' : unknownVoice ? 'Imported. Voice ' + unknownVoice + ' is not installed, so Automatic is used.' :
@@ -971,7 +980,7 @@ function createCharacterCreator(byId, send, back) {
             }
             status.textContent = (saved.confirmed ? 'Character is in your game.' : 'Spawn not confirmed. Press Retry Spawn.') +
                 (result.complete ? '' : ' Some placement steps could not be verified.') +
-                (result.background_unsupported && result.background_note ? ' ' + result.background_note : '');
+                (result.background_unsupported && result.background_note ? ' ' + result.background_note : backgroundNote());
             status.scrollIntoView({block: 'nearest'});
         }
         const save = button('Save', () => run(saveDraft));

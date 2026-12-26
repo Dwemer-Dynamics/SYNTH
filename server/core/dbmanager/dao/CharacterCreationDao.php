@@ -53,9 +53,14 @@ final class CharacterCreationDao
     public function state(int $characterId): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            'SELECT n.npc_name, n.occupation, c.playthrough_id, c.recipe, c.revision, c.creation_key, c.spawn_name, c.bound_rid,
-                c.bound_session, (n.actor_identity_id IS NOT NULL)::int AS linked
-             FROM public.core_character_creation c JOIN public.core_npc n ON n.id = c.character_id WHERE c.character_id = ?',
+            "SELECT n.npc_name, n.occupation, c.playthrough_id, c.recipe, c.revision, c.creation_key, c.spawn_name, c.bound_rid,
+                c.bound_session, (n.actor_identity_id IS NOT NULL)::int AS linked,
+                EXISTS (SELECT 1 FROM public.core_npc_runtime_actor r
+                        WHERE r.playthrough_id = c.playthrough_id AND r.character_id = c.character_id AND r.status = 'active'
+                          AND r.runtime_actor_id::text = n.metadata->>'creator_runtime_actor_id'
+                          AND c.bound_rid = '0x' || upper(r.last_form_id) AND c.bound_session = c.requested_session
+                          AND lower(r.base_plugin) = 'synth.esp' AND lower(r.base_local_id) BETWEEN '000d00' AND '000e7f')::int AS actor_link
+             FROM public.core_character_creation c JOIN public.core_npc n ON n.id = c.character_id WHERE c.character_id = ?",
             [$characterId]
         );
 
@@ -139,29 +144,63 @@ final class CharacterCreationDao
      * Records the placed reference the game reported for this placement in this load. When the actor's runtime registration
      * arrived first and gave it a new blank scoped character, that runtime actor is moved to the created character.
      */
-    public function bind(string $key, string $rid, string $sessionId): bool
+    public function bind(string $key, string $rid, string $sessionId, ?string $actorId): bool
     {
-        $row = $this->connection()->fetchAssociative(
-            'UPDATE public.core_character_creation SET bound_rid = ?, bound_session = ?
-             WHERE creation_key = CAST(? AS uuid) AND (bound_rid IS NULL OR bound_rid = ?)
-             RETURNING character_id, playthrough_id',
-            [$rid, $sessionId, $key, $rid]
-        );
-        if ($row === false) {
-            return false;
-        }
-        $this->connection()->executeStatement(
-            "UPDATE public.core_npc_runtime_actor r SET character_id = ?
-             WHERE r.playthrough_id = ? AND upper(r.last_form_id) = ? AND r.status = 'active' AND r.character_id <> ?
-               AND NOT EXISTS (SELECT 1 FROM public.core_npc_runtime_actor o WHERE o.playthrough_id = r.playthrough_id
-                               AND o.character_id = ? AND o.runtime_actor_id <> r.runtime_actor_id)
-               AND NOT EXISTS (SELECT 1 FROM public.core_character_creation c WHERE c.character_id = r.character_id)
-               AND EXISTS (SELECT 1 FROM public.core_npc n WHERE n.id = r.character_id AND n.scope_playthrough_id = r.playthrough_id
-                           AND n.npc_static_bio IS NULL AND n.personality IS NULL AND n.actor_identity_id IS NULL)",
-            [(int) $row['character_id'], $row['playthrough_id'], strtoupper(substr($rid, 2)), (int) $row['character_id'],
-                (int) $row['character_id']]
-        );
+        return $this->inTransaction(function () use ($key, $rid, $sessionId, $actorId): bool {
+            $db = $this->connection();
+            // Serialize with registration of this exact UUID, whether it arrives before or after the RPC.
+            if ($actorId !== null) $db->fetchOne('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [$actorId]);
+            $row = $db->fetchAssociative(
+                "SELECT c.character_id, c.playthrough_id, c.spawn_name, s.created_at, n.metadata->>'creator_runtime_actor_id' AS actor
+                 FROM public.core_character_creation c JOIN public.core_npc n ON n.id = c.character_id
+                 JOIN public.core_runtime_session s ON s.session_id = c.requested_session AND s.playthrough_id = c.playthrough_id
+                 WHERE c.creation_key = CAST(? AS uuid) AND c.requested_session = ? AND s.state = 'active'
+                   AND (c.bound_rid IS NULL OR c.bound_rid = ?) AND (c.bound_session IS NULL OR c.bound_session = ?)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM public.core_character_creation other JOIN public.core_npc profile ON profile.id = other.character_id
+                       WHERE other.character_id <> c.character_id AND other.playthrough_id = c.playthrough_id
+                         AND (profile.metadata->>'creator_runtime_actor_id' = ? OR
+                              (other.bound_session = c.requested_session AND other.bound_rid = ?)))
+                 FOR UPDATE OF c, n FOR SHARE OF s",
+                [$key, $sessionId, $rid, $sessionId, $actorId, $rid]
+            );
+            if (!$row || ($row['actor'] !== null && $row['actor'] !== $actorId)) return false;
+            $id = (int) $row['character_id'];
+            $form = substr($rid, 2);
+            if ($actorId !== null) {
+                $actors = $db->fetchAllAssociative(
+                    "SELECT r.runtime_actor_id::text AS actor, r.character_id, r.last_form_id, r.status,
+                            (lower(r.base_plugin) = 'synth.esp' AND lower(r.base_local_id) BETWEEN '000d00' AND '000e7f')::int AS creator
+                     FROM public.core_npc_runtime_actor r WHERE r.playthrough_id = ?
+                       AND (r.runtime_actor_id = CAST(? AS uuid) OR r.character_id = ? OR (r.status = 'active' AND r.last_form_id = ?))
+                     FOR UPDATE",
+                    [$row['playthrough_id'], $actorId, $id, $form]
+                );
+                if (count($actors) > 1) return false;
+                foreach ($actors as $actor) {
+                    if ($actor['actor'] !== $actorId || $actor['last_form_id'] !== $form ||
+                        $actor['status'] !== 'active' || (int) $actor['creator'] !== 1) return false;
+                    if ((int) $actor['character_id'] === $id) continue;
+                    // Only the blank, disambiguated placeholder created by this load's early registration may move.
+                    if ($db->executeStatement(
+                        "UPDATE public.core_npc_runtime_actor r SET character_id = ? FROM public.core_npc n
+                         WHERE r.playthrough_id = ? AND r.runtime_actor_id = CAST(? AS uuid) AND r.created_at >= ?
+                           AND r.name = ? AND n.id = r.character_id AND n.scope_playthrough_id = r.playthrough_id
+                           AND n.npc_name = r.name || ' [' || r.last_form_id || ']' AND n.actor_identity_id IS NULL
+                           AND n.npc_static_bio IS NULL AND n.personality IS NULL
+                           AND NOT EXISTS (SELECT 1 FROM public.core_character_creation c WHERE c.character_id = n.id)",
+                        [$id, $row['playthrough_id'], $actorId, $row['created_at'], $row['spawn_name']]
+                    ) !== 1) return false;
+                }
+                $db->executeStatement(
+                    "UPDATE public.core_npc SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb),
+                     '{creator_runtime_actor_id}', to_jsonb(CAST(? AS text))) WHERE id = ?", [$actorId, $id]
+                );
+            }
+            $db->executeStatement('UPDATE public.core_character_creation SET bound_rid = ?, bound_session = ? WHERE character_id = ?',
+                [$rid, $sessionId, $id]);
 
-        return true;
+            return true;
+        });
     }
 }

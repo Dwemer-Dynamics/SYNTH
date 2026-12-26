@@ -274,8 +274,8 @@ final class CharacterCreator
         if ($row === null || $row['playthrough_id'] !== $load['playthrough_id']) {
             throw new DomainException('Character no longer exists.');
         }
-        // The game reported the placed actor once; its reference stays in the saves made after it.
-        $confirmed = $row['bound_rid'] !== null;
+        // A saved FF reference can be reused. Require the registered actor in this load.
+        $confirmed = $row['bound_session'] === $load['session_id'] && (int) $row['actor_link'] === 1;
 
         return ['id' => $id, 'name' => (string) $row['npc_name'], 'occupation' => (string) ($row['occupation'] ?? ''),
             'recipe' => json_decode((string) $row['recipe'], true, 8, JSON_THROW_ON_ERROR), 'revision' => (int) $row['revision'],
@@ -441,9 +441,9 @@ final class CharacterCreator
                 'disposition' => $recipe['disposition'],
             ],
             'items' => $recipe['items'],
-            'location' => $location,
-            'destination' => $destination,
         ];
+        if ($location !== null) $params['location'] = $location;
+        if ($destination !== null) $params['destination'] = $destination;
         // Checked before anything is reserved, so a request the game would refuse never locks the character.
         if (GameRpcMethods::cleanParams(GameRpcMethods::CHARACTER_SPAWN, $params) === null) {
             throw new DomainException('This character cannot be placed. Check its name and items.');
@@ -477,7 +477,13 @@ final class CharacterCreator
                 throw new DomainException('The game reply did not match the placement.');
             }
         }
-        if (!is_string($answer['rid'] ?? null) || preg_match('/^0x[0-9A-F]{8}$/D', $answer['rid']) !== 1 || !CharacterCreation::bind($placement['creation_key'], $answer['rid'], $load['session_id'])) {
+        $actorId = $answer['runtime_actor_id'] ?? null;
+        if (!is_string($answer['rid'] ?? null) || preg_match('/^0xFF(?!000000|FFFFFF)[0-9A-F]{6}$/D', $answer['rid']) !== 1
+            || ($actorId !== null && (!is_string($actorId) ||
+                !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D', $actorId)))
+            || !is_bool($answer['complete'] ?? null) || !is_bool($answer['repeated'] ?? null)
+            || ($this->load)() !== $load
+            || !CharacterCreation::bind($placement['creation_key'], $answer['rid'], $load['session_id'], $actorId)) {
             throw new DomainException('Placement was not confirmed. Retry this same character.');
         }
         $backgroundUnsupported = $recipe['background'] === true;

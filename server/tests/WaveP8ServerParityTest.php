@@ -455,7 +455,7 @@ final class WaveP8ServerParityTest extends DatabaseTestCase
         self::assertTrue($spawned['complete']);
         self::assertFalse($spawned['repeated']);
         self::assertTrue($spawned['locked']);
-        self::assertTrue($spawned['confirmed']);
+        self::assertFalse($spawned['confirmed']); // Legacy receipt, no runtime actor registration.
         self::assertCount(2, $spawnCalls);
         self::assertSame(GameRpcMethods::CHARACTER_SPAWN, $spawnCalls[1]['method']);
 

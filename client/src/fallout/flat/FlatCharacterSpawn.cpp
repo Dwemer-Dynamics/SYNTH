@@ -4,6 +4,8 @@
 
 #include "core/runtime_actors.hpp"
 #include "fallout/commonlib_actions.hpp"
+#include "fallout/commonlib_runtime_actors.hpp"
+#include "fallout/flat/flat_menu.hpp"
 #include "fallout/flat/flat_menu_pause.hpp"
 #include "features/npcs/NpcTravel.h"
 
@@ -21,7 +23,7 @@ namespace synth {
 
         // Papyrus guard: true only while argTicket is the running placement.
         bool currentCreation(std::monostate, std::string_view argTicket) {
-            return CharacterPlacement::get().current(argTicket);
+            return adapters::flat_menu::creator_focused() && CharacterPlacement::get().claimPlacement(argTicket);
         }
 
         // The script's answer: the new actor's FormID, or 0.
@@ -31,7 +33,7 @@ namespace synth {
 
         // Papyrus guard: true only while argTicket is the running post-placement step.
         bool currentCreationStep(std::monostate, std::string_view argTicket) {
-            return CharacterPlacement::get().currentStep(argTicket);
+            return adapters::flat_menu::creator_focused() && CharacterPlacement::get().currentStep(argTicket);
         }
 
         // Post-placement step answer: whether the step succeeded.
@@ -92,7 +94,8 @@ namespace synth {
                 auto* game = RE::GameVM::GetSingleton();
                 const auto vm = game ? game->GetVM() : nullptr;
                 const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-                if (!vm || !vm->DispatchStaticCall("SYNTHWait", "TravelCreatedCharacter", callback, *ticket,
+                if (!vm || !CharacterPlacement::get().ownTravel(*ticket) ||
+                    !vm->DispatchStaticCall("SYNTHWait", "TravelCreatedCharacter", callback, *ticket,
                                                    std::bit_cast<std::int32_t>(argActor.GetFormID()),
                                                    std::bit_cast<std::int32_t>(argMarker.GetFormID()))) {
                     NpcTravel::get().finished(*ticket, NpcTravel::SCRIPT_BLOCKED, 0);
@@ -135,10 +138,24 @@ namespace synth {
             return static_cast<RE::TESBoundObject*>(form);
         }
 
+        // Use the same bounded inventory read as the native give-item action. A missing read is unverified.
+        std::optional<std::uint64_t> itemCount(RE::Actor& actor, RE::TESBoundObject& object, bool requireWorn) {
+            const auto stacks = adapters::commonlib::equipment_inventory(actor, object);
+            if (!stacks) return std::nullopt;
+            std::uint64_t count = 0;
+            bool worn = false;
+            for (const auto& item : stacks->items) {
+                count += item.count;
+                worn |= item.equipped;
+            }
+            if (requireWorn && !worn) return std::nullopt;
+            return count;
+        }
+
         // The placed actor when it is still there and comes from a SYNTH.esp Create Character base.
         RE::Actor* placedActor(std::uint32_t argActor) {
             auto* actor = RE::TESForm::GetFormByID<RE::Actor>(argActor);
-            if (!actor || actor->IsDeleted()) return nullptr;
+            if (!core::runtime_form_id(argActor) || !actor || actor->IsDeleted()) return nullptr;
             auto* base = actor->GetObjectReference();
             return base && base->GetFormType() == RE::ENUM_FORM_ID::kNPC_ &&
                            adapters::commonlib::plugin_name_equal(adapters::commonlib::origin_plugin(*base), "SYNTH.esp")
@@ -165,6 +182,7 @@ namespace synth {
             return {0, {}, "failed"};  // No stable playthrough yet: nothing is placed.
         }
         auto& book = CharacterPlacement::get();
+        if (!adapters::flat_menu::creator_focused() || !book.owns(argRequest.requestId)) return {0, {}, "failed"};
         if (const auto actor = book.placed(argRequest.creationKey)) {
             if (!placedActor(actor)) return {0, {}, "failed"};
             return {actor, {}, {}};
@@ -197,7 +215,7 @@ namespace synth {
         const auto vm = game ? game->GetVM() : nullptr;
         const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
         const std::uint32_t startMarkerId = startMarker ? startMarker->GetFormID() : 0;
-        if (!vm || !vm->DispatchStaticCall("SYNTHWait", "CreateCharacterAtMarker", callback, *ticket,
+        if (!vm || !book.current(*ticket) || !vm->DispatchStaticCall("SYNTHWait", "CreateCharacterAtMarker", callback, *ticket,
                                            std::bit_cast<std::int32_t>(base->GetFormID()),
                                            std::bit_cast<std::int32_t>(startMarkerId))) {
             book.finished(*ticket, 0);
@@ -216,11 +234,23 @@ namespace synth {
         auto* data = RE::TESDataHandler::GetSingleton();
         if (!actor || !data) return std::nullopt;
         auto& book = CharacterPlacement::get();
-        if (book.placed(argRequest.creationKey) != argActor) return std::nullopt;
+        if (!adapters::flat_menu::creator_focused() || !book.owns(argRequest.requestId) ||
+            book.placed(argRequest.creationKey) != argActor || actor->GetObjectReference() != creatorBase(*data, argRequest)) {
+            return std::nullopt;
+        }
+        // Mint through the normal runtime registry before answering, so both arrival orders carry the same actor UUID.
+        auto& store = core::runtime_actor_store();
+        if (!store.known(argActor)) {
+            auto details = adapters::commonlib::runtime_actor_details(*actor);
+            if (details) details->name = argRequest.name;
+            const auto random = adapters::commonlib::system_random_identity();
+            if (!details || !random || !store.mint(std::move(*details), *random)) return std::nullopt;
+        }
+        const auto runtimeId = store.id_for(argActor);
+        if (!book.identify(argRequest.creationKey, runtimeId)) return std::nullopt;
         if (const auto recorded = book.claimCompletion(argRequest.creationKey)) {
-            (void)core::runtime_actor_store().want(actor->GetFormID());
             REX::INFO("SYNTH Create Character: actor {:08X} repeated complete={}", actor->GetFormID(), *recorded);
-            return CharacterPlacement::Receipt{actor->GetFormID(), *recorded, {}, false};
+            return CharacterPlacement::Receipt{actor->GetFormID(), *recorded, {}, false, runtimeId};
         }
         bool complete = true;
         try {
@@ -233,12 +263,14 @@ namespace synth {
         }
         auto* equipment = RE::ActorEquipManager::GetSingleton();
         for (const auto& item : argRequest.items) {
+            if (!book.owns(argRequest.requestId)) return std::nullopt;
             auto* object = recipeItem(*data, item);
             if (!object) {
                 complete = false;
                 continue;
             }
             try {
+                const auto before = itemCount(*actor, *object, false);
                 actor->AddObjectToContainer(object, RE::BSTSmartPointer<RE::ExtraDataList>{}, static_cast<std::int32_t>(item.count),
                                             nullptr, RE::ITEM_REMOVE_REASON::kNone);
                 if (item.equip) {
@@ -246,6 +278,8 @@ namespace synth {
                                 equipment->EquipObject(actor, RE::BGSObjectInstance{object, nullptr}, 0, 1, nullptr, false, false,
                                                        false, true, false);
                 }
+                const auto after = itemCount(*actor, *object, item.equip);
+                complete &= before && after && *after == *before + item.count;
             } catch (...) {
                 complete = false;
             }
@@ -264,18 +298,16 @@ namespace synth {
         if (dispositionTicket.empty() && !requestTravel) {
             book.recordCompletion(argRequest.creationKey, argActor, complete);
         }
-        // Runtime actor registration names it next frame; the server links it to the created profile by its reference.
-        (void)core::runtime_actor_store().want(actor->GetFormID());
         REX::INFO("SYNTH Create Character: actor {:08X} {} syncComplete={} dispositionPending={} travelPending={}",
                   actor->GetFormID(), argRepeated ? "repeated" : "placed", complete, !dispositionTicket.empty(), requestTravel);
-        return CharacterPlacement::Receipt{actor->GetFormID(), complete, std::move(dispositionTicket), requestTravel};
+        return CharacterPlacement::Receipt{actor->GetFormID(), complete, std::move(dispositionTicket), requestTravel, runtimeId};
     }
 
     std::optional<std::string> FlatCharacterSpawn::startTravel(std::uint32_t argActor,
                                                                const CharacterPlacement::LocationTarget& argTarget) {
         auto* actor = placedActor(argActor);
         auto* data = RE::TESDataHandler::GetSingleton();
-        if (!actor || !data || actor->IsInCombat()) return std::nullopt;
+        if (!adapters::flat_menu::creator_focused() || !actor || !data || actor->IsInCombat()) return std::nullopt;
         auto* marker = creationMarker(*data, argTarget);
         return marker ? startDestinationTravel(*actor, *marker) : std::nullopt;
     }

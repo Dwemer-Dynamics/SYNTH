@@ -27,7 +27,7 @@ namespace synth {
         // A placement script that has not answered after this long no longer holds back the next one.
         static constexpr auto STALE_AFTER = std::chrono::seconds(30);
         // How long a menu spawn ticket waits for the server's character.spawn call.
-        static constexpr auto TICKET_WAIT = std::chrono::seconds(30);
+        static constexpr auto TICKET_WAIT = std::chrono::seconds(25);
         // Most placements remembered per load, and most unused tickets kept.
         static constexpr std::size_t MAX_PLACEMENTS = 512;
         static constexpr std::size_t MAX_TICKETS = 16;
@@ -83,20 +83,28 @@ namespace synth {
             bool          complete = false;
             std::string   dispositionTicket;
             bool          requestTravel = false;
+            std::string   runtimeId{};
         };
 
         static CharacterPlacement& get();
 
         // The menu forwarded a spawn request with this ticket; it may be used once, for TICKET_WAIT.
         void grant(std::string argTicket, Clock::time_point argNow = Clock::now());
-        // Takes a granted ticket; false for an unknown, used or expired one.
-        [[nodiscard]] bool consume(std::string_view argTicket, Clock::time_point argNow = Clock::now());
+        // Only one RPC owns the script chain. Back and halt invalidate its work without forgetting a placed actor.
+        enum class Admission { accepted, invalid, busy };
+        [[nodiscard]] Admission acquire(const std::string& ticket, Clock::time_point deadline);
+        [[nodiscard]] bool owns(std::string_view ticket) const;
+        void revoke(const std::string& ticket);
+        void cancelPending();
+        [[nodiscard]] bool ownTravel(const std::string& ticket);
+        [[nodiscard]] bool claimPlacement(std::string_view ticket);
 
         // Opens the one running placement for argKey and returns its script ticket; nullopt while another has not answered.
         [[nodiscard]] std::optional<std::string> begin(std::string argKey, Clock::time_point argNow = Clock::now());
 
         // Script guard: true while argTicket is the running placement.
         [[nodiscard]] bool current(std::string_view argTicket) const;
+        [[nodiscard]] bool identify(const std::string& key, const std::string& runtimeId);
 
         // The script's answer: the placed actor, or 0 when nothing was placed. A placed actor is remembered for its key.
         void finished(std::string_view argTicket, std::uint32_t argActor);
@@ -130,6 +138,7 @@ namespace synth {
             Clock::time_point started;
             bool              done = false;
             std::uint32_t     actor = 0;
+            bool              issued = false;
         };
 
         struct StepJob {
@@ -139,11 +148,16 @@ namespace synth {
             bool              ok = false;
         };
 
+        void retireOwner();
+        std::string owner;
+        std::string travel;
+        Clock::time_point expires{};
         mutable std::mutex                                          mutex;
         std::optional<Job>                                          job;
         std::optional<StepJob>                                      step;
         std::unordered_map<std::string, std::uint32_t>              placements;
         std::unordered_map<std::string, bool>                       completions;
+        std::unordered_map<std::string, std::string>                identities;
         std::unordered_map<std::string, Clock::time_point>          tickets;
         std::uint64_t                                               counter = 0;
     };

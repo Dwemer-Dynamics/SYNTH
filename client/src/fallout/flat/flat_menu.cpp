@@ -1408,6 +1408,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     if (event.creator) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        if (event.creator->operation == "back") {
+            creator.back();
+            return true;
+        }
         creator.start(*owner, *event.creator, previous);
         // Release SYNTHPause immediately when spawning so Papyrus CreateCharacterByFormIds (PlaceAtMe) runs in live frames.
         if (event.creator->operation == "spawn" && creator.spawning()) {
@@ -2201,6 +2205,12 @@ void publish_controls(Codec::Controls state) {
 std::optional<Codec::ControlChange> take_control() noexcept { return std::exchange(control_change, std::nullopt); }
 
 bool is_focused() noexcept { return focused; }
+
+// Recheck the live view on the game thread before a queued placement can touch the game.
+bool creator_focused() noexcept {
+    return focused && recipient && !recipient->session.is_cancelled() && creator.spawning() &&
+           foreground() && available() && views.IsValid(view) && views.HasFocus(view);
+}
 
 ActiveView active_view() noexcept {
     if (!view) return ActiveView::none;

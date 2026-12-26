@@ -212,7 +212,9 @@ final class RpcBridge
         }
         $client = $this->bound[$session] ?? null;
         if ($client === null) {
-            return [200, ['ok' => false, 'error' => 'not_connected']];
+            // Only this path proves the creator request never reached a game connection.
+            $unsent = $method === GameRpcMethods::CHARACTER_SPAWN ? ['not_forwarded' => true] : [];
+            return [200, ['ok' => false, 'error' => 'not_connected'] + $unsent];
         }
         if (count($this->pending) >= self::MAX_PENDING) {
             return [200, ['ok' => false, 'error' => 'busy']];

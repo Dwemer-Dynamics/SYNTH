@@ -1446,6 +1446,7 @@ public:
     void request_stop() noexcept {
         trace_->record(diagnostics::ConversationStage::session_retired,cancellation_.token().generation().value());
         terminal_.store(true, std::memory_order_release);
+        CharacterPlacement::get().cancelPending();
         cancel_auto_portrait("session_stop");
         clear_pre_reply_voice_holds();
         speech_.cancel_filler();
@@ -1686,6 +1687,7 @@ public:
         rotate_recent_owner(false);
         ChatPanel::get().clearRecent(cancellation_.token().generation().value());
         terminal_.store(true, std::memory_order_release);
+        CharacterPlacement::get().cancelPending();
         attention_.clear();
         observations_.clear_enemy_awareness();
         halting_.store(true, std::memory_order_release);

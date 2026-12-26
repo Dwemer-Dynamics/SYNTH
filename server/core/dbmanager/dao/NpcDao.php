@@ -315,15 +315,18 @@ class NpcDao
      * speaks as it yet, or null (core_character_creation, CharacterManager/CharacterCreator). On this DAO's session, so a runtime
      * registration links the placed actor to the created profile in its own transaction.
      */
-    public function placedCreatedCharacter(string $playthroughId, string $formId): ?int
+    public function placedCreatedCharacter(string $playthroughId, string $formId, string $sessionId, string $actorId): ?int
     {
+        // CharacterCreationDao::bind takes the same lock before looking for an early registration.
+        $this->connection()->fetchOne('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [$actorId]);
         $id = $this->connection()->fetchOne(
-            'SELECT c.character_id FROM public.core_character_creation c
-             WHERE c.playthrough_id = ? AND upper(c.bound_rid) = ?
+            "SELECT c.character_id FROM public.core_character_creation c JOIN public.core_npc n ON n.id = c.character_id
+             JOIN public.core_runtime_session s ON s.session_id = c.bound_session AND s.playthrough_id = c.playthrough_id
+             WHERE c.playthrough_id = ? AND c.bound_rid = ? AND c.bound_session = ? AND s.state = 'active'
+               AND c.requested_session = c.bound_session AND n.metadata->>'creator_runtime_actor_id' = ?
                AND NOT EXISTS (SELECT 1 FROM public.core_npc_runtime_actor r
-                               WHERE r.playthrough_id = c.playthrough_id AND r.character_id = c.character_id)
-             ORDER BY c.character_id DESC LIMIT 1',
-            [$playthroughId, '0X' . strtoupper($formId)]
+                               WHERE r.playthrough_id = c.playthrough_id AND r.character_id = c.character_id)",
+            [$playthroughId, '0x' . strtoupper($formId), $sessionId, $actorId]
         );
 
         return $id === false || $id === null ? null : (int) $id;

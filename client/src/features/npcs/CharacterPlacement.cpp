@@ -1,6 +1,9 @@
 // Create Character placements. See CharacterPlacement.h.
 
 #include "features/npcs/CharacterPlacement.h"
+#include "features/npcs/NpcTravel.h"
+
+#include <algorithm>
 
 #include <random>
 
@@ -20,22 +23,62 @@ namespace synth {
         tickets.insert_or_assign(std::move(argTicket), argNow);
     }
 
-    bool CharacterPlacement::consume(std::string_view argTicket, Clock::time_point argNow) {
+    CharacterPlacement::Admission CharacterPlacement::acquire(const std::string& ticket, Clock::time_point deadline) {
         std::scoped_lock lock{mutex};
-        const auto found = tickets.find(std::string{argTicket});
-        if (found == tickets.end()) {
-            return false;
-        }
-        const bool fresh = argNow - found->second < TICKET_WAIT;
-        tickets.erase(found);
-        return fresh;
+        auto grant = tickets.extract(ticket);
+        if (grant.empty() || Clock::now() >= grant.mapped() + TICKET_WAIT) return Admission::invalid;
+        if (!owner.empty() || (job && job->issued && !job->done)) return Admission::busy;
+        owner = ticket;
+        expires = std::min(deadline, grant.mapped() + TICKET_WAIT);
+        return Admission::accepted;
+    }
+
+    bool CharacterPlacement::owns(std::string_view ticket) const {
+        std::scoped_lock lock{mutex};
+        return !owner.empty() && owner == ticket && Clock::now() < expires;
+    }
+
+    // Under mutex. Preserve a PlaceAtMe already issued until its real answer, even after a timeout.
+    void CharacterPlacement::retireOwner() {
+        owner.clear();
+        expires = {};
+        if (job && !job->issued && !job->done) job.reset();
+        step.reset();
+        if (!travel.empty()) NpcTravel::get().finished(travel, NpcTravel::SCRIPT_BLOCKED, 0);
+        travel.clear();
+    }
+
+    void CharacterPlacement::revoke(const std::string& ticket) {
+        std::scoped_lock lock{mutex};
+        tickets.erase(ticket);
+        if (!ticket.empty() && owner == ticket) retireOwner();
+    }
+
+    void CharacterPlacement::cancelPending() {
+        std::scoped_lock lock{mutex};
+        tickets.clear();
+        retireOwner();
+    }
+
+    bool CharacterPlacement::ownTravel(const std::string& ticket) {
+        std::scoped_lock lock{mutex};
+        if (Clock::now() >= expires || !travel.empty()) return false;
+        travel = ticket;
+        return true;
+    }
+
+    bool CharacterPlacement::claimPlacement(std::string_view ticket) {
+        std::scoped_lock lock{mutex};
+        if (!job || job->done || job->issued || job->ticket != ticket || Clock::now() >= expires) return false;
+        job->issued = true;
+        return true;
     }
 
     std::optional<std::string> CharacterPlacement::begin(std::string argKey, Clock::time_point argNow) {
         // One placement at a time; an answered or stale one makes room. The ticket is random so a late script call of an
         // earlier placement can never pass for this one.
         std::scoped_lock lock{mutex};
-        if ((job && !job->done && argNow - job->started < STALE_AFTER) || placements.size() >= MAX_PLACEMENTS) {
+        if (argNow >= expires || (job && !job->done) || placements.size() >= MAX_PLACEMENTS) {
             return std::nullopt;
         }
         std::random_device entropy;
@@ -49,7 +92,7 @@ namespace synth {
 
     bool CharacterPlacement::current(std::string_view argTicket) const {
         std::scoped_lock lock{mutex};
-        return job && !job->done && job->ticket == argTicket;
+        return job && !job->done && job->ticket == argTicket && Clock::now() < expires;
     }
 
     void CharacterPlacement::finished(std::string_view argTicket, std::uint32_t argActor) {
@@ -75,7 +118,7 @@ namespace synth {
 
     std::optional<std::string> CharacterPlacement::beginStep(Clock::time_point argNow) {
         std::scoped_lock lock{mutex};
-        if (step && !step->done && argNow - step->started < STALE_AFTER) {
+        if (argNow >= expires || (step && !step->done)) {
             return std::nullopt;
         }
         std::random_device entropy;
@@ -89,7 +132,8 @@ namespace synth {
 
     bool CharacterPlacement::currentStep(std::string_view argTicket) const {
         std::scoped_lock lock{mutex};
-        return step && !step->done && step->ticket == argTicket;
+        return Clock::now() < expires && ((!travel.empty() && travel == argTicket) ||
+                                         (step && !step->done && step->ticket == argTicket));
     }
 
     void CharacterPlacement::finishStep(std::string_view argTicket, bool argOk) {
@@ -115,6 +159,13 @@ namespace synth {
         return found == placements.end() ? 0 : found->second;
     }
 
+    // A recycled FF reference must never substitute another registered actor on retry.
+    bool CharacterPlacement::identify(const std::string& key, const std::string& runtimeId) {
+        std::scoped_lock lock{mutex};
+        if (runtimeId.empty() || !placements.contains(key)) return false;
+        return identities.try_emplace(key, runtimeId).first->second == runtimeId;
+    }
+
     std::optional<bool> CharacterPlacement::claimCompletion(std::string_view argKey) {
         std::scoped_lock lock{mutex};
         const std::string key{argKey};
@@ -126,7 +177,7 @@ namespace synth {
     void CharacterPlacement::recordCompletion(std::string_view argKey, std::uint32_t argActor, bool argComplete) {
         std::scoped_lock lock{mutex};
         const auto placed = placements.find(std::string{argKey});
-        if (placed != placements.end() && placed->second == argActor) {
+        if (placed != placements.end() && placed->second == argActor && completions.contains(placed->first)) {
             completions.at(placed->first) = argComplete;
         }
     }
@@ -138,9 +189,10 @@ namespace synth {
 
     void CharacterPlacement::reset() {
         std::scoped_lock lock{mutex};
+        retireOwner();
         job.reset();
-        step.reset();
         placements.clear();
+        identities.clear();
         completions.clear();
         tickets.clear();
     }

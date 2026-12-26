@@ -991,10 +991,14 @@ Results (`$defs/result`, each a closed object):
   `request_id` (the UUID ticket the open in-game menu minted), `creation_key` (UUID, one per created character),
   `name` (1 to 240 characters), `allow_new`, `character` (`face`: a Fallout4.esm face donor's six hex digits, `race`
   `human` or `ghoul`, `sex`, `protection` `normal`, `protected` or `essential`, `disposition` `neutral`, `friendly` or
-  `hostile`) and `items` (at most 64 distinct Fallout4.esm item ids with `count` and `equip`). The client places the
+  `hostile`) and `items` (at most 64 distinct Fallout4.esm item ids with `count` and `equip`). Optional `location` and
+  `destination` are null or exact Fallout4.esm locations (`plugin`, eight-digit `baseid`). Omit both for legacy
+  near-player placement without travel. The client places the
   character once per `creation_key`: a retry answers with the same actor, and `allow_new: false` never places another.
   The result echoes the four ids and adds `rid` (the placed reference, `0x` and eight hex digits), `complete` (every
-  placement step verified) and `repeated` (an earlier placement answered). Only a spawn the open in-game menu forwarded
+  placement step verified) and `repeated` (an earlier placement answered). Current clients also return the registered
+  `runtime_actor_id` UUID. Legacy receipts lacking it cannot prove which actor owns a reusable FF reference. The server
+  confirms only the matching active runtime actor and profile in the requesting load. Only a spawn the open in-game menu forwarded
   may place anyone: `request_id` must be its unused ticket, else `invalid_params`, which also means nothing was placed.
 - `npc.order` (automations, 2026-12-23; flat only, VR never lists it): exactly `playthrough_id`, `session_id`, `request_id`,
   `form_id`, `origin_plugin` and `action`, plus `arguments` for the actions that need them. `move_to` takes `target_form_id`

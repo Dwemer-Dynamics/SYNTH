@@ -389,12 +389,18 @@ void test_menu_creator_spawn_and_timeouts() {
     creator.start(fake, Codec::CreatorAction{2, "spawn", R"({"id":7})"}, wheel);
     CHECK(creator.active() && creator.spawning());
     CHECK(!fake.last_ticket.empty());
-    CHECK(synth::CharacterPlacement::get().consume(fake.last_ticket));
-    CHECK(!synth::CharacterPlacement::get().consume(fake.last_ticket));
+    using Book = synth::CharacterPlacement;
+    auto& book = Book::get();
+    const auto deadline = Book::Clock::now() + MenuCreator::LONG_WAIT;
+    CHECK(book.acquire(fake.last_ticket, deadline) == Book::Admission::accepted);
+    CHECK(book.acquire(fake.last_ticket, deadline) == Book::Admission::invalid);
+    book.grant("simultaneous");
+    CHECK(book.acquire("simultaneous", deadline) == Book::Admission::busy);
 
     // Once the server finishes (after Papyrus placement + finish()), spawning() drops immediately.
     fake.callback(200, R"({"confirmed":true,"actor":"0xFF001234"})");
     CHECK(!creator.spawning());
+    CHECK(!book.owns(fake.last_ticket));
     creator.poll(codec, replies);
     CHECK(replies.size() == 1 && !creator.active());
     const auto parsed = synth::json::parse(replies[0]);
@@ -407,6 +413,7 @@ void test_menu_creator_spawn_and_timeouts() {
     replies.clear();
     fake.accept = false;
     creator.start(fake, Codec::CreatorAction{3, "spawn", R"({"id":8})"}, wheel);
+    CHECK(book.acquire(fake.last_ticket, deadline) == Book::Admission::invalid);
     CHECK(creator.active() && !creator.spawning());
     creator.poll(codec, replies);
     CHECK(replies.size() == 1 && !creator.active());
@@ -418,7 +425,24 @@ void test_menu_creator_spawn_and_timeouts() {
     CHECK(creator.spawning());
     creator.back();
     CHECK(!creator.active() && !creator.spawning());
-    synth::CharacterPlacement::get().reset();
+    CHECK(book.acquire(fake.last_ticket, deadline) == Book::Admission::invalid);
+
+    // Revocation also stops a queued script. An issued PlaceAtMe keeps its late receipt for retry.
+    book.grant("before");
+    CHECK(book.acquire("before", deadline) == Book::Admission::accepted);
+    const auto before = book.begin("key");
+    book.cancelPending();
+    CHECK(before && !book.claimPlacement(*before));
+    book.grant("after");
+    CHECK(book.acquire("after", deadline) == Book::Admission::accepted);
+    const auto after = book.begin("key");
+    CHECK(after && book.claimPlacement(*after));
+    book.cancelPending();
+    book.grant("retry");
+    CHECK(book.acquire("retry", deadline) == Book::Admission::busy);
+    book.finished(*after, 0xFF009900);
+    CHECK(book.placed("key") == 0xFF009900);
+    book.reset();
 }
 
 void test_interact_large_inventory_serialization() {

@@ -55,8 +55,8 @@ final class CharacterCreation extends AbstractCharacterCreation
         CharacterCreationDao::current()->release($key, $revision);
     }
 
-    public static function bind(string $key, string $rid, string $sessionId): bool
+    public static function bind(string $key, string $rid, string $sessionId, ?string $actorId): bool
     {
-        return CharacterCreationDao::current()->bind($key, $rid, $sessionId);
+        return CharacterCreationDao::current()->bind($key, $rid, $sessionId, $actorId);
     }
 }

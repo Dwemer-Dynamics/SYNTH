@@ -8,13 +8,17 @@ Flat only. The menu's `creator` action (payload as JSON text, under 32 KiB) goes
 network lane. `character.spawn` places a SYNTH.esp Create Character base (`build_gameplay.py`, 0xD00 on, three per catalog
 face: normal, protected, essential, Traits only from the Fallout4.esm donor) through `SYNTHWait.CreateCharacterAtMarker`
 (PlaceAtMe at the selected marker or the player), then checks the placement, names and equips the actor and asks for
-runtime-actor registration. Travel To follows disposition and reports combat refusal or unconfirmed pathing as partial. Retry reuses the first outcome
+runtime-actor registration. The receipt includes the client-minted runtime actor UUID. Confirmation requires the
+active registration for that UUID, profile and reference in the requesting load. Older clients can still place a
+character near the player but their receipts alone cannot confirm registration. Travel To follows disposition and
+reports combat refusal or unconfirmed pathing as partial. Back, lost focus and halt revoke outstanding grants.
+An issued placement retains its key for a late answer. Retry reuses the first outcome
 (`fallout/flat/FlatCharacterSpawn`). The tile shows only while the session offers the method and
 SYNTH.esp has the bases. Needs SYNTH.esp and SYNTHWait.pex rebuilt at packaging.
 
 Verify in game: the base's face and body come from the donor (presets are character-creation faces); the Traits voice type
-of a preset donor is the player's; Papyrus runs while the Prisma menu is open (if not, the placement answers after the menu
-closes and Retry Spawn confirms it); the placed actor registers as a runtime actor linked to the created profile.
+of a preset donor is the player's. Check that the script runs while the menu is open, that closing it stops queued
+work and that the placed actor registers as a runtime actor linked to the created profile.
 
 ## Optional VR journal
 

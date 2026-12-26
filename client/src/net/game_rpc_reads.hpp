@@ -96,7 +96,8 @@ template <class Value, class Capture>
 [[nodiscard]] std::pair<GameReadStatus, Value> run_on_game_thread(runtime::GameThreadDispatcher& dispatcher,
                                                                  core::RuntimeGeneration generation,
                                                                  const std::function<bool()>& stopping,
-                                                                 std::chrono::milliseconds deadline, Capture capture) {
+                                                                 std::chrono::milliseconds deadline, Capture capture,
+                                                                 std::string creatorTicket = {}) {
     const auto started = std::chrono::steady_clock::now();
     // Answer a little before the server's own deadline so the response is not dropped as late.
     const auto margin = std::min(std::chrono::milliseconds{50}, deadline / 10);
@@ -104,12 +105,19 @@ template <class Value, class Capture>
     if (stopping && stopping()) return {GameReadStatus::failed, Value{}};
     auto promise = std::make_shared<std::promise<Value>>();
     auto future = promise->get_future();
+    // A creator callback can mutate the world. Either cancel it before it starts, or collect its
+    // synchronous dispatch receipt. No game thread ever waits here for a script to return.
+    auto pending = creatorTicket.empty() ? nullptr : std::make_shared<std::atomic_bool>(true);
     runtime::DispatchResult dispatch{};
     try {
-        dispatch = dispatcher.try_enqueue(generation, [promise, capture = std::move(capture)](runtime::IFalloutRuntime& fallout) {
+        dispatch = dispatcher.try_enqueue(generation, [promise, capture = std::move(capture), pending, until, stopping,
+                                                       ticket = std::move(creatorTicket)](runtime::IFalloutRuntime& fallout) {
             Value captured{};
             try {
-                captured = capture(fallout);
+                if (!pending || (pending->exchange(false) && !(stopping && stopping()) &&
+                                 CharacterPlacement::get().owns(ticket) && std::chrono::steady_clock::now() < until)) {
+                    captured = capture(fallout);
+                }
             } catch (...) {
                 captured = Value{};
             }
@@ -121,8 +129,11 @@ template <class Value, class Capture>
     if (dispatch == runtime::DispatchResult::saturated) return {GameReadStatus::busy, Value{}};
     if (dispatch != runtime::DispatchResult::accepted) return {GameReadStatus::failed, Value{}};
     while (future.wait_for(std::chrono::milliseconds{10}) != std::future_status::ready) {
-        if (stopping && stopping()) return {GameReadStatus::failed, Value{}};
-        if (std::chrono::steady_clock::now() >= until) return {GameReadStatus::busy, Value{}};
+        const bool stop = stopping && stopping();
+        if (stop || std::chrono::steady_clock::now() >= until) {
+            if (pending && !pending->exchange(false)) continue;
+            return {stop ? GameReadStatus::failed : GameReadStatus::busy, Value{}};
+        }
     }
     return {GameReadStatus::ok, future.get()};
 }
@@ -265,36 +276,32 @@ struct CharacterSpawner final {
                                                                  std::function<bool()> stopping) {
     CharacterSpawner spawner;
     spawner.start = [&dispatcher, generation, stopping](CharacterPlacement::Request request, std::chrono::milliseconds deadline) {
-        // A start the game thread reaches after this thread stopped waiting places no one: the server was told busy.
-        const auto until = std::chrono::steady_clock::now() + deadline - std::min(std::chrono::milliseconds{50}, deadline / 10);
+        const auto ticket = request.requestId;
         auto [status, start] = game_rpc_detail::run_on_game_thread<std::optional<CharacterPlacement::Start>>(
-            dispatcher, generation(), stopping, deadline, [request = std::move(request), until](runtime::IFalloutRuntime& fallout) {
-                if (std::chrono::steady_clock::now() >= until) return std::optional<CharacterPlacement::Start>{};
+            dispatcher, generation(), stopping, deadline, [request = std::move(request)](runtime::IFalloutRuntime& fallout) {
                 return std::optional<CharacterPlacement::Start>{fallout.start_character_spawn(request)};
-            });
+            }, ticket);
         return std::pair{status, start.value_or(CharacterPlacement::Start{0, {}, "failed"})};
     };
     spawner.finish = [&dispatcher, generation, stopping](CharacterPlacement::Request request, std::uint32_t actor, bool repeated,
                                                          std::chrono::milliseconds deadline) {
-        const auto until = std::chrono::steady_clock::now() + deadline;
+        const auto ticket = request.requestId;
         return game_rpc_detail::run_on_game_thread<std::optional<CharacterPlacement::Receipt>>(
             dispatcher, generation(), stopping, deadline,
-            [request = std::move(request), actor, repeated, until](runtime::IFalloutRuntime& fallout) {
-                if (std::chrono::steady_clock::now() >= until) return std::optional<CharacterPlacement::Receipt>{};
+            [request = std::move(request), actor, repeated](runtime::IFalloutRuntime& fallout) {
                 return fallout.finish_character_spawn(request, actor, repeated);
-            });
+            }, ticket);
     };
     spawner.start_travel = [&dispatcher, generation, stopping](const CharacterPlacement::Request& request, std::uint32_t actor,
                                                                std::chrono::milliseconds deadline) {
-        const auto until = std::chrono::steady_clock::now() + deadline;
         return game_rpc_detail::run_on_game_thread<std::optional<std::string>>(
             dispatcher, generation(), stopping, deadline,
-            [actor, key = request.creationKey, destination = request.destination, until](runtime::IFalloutRuntime& fallout) {
-                if (!destination || std::chrono::steady_clock::now() >= until || CharacterPlacement::get().placed(key) != actor) {
+            [actor, key = request.creationKey, destination = request.destination](runtime::IFalloutRuntime& fallout) {
+                if (!destination || CharacterPlacement::get().placed(key) != actor) {
                     return std::optional<std::string>{};
                 }
                 return fallout.start_character_travel(actor, *destination);
-            });
+            }, request.requestId);
     };
     return spawner;
 }
@@ -1172,19 +1179,28 @@ namespace game_rpc_detail {
                                                                                      std::chrono::milliseconds deadline) {
             const auto until = std::chrono::steady_clock::now() + deadline - std::min(std::chrono::milliseconds{50}, deadline / 10);
             auto request = character_spawn_request(params, session);
-            if (!request || !CharacterPlacement::get().consume(request->requestId)) return RpcResult::failure("invalid_params");
+            if (!request) return RpcResult::failure("invalid_params");
+            auto& book = CharacterPlacement::get();
+            const auto admission = book.acquire(request->requestId, until);
+            if (admission == CharacterPlacement::Admission::invalid) return RpcResult::failure("invalid_params");
+            if (admission == CharacterPlacement::Admission::busy) return RpcResult::failure("busy");
+            struct Release {
+                const std::string& ticket;
+                ~Release() { CharacterPlacement::get().revoke(ticket); }
+            } release{request->requestId};
+            const auto live = [&] { return book.owns(request->requestId); };
             const auto [status, start] = spawn.start(*request, deadline);
             if (status != GameReadStatus::ok) return read_failure(status);
             if (!start.error.empty()) return RpcResult::failure(start.error);
             std::uint32_t actor = start.existing;
             const bool repeated = actor != 0;
-            while (!actor && std::chrono::steady_clock::now() < until) {
+            while (!actor && live()) {
                 const auto answer = CharacterPlacement::get().result(start.ticket);
                 if (answer && !*answer) return RpcResult::failure("failed");
                 if (answer) actor = *answer;
                 else std::this_thread::sleep_for(std::chrono::milliseconds{10});
             }
-            if (!actor) return RpcResult::failure("failed");
+            if (!actor || !live()) return RpcResult::failure("failed");
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
             if (left <= std::chrono::milliseconds{0}) return RpcResult::failure("failed");
             const auto [finished, receipt] = spawn.finish(*request, actor, repeated, left);
@@ -1193,8 +1209,8 @@ namespace game_rpc_detail {
             const bool async_steps = !receipt->dispositionTicket.empty() || receipt->requestTravel;
             if (!receipt->dispositionTicket.empty()) {
                 std::optional<bool> disposition;
-                while (std::chrono::steady_clock::now() < until) {
-                    disposition = CharacterPlacement::get().stepResult(receipt->dispositionTicket);
+                while (live()) {
+                    disposition = book.stepResult(receipt->dispositionTicket);
                     if (disposition) break;
                     std::this_thread::sleep_for(std::chrono::milliseconds{10});
                 }
@@ -1204,10 +1220,10 @@ namespace game_rpc_detail {
             if (receipt->requestTravel) {
                 std::optional<NpcTravel::Result> travel;
                 const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
-                if (spawn.start_travel && remaining > std::chrono::milliseconds{0}) {
+                if (spawn.start_travel && live() && remaining > std::chrono::milliseconds{0}) {
                     const auto [travel_status, ticket] = spawn.start_travel(*request, receipt->actor, remaining);
                     if (travel_status == GameReadStatus::ok && ticket && !ticket->empty()) {
-                        while (std::chrono::steady_clock::now() < until) {
+                        while (live()) {
                             travel = NpcTravel::get().result(*ticket);
                             if (travel) break;
                             std::this_thread::sleep_for(std::chrono::milliseconds{10});
@@ -1218,11 +1234,12 @@ namespace game_rpc_detail {
                 complete &= travel && travel->outcome == NpcTravel::Outcome::DONE;
             }
             if (async_steps) {
-                CharacterPlacement::get().recordCompletion(request->creationKey, receipt->actor, complete);
+                book.recordCompletion(request->creationKey, receipt->actor, complete);
             }
             json::Value::Object result;
             for (const auto* key : {"playthrough_id", "session_id", "request_id", "creation_key"}) result.emplace_back(key, *params.find(key));
             result.emplace_back("rid", hex_form(receipt->actor));
+            if (!receipt->runtimeId.empty()) result.emplace_back("runtime_actor_id", receipt->runtimeId);
             result.emplace_back("complete", complete);
             result.emplace_back("repeated", repeated);
             return RpcResult::success(json::Value{std::move(result)});

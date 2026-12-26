@@ -116,6 +116,7 @@
         command('creator', {operation, payload: JSON.stringify(payload)}, ticket);
         return session && !disconnected && !pendingClose ? ticket : 0;
     }, () => {
+        command('creatorBack');
         byId('open-creator')?.focus();
     });
     // Close, Settings and Player leave Create Character too: ask before discarding a draft, then retire it.
@@ -126,6 +127,7 @@
             event.stopImmediatePropagation();
             return;
         }
+        command('creatorBack');
         creator.clear();
     }, true);
     let session = null;

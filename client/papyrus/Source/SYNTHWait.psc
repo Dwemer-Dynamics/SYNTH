@@ -761,7 +761,7 @@ Function FinishedCreationStep(String ticket, Bool ok) Global Native
 Function CreateCharacterAtMarker(String ticket, Int baseId, Int startMarkerId) Global
     Actor player = Game.GetPlayer()
     ActorBase base = Game.GetForm(baseId) as ActorBase
-    If !base || !player || player.IsInCombat() || !CurrentCreation(ticket)
+    If !base || !player || player.IsInCombat()
         FinishedCreation(ticket, 0)
         Return
     EndIf
@@ -773,7 +773,8 @@ Function CreateCharacterAtMarker(String ticket, Int baseId, Int startMarkerId) G
             Return
         EndIf
     EndIf
-    If !CurrentCreation(ticket)
+    If player.IsInCombat() || !CurrentCreation(ticket)
+        FinishedCreation(ticket, 0)
         Return
     EndIf
     Actor created = anchor.PlaceAtMe(base, 1, True, False, False) as Actor
@@ -789,12 +790,12 @@ Function TravelCreatedCharacter(String ticket, Int actorId, Int markerId) Global
     Actor subject = Game.GetForm(actorId) as Actor
     ObjectReference spot = Game.GetForm(markerId) as ObjectReference
     Actor player = Game.GetPlayer()
-    If !subject || !spot || spot.IsDisabled() || !player || player.IsInCombat() || subject.IsDead() || subject.IsDisabled() || subject.IsInCombat() || !CurrentTravel(ticket)
+    If !subject || !spot || spot.IsDisabled() || !player || player.IsInCombat() || subject.IsDead() || subject.IsDisabled() || subject.IsInCombat() || !CurrentTravel(ticket) || !CurrentCreationStep(ticket)
         FinishedTravel(ticket, 1, 0)
         Return
     EndIf
     Bool reached = subject.PathToReference(spot, 0.5)
-    If !CurrentTravel(ticket)
+    If !CurrentTravel(ticket) || !CurrentCreationStep(ticket)
         Return
     EndIf
     subject.EvaluatePackage(False)
@@ -817,7 +818,13 @@ Function SetCharacterDispositionByFormIds(String ticket, Int actorId, Int dispos
         FinishedCreationStep(ticket, created.GetRelationshipRank(player) == 1)
     ElseIf disposition == 2
         created.SetRelationshipRank(player, -4)
+        If !CurrentCreationStep(ticket)
+            Return
+        EndIf
         created.SetValue(Game.GetAggressionAV(), 1)
+        If !CurrentCreationStep(ticket)
+            Return
+        EndIf
         created.StartCombat(player, False)
         FinishedCreationStep(ticket, created.GetRelationshipRank(player) == -4 && created.IsInCombat())
     Else

@@ -59,6 +59,7 @@ bool open_item_npc(const core::RuntimeSnapshot&, const core::CancellationToken& 
 std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit, Capture, bool move_blocked = false);
 bool active() noexcept;
 bool is_focused() noexcept;
+bool creator_focused() noexcept;
 ActiveView active_view() noexcept;
 bool captures_input() noexcept;
 void close() noexcept;
@@ -102,6 +103,7 @@ inline bool open_item_npc(const core::RuntimeSnapshot&, const core::Cancellation
 inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit, Capture, bool = false) { return {}; }
 inline bool active() noexcept { return false; }
 inline bool is_focused() noexcept { return false; }
+inline bool creator_focused() noexcept { return false; }
 inline ActiveView active_view() noexcept { return ActiveView::none; }
 inline bool captures_input() noexcept { return false; }
 inline void close() noexcept {}
