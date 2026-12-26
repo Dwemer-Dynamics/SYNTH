@@ -29,6 +29,7 @@ class MenuCreator final {
         Action action;
         std::shared_ptr<Result> result;
         Clock::time_point deadline;
+        std::string grant;
     };
     std::vector<Pending> pending_;
     core::MenuBridge::Opening wheel_{};
@@ -54,6 +55,7 @@ public:
     }
 
     void back() {
+        for (const auto& item : pending_) if (!item.grant.empty()) CharacterPlacement::get().revoke(item.grant);
         pending_.clear();
         wheel_ = {};
     }
@@ -72,22 +74,25 @@ public:
     template<class Owner>
     void start(Owner& owner, Action action, core::MenuBridge::Opening argWheel) {
         if (argWheel != wheel_) {
-            pending_.clear();
+            back();
             wheel_ = argWheel;
         }
         auto result = std::make_shared<Result>();
         auto id = ticket();
         const auto timeout = wait_for(action.operation);
-        if (action.operation == "spawn") CharacterPlacement::get().grant(id);
+        const auto grant = action.operation == "spawn" ? id : std::string{};
+        if (!grant.empty()) CharacterPlacement::get().grant(grant);
         if (pending_.size() >= MAX_PENDING ||
-            !owner.creator_request(std::move(id), action.operation, action.payload, [slot = result](int argStatus, std::string argBody) {
+            !owner.creator_request(std::move(id), action.operation, action.payload, [slot = result, grant](int argStatus, std::string argBody) {
+                if (!grant.empty()) CharacterPlacement::get().revoke(grant);
                 slot->status = argStatus;
                 slot->body = std::move(argBody);
                 slot->done.store(true, std::memory_order_release);
             })) {
+            if (!grant.empty()) CharacterPlacement::get().revoke(grant);
             result->done.store(true, std::memory_order_release);
         }
-        pending_.push_back({std::move(action), std::move(result), Clock::now() + timeout});
+        pending_.push_back({std::move(action), std::move(result), Clock::now() + timeout, grant});
     }
 
     // Answers every finished or expired request of the current opening.
@@ -101,6 +106,7 @@ public:
         std::erase_if(pending_, [&](Pending& item) {
             const bool done = item.result->done.load(std::memory_order_acquire);
             if (!done && now < item.deadline) return false;
+            if (!item.grant.empty()) CharacterPlacement::get().revoke(item.grant);
             json::Value body{nullptr};
             const int status = done ? item.result->status : 0;
             if (done && status >= 200 && status < 500) {

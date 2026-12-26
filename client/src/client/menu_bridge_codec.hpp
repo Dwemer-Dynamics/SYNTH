@@ -478,6 +478,12 @@ public:
                 event.voice = VoiceRequest{allowed_.voice_ticket, action == "voiceCancel"};
                 return event;
             }
+            if (action == "creatorBack" && count == 7 && allowed_.character_creator) {
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.creator = CreatorAction{request, "back", {}};
+                return event;
+            }
             if (action == "creator" && count == 9 && allowed_.character_creator) {
                 static constexpr std::string_view operations[] = {"list", "state", "catalog", "generate", "generate_status",
                                                                   "create", "save", "spawn"};

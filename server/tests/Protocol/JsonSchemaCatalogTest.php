@@ -2494,7 +2494,7 @@ PHP;
         }
 
         // 9. rpc-frame.schema.json: bgl.encounter.{observe,apply,loot} methods, params & results
-        $this->assertSame(9, $rpcFrame['oneOf'][2]['properties']['params']['maxProperties'] ?? null);
+        $this->assertSame(10, $rpcFrame['oneOf'][2]['properties']['params']['maxProperties'] ?? null);
         foreach (['bgl.encounter.observe', 'bgl.encounter.apply', 'bgl.encounter.loot'] as $method) {
             $this->assertContains($method, $rpcFrame['$defs']['method']['enum'] ?? []);
             $this->assertArrayHasKey($method, $rpcFrame['$defs']['params'] ?? []);

@@ -117,7 +117,7 @@ struct RpcHelloAck final {};
         const auto* deadline_number = std::get_if<std::uint64_t>(&deadline->storage());
         if (!id_number || *id_number < 1 || *id_number > 4'294'967'295ULL) return std::nullopt;
         if (!deadline_number || *deadline_number < 100 || *deadline_number > 10'000) return std::nullopt;
-        if (!is_rpc_method(method->as_string()) || params->as_object().size() > 9) return std::nullopt;
+        if (!is_rpc_method(method->as_string()) || params->as_object().size() > 10) return std::nullopt;
         return RpcRequest{static_cast<std::uint32_t>(*id_number), method->as_string(), *params,
                           static_cast<std::uint32_t>(*deadline_number)};
     } catch (...) {

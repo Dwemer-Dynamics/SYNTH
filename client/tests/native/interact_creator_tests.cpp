@@ -5,6 +5,8 @@
 #include "core/snapshot.hpp"
 #include "fallout/flat/flat_interact_recipe.hpp"
 #include "features/npcs/CharacterPlacement.h"
+#include "net/game_rpc.hpp"
+#include "net/game_rpc_reads.hpp"
 #include "protocol/json.hpp"
 
 #include <array>
@@ -371,28 +373,34 @@ void test_menu_creator_spawn_and_timeouts() {
     const auto wheel = codec.opening();
 
     MenuCreator creator;
-    FakeCreatorOwner fake;
+    FakeCreatorOwner owner;
     CHECK(!creator.active() && !creator.spawning());
 
     // Non-spawn request does not mark spawning().
-    creator.start(fake, Codec::CreatorAction{1, "list", "{}"}, wheel);
+    creator.start(owner, Codec::CreatorAction{1, "list", "{}"}, wheel);
     CHECK(creator.active() && !creator.spawning());
-    fake.callback(200, R"({"profiles":[]})");
+    owner.callback(200, R"({"profiles":[]})");
     std::vector<std::string> replies;
     creator.poll(codec, replies);
     CHECK(replies.size() == 1 && !creator.active() && !creator.spawning());
 
     // Spawn request grants a one-use CharacterPlacement ticket and marks spawning() true until completed.
     replies.clear();
-    creator.start(fake, Codec::CreatorAction{2, "spawn", R"({"id":7})"}, wheel);
+    creator.start(owner, Codec::CreatorAction{2, "spawn", R"({"id":7})"}, wheel);
     CHECK(creator.active() && creator.spawning());
-    CHECK(!fake.last_ticket.empty());
-    CHECK(synth::CharacterPlacement::get().consume(fake.last_ticket));
-    CHECK(!synth::CharacterPlacement::get().consume(fake.last_ticket));
+    CHECK(!owner.last_ticket.empty());
+    using Book = synth::CharacterPlacement;
+    auto& book = Book::get();
+    const auto deadline = Book::Clock::now() + MenuCreator::LONG_WAIT;
+    CHECK(book.acquire(owner.last_ticket, deadline) == Book::Admission::accepted);
+    CHECK(book.acquire(owner.last_ticket, deadline) == Book::Admission::invalid);
+    book.grant("simultaneous");
+    CHECK(book.acquire("simultaneous", deadline) == Book::Admission::busy);
 
     // Once the server finishes (after Papyrus placement + finish()), spawning() drops immediately.
-    fake.callback(200, R"({"confirmed":true,"actor":"0xFF001234"})");
+    owner.callback(200, R"({"confirmed":true,"actor":"0xFF001234"})");
     CHECK(!creator.spawning());
+    CHECK(!book.owns(owner.last_ticket));
     creator.poll(codec, replies);
     CHECK(replies.size() == 1 && !creator.active());
     const auto parsed = synth::json::parse(replies[0]);
@@ -403,20 +411,38 @@ void test_menu_creator_spawn_and_timeouts() {
 
     // Rejected spawn never holds spawning() open and answers immediately with status 0.
     replies.clear();
-    fake.accept = false;
-    creator.start(fake, Codec::CreatorAction{3, "spawn", R"({"id":8})"}, wheel);
+    owner.accept = false;
+    creator.start(owner, Codec::CreatorAction{3, "spawn", R"({"id":8})"}, wheel);
+    CHECK(book.acquire(owner.last_ticket, deadline) == Book::Admission::invalid);
     CHECK(creator.active() && !creator.spawning());
     creator.poll(codec, replies);
     CHECK(replies.size() == 1 && !creator.active());
     CHECK(synth::json::parse(replies[0]).find("status")->as_uint64() == 0);
 
     // Closing / back() clears spawning() cleanly.
-    fake.accept = true;
-    creator.start(fake, Codec::CreatorAction{4, "spawn", R"({"id":9})"}, wheel);
+    owner.accept = true;
+    creator.start(owner, Codec::CreatorAction{4, "spawn", R"({"id":9})"}, wheel);
     CHECK(creator.spawning());
     creator.back();
     CHECK(!creator.active() && !creator.spawning());
-    synth::CharacterPlacement::get().reset();
+    CHECK(book.acquire(owner.last_ticket, deadline) == Book::Admission::invalid);
+
+    // Revocation also stops a queued script. An issued PlaceAtMe keeps its late receipt for retry.
+    book.grant("before");
+    CHECK(book.acquire("before", deadline) == Book::Admission::accepted);
+    const auto before = book.begin("key");
+    book.cancelPending();
+    CHECK(before && !book.claimPlacement(*before));
+    book.grant("after");
+    CHECK(book.acquire("after", deadline) == Book::Admission::accepted);
+    const auto after = book.begin("key");
+    CHECK(after && book.claimPlacement(*after));
+    book.cancelPending();
+    book.grant("retry");
+    CHECK(book.acquire("retry", deadline) == Book::Admission::busy);
+    book.finished(*after, 0xFF009900);
+    CHECK(book.placed("key") == 0xFF009900);
+    book.reset();
 }
 
 void test_interact_large_inventory_serialization() {
@@ -572,6 +598,248 @@ void test_interact_recipe_wire_three_restore_effects() {
           (*chain)[2].needs == (std::vector<std::size_t>{0, 1}));
 }
 
+void test_character_spawn_rpc_fields_and_marker_validation() {
+    using synth::CharacterPlacement;
+    using synth::NpcTravel;
+    using synth::transport::GameReadStatus;
+    using synth::transport::GameRpcReads;
+    using synth::transport::RpcRequest;
+    using synth::transport::game_rpc_methods;
+    using synth::transport::parse_rpc_frame;
+    using synth::transport::game_rpc_detail::character_spawn_request;
+
+    const std::string session = "session:flat:7f3a";
+    const std::string req_id = "3f2a9c1e-5b7d-4e8f-9a10-2b3c4d5e6f70";
+
+    // 1. Legacy 8-key frame without location/destination remains valid.
+    {
+        const std::string frame =
+            R"({"schema":"synth.rpc.v1","type":"request","id":31,"method":"character.spawn","params":{)"
+            R"("playthrough_id":"playthrough-7f3a","session_id":"session:flat:7f3a",)"
+            R"("request_id":"3f2a9c1e-5b7d-4e8f-9a10-2b3c4d5e6f70","creation_key":"8d1e2f30-4a5b-4c6d-8e7f-90a1b2c3d4e5",)"
+            R"("name":"Mags Kowalski","allow_new":true,)"
+            R"("character":{"face":"18B5F7","race":"human","sex":"female","protection":"normal","disposition":"friendly"},)"
+            R"("items":[{"id":"0E7475","count":1,"equip":true}]},"deadline_ms":6000})";
+        const auto parsed = parse_rpc_frame(frame);
+        CHECK(parsed.has_value() && std::holds_alternative<RpcRequest>(*parsed));
+        const auto& rpc = std::get<RpcRequest>(*parsed);
+        const auto req = character_spawn_request(rpc.params, session);
+        CHECK(req.has_value());
+        CHECK(!req->location.has_value());
+        CHECK(!req->destination.has_value());
+    }
+
+    // 2. Full 10-key frame with exact {plugin, baseid} location & destination passes parse_rpc_frame and parser.
+    {
+        const std::string frame =
+            R"({"schema":"synth.rpc.v1","type":"request","id":32,"method":"character.spawn","params":{)"
+            R"("playthrough_id":"playthrough-7f3a","session_id":"session:flat:7f3a",)"
+            R"("request_id":"3f2a9c1e-5b7d-4e8f-9a10-2b3c4d5e6f70","creation_key":"8d1e2f30-4a5b-4c6d-8e7f-90a1b2c3d4e5",)"
+            R"("name":"Mags Kowalski","allow_new":true,)"
+            R"("character":{"face":"18B5F7","race":"human","sex":"female","protection":"normal","disposition":"friendly"},)"
+            R"("items":[{"id":"0E7475","count":1,"equip":true}],)"
+            R"("location":{"plugin":"Fallout4.esm","baseid":"00002CEF"},)"
+            R"("destination":{"plugin":"Fallout4.esm","baseid":"0000395C"}},"deadline_ms":6000})";
+        const auto parsed = parse_rpc_frame(frame);
+        CHECK(parsed.has_value() && std::holds_alternative<RpcRequest>(*parsed));
+        const auto& rpc = std::get<RpcRequest>(*parsed);
+        const auto req = character_spawn_request(rpc.params, session);
+        CHECK(req.has_value());
+        CHECK(req->location.has_value() && req->location->isFormRef());
+        CHECK(req->location->plugin == "Fallout4.esm" && req->location->localFormId == 0x002CEF);
+        CHECK(req->destination.has_value() && req->destination->isFormRef());
+        CHECK(req->destination->plugin == "Fallout4.esm" && req->destination->localFormId == 0x00395C);
+    }
+
+    // 3. Explicit nulls for location/destination parse cleanly.
+    {
+        const std::string frame =
+            R"({"schema":"synth.rpc.v1","type":"request","id":33,"method":"character.spawn","params":{)"
+            R"("playthrough_id":"playthrough-7f3a","session_id":"session:flat:7f3a",)"
+            R"("request_id":"3f2a9c1e-5b7d-4e8f-9a10-2b3c4d5e6f70","creation_key":"8d1e2f30-4a5b-4c6d-8e7f-90a1b2c3d4e5",)"
+            R"("name":"Mags Kowalski","allow_new":true,)"
+            R"("character":{"face":"18B5F7","race":"human","sex":"female","protection":"normal","disposition":"friendly"},)"
+            R"("items":[],"location":null,"destination":null},"deadline_ms":6000})";
+        const auto parsed = parse_rpc_frame(frame);
+        CHECK(parsed.has_value() && std::holds_alternative<RpcRequest>(*parsed));
+        const auto req = character_spawn_request(std::get<RpcRequest>(*parsed).params, session);
+        CHECK(req.has_value());
+        CHECK(!req->location.has_value());
+        CHECK(!req->destination.has_value());
+    }
+
+    // 4. Invalid location, destination, wire slugs, background, and unknown keys are strictly rejected.
+    const std::string base_prefix =
+        R"({"playthrough_id":"playthrough-7f3a","session_id":"session:flat:7f3a",)"
+        R"("request_id":"3f2a9c1e-5b7d-4e8f-9a10-2b3c4d5e6f70","creation_key":"8d1e2f30-4a5b-4c6d-8e7f-90a1b2c3d4e5",)"
+        R"("name":"Mags Kowalski","allow_new":true,)"
+        R"("character":{"face":"18B5F7","race":"human","sex":"female","protection":"normal","disposition":"hostile"},"items":[])";
+    const std::array<std::string, 11> bad_tails{{
+        R"(,"location":{"plugin":"Fallout4.esm","baseid":"00000000"}})",
+        R"(,"location":{"plugin":"Fallout4.esm","baseid":"01002CEF"}})",
+        R"(,"location":{"plugin":"../bad.esm","baseid":"00002CEF"}})",
+        R"(,"location":{"plugin":"Fallout4.esm","baseid":"00002cef"}})",
+        R"(,"location":{"plugin":"Fallout4.esm","baseid":"00002CEF","extra":1}})",
+        R"(,"location":"sanctuary_hills"})",
+        R"(,"destination":{"plugin":"SYNTH.esp","baseid":"00002CEF"}})",
+        R"(,"destination":"diamond_city"})",
+        R"(,"destination":""})",
+        R"(,"background":true})",
+        R"(,"extra_key":true})",
+    }};
+    for (const auto& tail : bad_tails) {
+        const auto val = synth::json::parse(base_prefix + tail);
+        CHECK(!character_spawn_request(val, session).has_value());
+    }
+
+    // 5. End-to-end ordered placement: Start Location -> Disposition -> Travel To (awaited real results) + Retry Spawn preserves failure.
+    {
+        CharacterPlacement::get().reset();
+        NpcTravel::get().reset();
+        std::vector<std::string> order;
+        bool refuse_marker = false;
+        std::optional<std::int32_t> travel_code = NpcTravel::SCRIPT_DONE;
+        std::optional<bool> disposition_ok = true;
+
+        GameRpcReads reads;
+        reads.session_id = session;
+        reads.spawn.start = [&](CharacterPlacement::Request req, std::chrono::milliseconds)
+            -> std::pair<GameReadStatus, CharacterPlacement::Start> {
+            order.push_back("start");
+            if (const auto existing = CharacterPlacement::get().placed(req.creationKey); existing != 0) {
+                return {GameReadStatus::ok, {existing, {}, {}}};
+            }
+            if (refuse_marker) return {GameReadStatus::ok, {0, {}, "invalid_params"}};
+            auto ticket = CharacterPlacement::get().begin(req.creationKey);
+            CHECK(ticket.has_value());
+            CharacterPlacement::get().finished(*ticket, 0xFF001234);
+            return {GameReadStatus::ok, {0, std::move(*ticket), {}}};
+        };
+        reads.spawn.finish = [&](CharacterPlacement::Request req, std::uint32_t actor, bool, std::chrono::milliseconds)
+            -> std::pair<GameReadStatus, std::optional<CharacterPlacement::Receipt>> {
+            order.push_back("finish");
+            if (const auto done = CharacterPlacement::get().claimCompletion(req.creationKey)) {
+                return {GameReadStatus::ok, CharacterPlacement::Receipt{actor, *done, {}, false}};
+            }
+            CHECK(req.disposition != CharacterPlacement::Disposition::NEUTRAL);
+            order.push_back("disposition");
+            auto step = CharacterPlacement::get().beginStep();
+            CHECK(step.has_value());
+            if (disposition_ok) CharacterPlacement::get().finishStep(*step, *disposition_ok);
+            return {GameReadStatus::ok, CharacterPlacement::Receipt{actor, true, *step, req.destination.has_value()}};
+        };
+        reads.spawn.start_travel = [&](const CharacterPlacement::Request& req, std::uint32_t actor, std::chrono::milliseconds)
+            -> std::pair<GameReadStatus, std::optional<std::string>> {
+            order.push_back("travel_start");
+            CHECK(req.destination.has_value());
+            if (req.disposition == CharacterPlacement::Disposition::HOSTILE) return {GameReadStatus::ok, std::nullopt};
+            auto ticket = NpcTravel::get().begin(actor, NpcTravel::Action::PLACE);
+            CHECK(ticket.has_value());
+            if (travel_code) NpcTravel::get().finished(*ticket, *travel_code, 0);
+            return {GameReadStatus::ok, std::move(ticket)};
+        };
+
+        const auto table = game_rpc_methods({"0.1.0", "flat", "1.11.240"}, std::move(reads));
+        const auto params = synth::json::parse(
+            base_prefix +
+            R"(,"location":{"plugin":"Fallout4.esm","baseid":"0001F228"},"destination":{"plugin":"Fallout4.esm","baseid":"00002CEF"}})");
+
+        // 5a. Marker missing -> refused before placing anything.
+        refuse_marker = true;
+        CharacterPlacement::get().grant(req_id);
+        const auto refused = table.handle("character.spawn", params);
+        CHECK(!refused.ok && refused.error == "invalid_params");
+        CHECK(order == (std::vector<std::string>{"start"}));
+
+        // 5b. Hostile starts combat. Travel refuses before dispatch and the RPC reports a partial placement.
+        refuse_marker = false;
+        travel_code = NpcTravel::SCRIPT_BLOCKED;
+        disposition_ok = true;
+        order.clear();
+        CharacterPlacement::get().grant(req_id);
+        const auto partial = table.handle("character.spawn", params);
+        CHECK(partial.ok);
+        CHECK(partial.result.find("rid")->as_string() == "0xFF001234");
+        CHECK(partial.result.find("complete")->as_bool() == false);
+        CHECK(partial.result.find("repeated")->as_bool() == false);
+        CHECK(order == (std::vector<std::string>{"start", "finish", "disposition", "travel_start"}));
+
+        // 5c. Retry Spawn MUST preserve the first real complete=false (never hide failure as complete=true).
+        order.clear();
+        CharacterPlacement::get().grant(req_id);
+        const auto retried = table.handle("character.spawn", params);
+        CHECK(retried.ok);
+        CHECK(retried.result.find("rid")->as_string() == "0xFF001234");
+        CHECK(retried.result.find("complete")->as_bool() == false);
+        CHECK(retried.result.find("repeated")->as_bool() == true);
+        CHECK(order == (std::vector<std::string>{"start", "finish"}));
+
+        auto friendly_json = synth::json::write(params);
+        friendly_json.replace(friendly_json.find("hostile"), 7, "friendly");
+        const auto friendly = synth::json::parse(friendly_json);
+        for (const bool answered : {false, true}) {
+            CharacterPlacement::get().reset();
+            disposition_ok = answered ? std::optional<bool>{true} : std::nullopt;
+            order.clear();
+            CharacterPlacement::get().grant(req_id);
+            const auto failed = table.handle("character.spawn", friendly, std::chrono::milliseconds{100});
+            CHECK(failed.ok && !failed.result.find("complete")->as_bool());
+            CHECK(order.back() == (answered ? "travel_start" : "disposition"));
+        }
+
+        // 5d. Friendly + Start Location + Travel To succeeds and stays successful on retry.
+        CharacterPlacement::get().reset();
+        NpcTravel::get().reset();
+        travel_code = NpcTravel::SCRIPT_DONE;
+        disposition_ok = true;
+        order.clear();
+        CharacterPlacement::get().grant(req_id);
+        const auto full = table.handle("character.spawn", friendly);
+        CHECK(full.ok);
+        CHECK(full.result.find("complete")->as_bool() == true);
+        CHECK(full.result.find("repeated")->as_bool() == false);
+        CHECK(order == (std::vector<std::string>{"start", "finish", "disposition", "travel_start"}));
+
+        order.clear();
+        CharacterPlacement::get().grant(req_id);
+        const auto full_retry = table.handle("character.spawn", friendly);
+        CHECK(full_retry.ok);
+        CHECK(full_retry.result.find("complete")->as_bool() == true);
+        CHECK(full_retry.result.find("repeated")->as_bool() == true);
+        CHECK(order == (std::vector<std::string>{"start", "finish"}));
+
+        // 5e. Disposition step failure -> complete=false and preserved on retry.
+        CharacterPlacement::get().reset();
+        NpcTravel::get().reset();
+        travel_code = NpcTravel::SCRIPT_DONE;
+        disposition_ok = false;
+        CharacterPlacement::get().grant(req_id);
+        const auto disp_fail = table.handle("character.spawn", friendly);
+        CHECK(disp_fail.ok && disp_fail.result.find("complete")->as_bool() == false);
+        CharacterPlacement::get().grant(req_id);
+        const auto disp_retry = table.handle("character.spawn", friendly);
+        CHECK(disp_retry.ok && disp_retry.result.find("complete")->as_bool() == false &&
+              disp_retry.result.find("repeated")->as_bool() == true);
+
+        // An unanswered travel ticket cannot turn into success on retry.
+        CharacterPlacement::get().reset();
+        NpcTravel::get().reset();
+        travel_code.reset();
+        disposition_ok = true;
+        order.clear();
+        CharacterPlacement::get().grant(req_id);
+        const auto expired = table.handle("character.spawn", friendly, std::chrono::milliseconds{100});
+        CHECK(expired.ok && !expired.result.find("complete")->as_bool());
+        CHECK(order == (std::vector<std::string>{"start", "finish", "disposition", "travel_start"}));
+        CharacterPlacement::get().grant(req_id);
+        const auto after_timeout = table.handle("character.spawn", friendly);
+        CHECK(after_timeout.ok && !after_timeout.result.find("complete")->as_bool() && after_timeout.result.find("repeated")->as_bool());
+
+        CharacterPlacement::get().reset();
+        NpcTravel::get().reset();
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -581,6 +849,7 @@ int main() {
     test_menu_creator_spawn_and_timeouts();
     test_interact_large_inventory_serialization();
     test_interact_recipe_wire_three_restore_effects();
+    test_character_spawn_rpc_fields_and_marker_validation();
     std::cout << "interact-creator tests passed (" << assertions << " assertions)\n";
     return 0;
 }

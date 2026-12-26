@@ -468,8 +468,9 @@ void bind_runtime_to_game_thread() {
                             std::bit_cast<std::int32_t>(actor->GetFormID()), text) == SYNTH_EXTERNAL_ACCEPTED;
     });
     runtime->set_gesture_check_pump(synth::adapters::commonlib::FlatGesture::check);
-    // Create Character (character.spawn): SYNTHWait places the SYNTH.esp base, then the actor is named and given its items.
-    runtime->set_character_spawn_pumps(synth::FlatCharacterSpawn::start, synth::FlatCharacterSpawn::finish);
+    // Create Character places at the start marker, equips, waits for disposition, then requests travel.
+    runtime->set_character_spawn_pumps(synth::FlatCharacterSpawn::start, synth::FlatCharacterSpawn::finish,
+                                       synth::FlatCharacterSpawn::startTravel);
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     runtime->set_position_snapshot_pump(synth::FlatActorPositions::snapshot);
 #endif

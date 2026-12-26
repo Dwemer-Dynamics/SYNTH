@@ -750,33 +750,86 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
     EndIf
 EndFunction
 
-; Create Character (character.spawn, flat): places one SYNTH.esp Create Character base next to the player. The native side
-; already checked the base, the ticket and a calm game; it names the actor and gives the recipe's items once this answers.
-; disposition 0 neutral, 1 friendly (rank 1 toward the player), 2 hostile (rank -4, then combat). Answers the new actor's
-; FormID, or 0 when nothing was placed.
+; Create Character (character.spawn, flat): places one SYNTH.esp Create Character base at the validated start location
+; marker (or next to the player when startMarkerId is 0). The native side names the actor, gives its items, awaits disposition,
+; and then requests travel. Active combat blocks travel and leaves the placement partial.
 Bool Function CurrentCreation(String ticket) Global Native
 Function FinishedCreation(String ticket, Int actorId) Global Native
+Bool Function CurrentCreationStep(String ticket) Global Native
+Function FinishedCreationStep(String ticket, Bool ok) Global Native
 
-Function CreateCharacterByFormIds(String ticket, Int baseId, Int disposition) Global
+Function CreateCharacterAtMarker(String ticket, Int baseId, Int startMarkerId) Global
     Actor player = Game.GetPlayer()
     ActorBase base = Game.GetForm(baseId) as ActorBase
-    If !base || !player || player.IsInCombat() || !CurrentCreation(ticket)
+    If !base || !player || player.IsInCombat()
         FinishedCreation(ticket, 0)
         Return
     EndIf
-    Actor created = player.PlaceAtMe(base, 1, True, False, False) as Actor
+    ObjectReference anchor = player
+    If startMarkerId != 0
+        anchor = Game.GetForm(startMarkerId) as ObjectReference
+        If !anchor || anchor.IsDisabled()
+            FinishedCreation(ticket, 0)
+            Return
+        EndIf
+    EndIf
+    If player.IsInCombat() || !CurrentCreation(ticket)
+        FinishedCreation(ticket, 0)
+        Return
+    EndIf
+    Actor created = anchor.PlaceAtMe(base, 1, True, False, False) as Actor
     If !created
         FinishedCreation(ticket, 0)
         Return
     EndIf
+    FinishedCreation(ticket, created.GetFormID())
+EndFunction
+
+; Dialogue travel acknowledges before walking. Creation must wait for the latent path result.
+Function TravelCreatedCharacter(String ticket, Int actorId, Int markerId) Global
+    Actor subject = Game.GetForm(actorId) as Actor
+    ObjectReference spot = Game.GetForm(markerId) as ObjectReference
+    Actor player = Game.GetPlayer()
+    If !subject || !spot || spot.IsDisabled() || !player || player.IsInCombat() || subject.IsDead() || subject.IsDisabled() || subject.IsInCombat() || !CurrentTravel(ticket) || !CurrentCreationStep(ticket)
+        FinishedTravel(ticket, 1, 0)
+        Return
+    EndIf
+    Bool reached = subject.PathToReference(spot, 0.5)
+    If !CurrentTravel(ticket) || !CurrentCreationStep(ticket)
+        Return
+    EndIf
+    subject.EvaluatePackage(False)
+    If reached
+        FinishedTravel(ticket, 0, 0)
+    Else
+        FinishedTravel(ticket, 1, 0)
+    EndIf
+EndFunction
+
+Function SetCharacterDispositionByFormIds(String ticket, Int actorId, Int disposition) Global
+    Actor created = Game.GetForm(actorId) as Actor
+    Actor player = Game.GetPlayer()
+    If !created || !player || created.IsDead() || created.IsDisabled() || !CurrentCreationStep(ticket)
+        FinishedCreationStep(ticket, False)
+        Return
+    EndIf
     If disposition == 1
         created.SetRelationshipRank(player, 1)
+        FinishedCreationStep(ticket, created.GetRelationshipRank(player) == 1)
     ElseIf disposition == 2
         created.SetRelationshipRank(player, -4)
+        If !CurrentCreationStep(ticket)
+            Return
+        EndIf
         created.SetValue(Game.GetAggressionAV(), 1)
+        If !CurrentCreationStep(ticket)
+            Return
+        EndIf
         created.StartCombat(player, False)
+        FinishedCreationStep(ticket, created.GetRelationshipRank(player) == -4 && created.IsInCombat())
+    Else
+        FinishedCreationStep(ticket, False)
     EndIf
-    FinishedCreation(ticket, created.GetFormID())
 EndFunction
 
 ; Gesture idles (speech.gesture.v1, flat): the native side already checked the speaker is loaded, alive, out of combat,

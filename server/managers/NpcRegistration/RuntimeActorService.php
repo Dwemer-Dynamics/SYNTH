@@ -65,7 +65,7 @@ final class RuntimeActorService
             foreach ($actors as $actor) {
                 $result = $refusal !== null
                     ? self::result('register', 'rejected', $refusal, $actor['runtime_actor_id'])
-                    : $this->transaction(fn (): array => $this->registerOne($playthrough, $actor));
+                    : $this->transaction(fn (): array => $this->registerOne($playthrough, $actor, (string) $event['session_id']));
                 $results[] = $result;
                 // Only a committed new character qualifies. Refresh, re-adoption and refusal never register a new NPC.
                 if ($result['status'] === RegistrationResult::REGISTERED) {
@@ -134,7 +134,7 @@ final class RuntimeActorService
     }
 
     /** One registration inside the caller's transaction. @param array<string, mixed> $actor @return array<string, mixed> */
-    private function registerOne(string $playthrough, array $actor): array
+    private function registerOne(string $playthrough, array $actor, string $sessionId): array
     {
         $id = strtolower((string) $actor['runtime_actor_id']);
         $existing = $this->runtimeActors->find($playthrough, $id);
@@ -146,7 +146,7 @@ final class RuntimeActorService
         if ($holder !== null && strtolower($holder->getRuntimeActorId()) !== $id) {
             $this->runtimeActors->setStatus($playthrough, $holder->getRuntimeActorId(), 'not_in_save');
         }
-        $registered = $this->registration->registerRuntime(['playthrough_id' => $playthrough] + $actor);
+        $registered = $this->registration->registerRuntime(['playthrough_id' => $playthrough] + $actor, $sessionId);
         if (!$registered->isAccepted()) {
             return self::result('register', 'rejected', (string) $registered->reason, $id);
         }

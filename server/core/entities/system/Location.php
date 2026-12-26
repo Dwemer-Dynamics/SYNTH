@@ -85,6 +85,12 @@ final class Location extends AbstractLocation
         return LocationDao::current($db)->allPlacedLocations();
     }
 
+    /** Check the game catalog without hydrating a mapped location in the native panel. */
+    public static function hasGameRef(string $plugin, int $baseid): bool
+    {
+        return LocationDao::current()->refState($plugin, $baseid) !== null;
+    }
+
     /** The place with this plugin-local identity, or null when the catalog has never seen it. */
     public static function findByRef(string $plugin, int $baseid): ?self
     {

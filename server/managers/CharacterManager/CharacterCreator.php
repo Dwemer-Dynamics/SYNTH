@@ -24,6 +24,7 @@ use RuntimeException;
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\CharacterCreation;
 use Synth\Core\Entities\System\CharacterGenerateJob;
+use Synth\Core\Entities\System\Location;
 use Synth\Managers\GameRpc\AdvertisedMethods;
 use Synth\Managers\GameRpc\GameCallFailedException;
 use Synth\Managers\GameRpc\GameNotConnectedException;
@@ -43,7 +44,44 @@ final class CharacterCreator
     public const PURPOSE = 'character_creator_generation';
     public const MAX_ITEMS = 64;
     private const UUID = '/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D';
+    private const LOCATION_BASEID = '/^00(?!000000)[0-9A-F]{6}$/D';
     private const CAPS = '00000F';
+    /** Exact Fallout4.esm BGSLocation base IDs for each curated UI slug (avoids ambiguous name lookup). */
+    private const COMMONWEALTH_LOCATION_BASEIDS = [
+        'sanctuary_hills' => '0001F228',
+        'red_rocket' => '00024FAB',
+        'abernathy_farm' => '0006B4D0',
+        'diamond_city' => '00002CEF',
+        'goodneighbor' => '00022610',
+        'bunker_hill' => '000456FA',
+        'vault_81' => '0002BE8D',
+        'covenant' => '000397DC',
+        'the_castle' => '00066EBA',
+        'starlight_drive_in' => '00024F96',
+        'tenpines_bluff' => '0009B1B4',
+        'graygarden' => '000482CF',
+        'oberland_station' => '0009B1C2',
+        'hangmans_alley' => '001B8C53',
+        'the_slog' => '0006260D',
+        'finch_farm' => '0002648A',
+        'county_crossing' => '0009B1C3',
+        'nordhagen_beach' => '0009B1B5',
+        'taffington_boathouse' => '00056CBA',
+        'greentop_nursery' => '0009B1C5',
+        'outpost_zimonja' => '00055402',
+        'sunshine_tidings' => '00024FAD',
+        'egret_tours_marina' => '00021A7F',
+        'jamaica_plain' => '00050C08',
+        'somerville_place' => '0009B1C4',
+        'warwick_homestead' => '0006260C',
+        'spectacle_island' => '0008281C',
+        'kingsport_lighthouse' => '0005A5E4',
+        'croup_manor' => '0003C0FE',
+        'coastal_cottage' => '00176926',
+        'murkwater' => '00178E7A',
+    ];
+    private const BACKGROUND_UNSUPPORTED_NOTE =
+        'Background Life is unavailable for created characters.';
     private const DISPOSITIONS = ['neutral', 'friendly', 'hostile'];
     private const PROTECTIONS = ['normal', 'protected', 'essential'];
     /** Curated Commonwealth settlements and landmarks available for Start Location and Travel To. */
@@ -236,8 +274,8 @@ final class CharacterCreator
         if ($row === null || $row['playthrough_id'] !== $load['playthrough_id']) {
             throw new DomainException('Character no longer exists.');
         }
-        // The game reported the placed actor once; its reference stays in the saves made after it.
-        $confirmed = $row['bound_rid'] !== null;
+        // A saved FF reference can be reused. Require the registered actor in this load.
+        $confirmed = $row['bound_session'] === $load['session_id'] && (int) $row['actor_link'] === 1;
 
         return ['id' => $id, 'name' => (string) $row['npc_name'], 'occupation' => (string) ($row['occupation'] ?? ''),
             'recipe' => json_decode((string) $row['recipe'], true, 8, JSON_THROW_ON_ERROR), 'revision' => (int) $row['revision'],
@@ -271,15 +309,18 @@ final class CharacterCreator
         if ($location === '') {
             $location = null;
         }
-        if ($location !== null && (!is_string($location) || !isset($locations[$location]))) {
+        if ($location !== null && (!is_string($location) || (!isset($locations[$location]) && preg_match(self::LOCATION_BASEID, $location) !== 1))) {
             throw new DomainException('Choose a valid Commonwealth start location.');
         }
         $destination = $recipe['destination'] ?? null;
         if ($destination === '') {
             $destination = null;
         }
-        if ($destination !== null && (!is_string($destination) || !isset($locations[$destination]))) {
+        if ($destination !== null && (!is_string($destination) || (!isset($locations[$destination]) && preg_match(self::LOCATION_BASEID, $destination) !== 1))) {
             throw new DomainException('Choose a valid Commonwealth travel destination.');
+        }
+        if (array_key_exists('background', $recipe) && !is_bool($recipe['background'])) {
+            throw new DomainException('Check the Background Life option.');
         }
         $background = (bool) ($recipe['background'] ?? false);
         $items = [];
@@ -385,9 +426,24 @@ final class CharacterCreator
             throw new DomainException('This game cannot place created characters yet.');
         }
         [$race, $sex] = $catalog['faces'][$recipe['face']];
-        $params = $load + ['request_id' => $requestId, 'creation_key' => self::uuid(), 'name' => $state['name'], 'allow_new' => true,
-            'character' => ['face' => $recipe['face'], 'race' => strtolower($race), 'sex' => strtolower($sex),
-                'protection' => $recipe['protection'], 'disposition' => $recipe['disposition']], 'items' => $recipe['items']];
+        $location = self::resolveSpawnLocation($recipe['location']);
+        $destination = self::resolveSpawnLocation($recipe['destination']);
+        $params = $load + [
+            'request_id' => $requestId,
+            'creation_key' => self::uuid(),
+            'name' => $state['name'],
+            'allow_new' => true,
+            'character' => [
+                'face' => $recipe['face'],
+                'race' => strtolower($race),
+                'sex' => strtolower($sex),
+                'protection' => $recipe['protection'],
+                'disposition' => $recipe['disposition'],
+            ],
+            'items' => $recipe['items'],
+        ];
+        if ($location !== null) $params['location'] = $location;
+        if ($destination !== null) $params['destination'] = $destination;
         // Checked before anything is reserved, so a request the game would refuse never locks the character.
         if (GameRpcMethods::cleanParams(GameRpcMethods::CHARACTER_SPAWN, $params) === null) {
             throw new DomainException('This character cannot be placed. Check its name and items.');
@@ -421,12 +477,38 @@ final class CharacterCreator
                 throw new DomainException('The game reply did not match the placement.');
             }
         }
-        if (!is_string($answer['rid'] ?? null) || preg_match('/^0x[0-9A-F]{8}$/D', $answer['rid']) !== 1 || !CharacterCreation::bind($placement['creation_key'], $answer['rid'], $load['session_id'])) {
+        $actorId = $answer['runtime_actor_id'] ?? null;
+        if (!is_string($answer['rid'] ?? null) || preg_match('/^0xFF(?!000000|FFFFFF)[0-9A-F]{6}$/D', $answer['rid']) !== 1
+            || ($actorId !== null && (!is_string($actorId) ||
+                !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D', $actorId)))
+            || !is_bool($answer['complete'] ?? null) || !is_bool($answer['repeated'] ?? null)
+            || ($this->load)() !== $load
+            || !CharacterCreation::bind($placement['creation_key'], $answer['rid'], $load['session_id'], $actorId)) {
             throw new DomainException('Placement was not confirmed. Retry this same character.');
         }
+        $backgroundUnsupported = $recipe['background'] === true;
 
-        return ['complete' => ($answer['complete'] ?? false) === true, 'repeated' => ($answer['repeated'] ?? false) === true]
-            + $this->state($id, $load);
+        return [
+            'complete' => ($answer['complete'] ?? false) === true,
+            'repeated' => ($answer['repeated'] ?? false) === true,
+            'background_unsupported' => $backgroundUnsupported,
+            'background_note' => $backgroundUnsupported ? self::BACKGROUND_UNSUPPORTED_NOTE : null,
+        ] + $this->state($id, $load);
+    }
+
+    /** Resolve both saved UI choices and imported IDs against the current game catalog before reserving. */
+    private static function resolveSpawnLocation(?string $value): ?array
+    {
+        if ($value === null) {
+            return null;
+        }
+        $id = self::COMMONWEALTH_LOCATION_BASEIDS[$value] ?? $value;
+        if (preg_match(self::LOCATION_BASEID, $id) !== 1
+            || !Location::hasGameRef('Fallout4.esm', (int) hexdec($id))) {
+            throw new DomainException('Location unavailable. Choose another marker.');
+        }
+
+        return ['plugin' => 'Fallout4.esm', 'baseid' => $id];
     }
 
     /**

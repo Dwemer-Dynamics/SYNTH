@@ -45,12 +45,17 @@ final class NotifyGameRpcClient implements GameRpcClient
         $collect = RpcLoopback::startPost('/rpc/call', ['session_id' => $this->sessionId, 'method' => $method, 'params' => (object) $clean,
             'timeout_ms' => $timeout], $timeout / 1000 + 0.75, $this->deadline);
 
-        return static fn (): array => self::result($collect());
+        return static fn (): array => self::result($collect(), $method);
     }
 
     /** Keep the same exception mapping for immediate and deferred calls. */
-    private static function result(?array $reply): array
+    private static function result(?array $reply, string $method): array
     {
+        // Lost loopback replies, a failed write and a disconnect after forwarding are all ambiguous.
+        if ($method === GameRpcMethods::CHARACTER_SPAWN && ($reply === null ||
+            (($reply['body']['error'] ?? null) === 'not_connected' && ($reply['body']['not_forwarded'] ?? null) !== true))) {
+            throw new GameRpcException('Placement delivery is unknown.');
+        }
         if ($reply === null) {
             throw new GameNotConnectedException('The game RPC channel is not reachable.');
         }

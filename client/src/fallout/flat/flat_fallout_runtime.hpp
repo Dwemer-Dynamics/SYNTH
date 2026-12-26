@@ -146,10 +146,12 @@ public:
     using CreationStartPump = std::function<CharacterPlacement::Start(const CharacterPlacement::Request&)>;
     using CreationFinishPump = std::function<std::optional<CharacterPlacement::Receipt>(const CharacterPlacement::Request&,
                                                                                         std::uint32_t, bool)>;
-    void set_character_spawn_pumps(CreationStartPump start, CreationFinishPump finish) {
+    using CreationTravelPump = std::function<std::optional<std::string>(std::uint32_t, const CharacterPlacement::LocationTarget&)>;
+    void set_character_spawn_pumps(CreationStartPump start, CreationFinishPump finish, CreationTravelPump destination = {}) {
         assert_game_thread();
         creation_start_ = std::move(start);
         creation_finish_ = std::move(finish);
+        creation_travel_ = std::move(destination);
     }
     [[nodiscard]] CharacterPlacement::Start start_character_spawn(const CharacterPlacement::Request& request) override {
         assert_game_thread();
@@ -159,6 +161,11 @@ public:
                                                                                    std::uint32_t actor, bool repeated) override {
         assert_game_thread();
         return creation_finish_ ? creation_finish_(request, actor, repeated) : std::nullopt;
+    }
+    [[nodiscard]] std::optional<std::string> start_character_travel(std::uint32_t actor,
+                                                                    const CharacterPlacement::LocationTarget& destination) override {
+        assert_game_thread();
+        return creation_travel_ ? creation_travel_(actor, destination) : std::nullopt;
     }
     // Companion orders (fallout/flat/flat_order_action.hpp). Game thread: true only while the pump reports SYNTH.esp's
     // order records and the SYNTHWait natives; the session adds the [Actions] CompanionOrders setting.
@@ -181,6 +188,7 @@ private:
 #endif
     CreationStartPump creation_start_;
     CreationFinishPump creation_finish_;
+    CreationTravelPump creation_travel_;
     PositionsPump position_snapshot_;
     RadioCapturePump radio_capture_;
     RadioActionPump radio_action_;

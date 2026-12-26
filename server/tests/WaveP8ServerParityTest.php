@@ -441,6 +441,12 @@ final class WaveP8ServerParityTest extends DatabaseTestCase
         self::assertSame('Eli Mercer', $done['draft']['fields']['npc_name']);
 
         // 7. spawn (reserves placement, calls character.spawn RPC, binds rid)
+        \Synth\Core\DbManager\Database::getEntityManager()->getConnection()->executeStatement(
+            "INSERT INTO public.core_location (kind, plugin, baseid, name, editor_id)
+             VALUES ('game', 'fallout4.esm', ?, 'Sanctuary Hills', 'SanctuaryHillsLocation'),
+                    ('game', 'fallout4.esm', ?, 'Diamond City', 'DiamondCityLocation')",
+            [0x0001F228, 0x00002CEF]
+        );
         $spawned = $creator->handle($req('spawn', [
             'id' => $created['id'],
             'revision' => $saved['revision'],
@@ -449,7 +455,7 @@ final class WaveP8ServerParityTest extends DatabaseTestCase
         self::assertTrue($spawned['complete']);
         self::assertFalse($spawned['repeated']);
         self::assertTrue($spawned['locked']);
-        self::assertTrue($spawned['confirmed']);
+        self::assertFalse($spawned['confirmed']); // Legacy receipt, no runtime actor registration.
         self::assertCount(2, $spawnCalls);
         self::assertSame(GameRpcMethods::CHARACTER_SPAWN, $spawnCalls[1]['method']);
 

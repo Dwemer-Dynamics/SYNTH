@@ -274,21 +274,23 @@ final class GameRpcMethods
 
     /**
      * character.spawn (Create Character): the load, the menu's request id, the placement's creation key, the name,
-     * `character` (the Fallout4.esm face donor, race, sex, protection and disposition) and up to 64 distinct Fallout4.esm
-     * items: eight keys, the client's limit. Whether a key is acceptable to place is the game's check.
+     * `character` (the Fallout4.esm face donor, race, sex, protection and disposition), up to 64 distinct Fallout4.esm
+     * items, and optional placement `location` and `destination` ({plugin, baseid} or null). Whether a key or marker is
+     * acceptable to place is the game's check.
      *
      * @param array<string, mixed> $params
      * @return array<string, mixed>|null
      */
     private static function cleanCharacterSpawn(array $params): ?array
     {
-        $keys = ['allow_new', 'character', 'creation_key', 'items', 'name', 'playthrough_id', 'request_id', 'session_id'];
+        $required = ['allow_new', 'character', 'creation_key', 'items', 'name', 'playthrough_id', 'request_id', 'session_id'];
+        $optional = ['destination', 'location'];
         $given = array_keys($params);
-        sort($given);
         $character = $params['character'] ?? null;
         $traits = is_array($character) ? array_keys($character) : [];
         sort($traits);
-        if ($given !== $keys || $traits !== ['disposition', 'face', 'protection', 'race', 'sex']) {
+        if (array_diff($required, $given) !== [] || array_diff($given, array_merge($required, $optional)) !== []
+            || $traits !== ['disposition', 'face', 'protection', 'race', 'sex']) {
             return null;
         }
         $uuid = '/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D';
@@ -318,6 +320,17 @@ final class GameRpcMethods
                 return null;
             }
             $seen[$item['id']] = true;
+        }
+        foreach (['location', 'destination'] as $field) {
+            if (!array_key_exists($field, $params) || $params[$field] === null) {
+                continue;
+            }
+            $place = $params[$field];
+            if (!is_array($place) || count($place) !== 2
+                || ($place['plugin'] ?? null) !== 'Fallout4.esm' || !is_string($place['baseid'] ?? null)
+                || preg_match('/^00(?!000000)[0-9A-F]{6}$/D', $place['baseid']) !== 1) {
+                return null;
+            }
         }
 
         return $params;
