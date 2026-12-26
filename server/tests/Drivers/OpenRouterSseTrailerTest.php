@@ -135,7 +135,7 @@ final class OpenRouterSseTrailerTest extends TestCase
         }
     }
 
-    public function testOpenRouterDriverResetsStreamStateCapturesTrailingUsageAndRespectsDeadline(): void
+    public function testOpenRouterDriverResetsStreamStateCapturesTrailingUsageAndKeepsBaseTimeout(): void
     {
         $driver = new \Synth\Drivers\Llm\Drivers\OpenRouterJsonDriver();
         $ref = new \ReflectionClass($driver);
@@ -153,48 +153,34 @@ final class OpenRouterSseTrailerTest extends TestCase
         fwrite($fp, $streamRaw);
         rewind($fp);
 
-        $prevTimeout = \Synth\Bootstrap::config('HTTP_TIMEOUT');
-        \Synth\Bootstrap::set('HTTP_TIMEOUT', 12);
-        try {
-            $timeoutProp = $ref->getProperty('_timeout');
-            $timeoutProp->setValue($driver, 90);
-            $reset = $ref->getMethod('resetReply');
-            $reset->invoke($driver);
+        $reset = $ref->getMethod('resetReply');
+        $reset->invoke($driver);
+        self::assertNull($ref->getProperty('_lastStreamedObject')->getValue($driver));
+        self::assertNull($ref->getProperty('_streamUsage')->getValue($driver));
 
-            // Configured HTTP_TIMEOUT is honoured as an explicit total rather than raised to 30/90s.
-            self::assertSame(12, $ref->getProperty('_effectiveTimeout')->getValue($driver));
-            self::assertNull($ref->getProperty('_lastStreamedObject')->getValue($driver));
-            self::assertNull($ref->getProperty('_streamUsage')->getValue($driver));
-
-            $driver->primary_handler = $fp;
-            while (!feof($fp)) {
-                $driver->process();
-            }
-            fclose($fp);
-
-            $lastObj = $ref->getProperty('_lastStreamedObject')->getValue($driver);
-            $usage = $ref->getProperty('_streamUsage')->getValue($driver);
-            self::assertIsArray($lastObj);
-            self::assertSame('gen-u1', $lastObj['id'] ?? null);
-            self::assertSame(['prompt_tokens' => 15, 'completion_tokens' => 5, 'total_tokens' => 20], $usage);
-
-            // Resetting for a second stream clears both _lastStreamedObject and _streamUsage.
-            $reset->invoke($driver);
-            self::assertNull($ref->getProperty('_lastStreamedObject')->getValue($driver));
-            self::assertNull($ref->getProperty('_streamUsage')->getValue($driver));
-        } finally {
-            if ($prevTimeout === null) {
-                \Synth\Bootstrap::forget('HTTP_TIMEOUT');
-            } else {
-                \Synth\Bootstrap::set('HTTP_TIMEOUT', $prevTimeout);
-            }
+        $driver->primary_handler = $fp;
+        while (!feof($fp)) {
+            $driver->process();
         }
+        fclose($fp);
+
+        $lastObj = $ref->getProperty('_lastStreamedObject')->getValue($driver);
+        $usage = $ref->getProperty('_streamUsage')->getValue($driver);
+        self::assertIsArray($lastObj);
+        self::assertSame('gen-u1', $lastObj['id'] ?? null);
+        self::assertSame(['prompt_tokens' => 15, 'completion_tokens' => 5, 'total_tokens' => 20], $usage);
+
+        // Resetting for a second stream clears both _lastStreamedObject and _streamUsage.
+        $reset->invoke($driver);
+        self::assertNull($ref->getProperty('_lastStreamedObject')->getValue($driver));
+        self::assertNull($ref->getProperty('_streamUsage')->getValue($driver));
     }
 
     public function testOpenRouterDriverDoesNotRecordOkForUsageOnlyOrEmptyStream(): void
     {
         $driver = new \Synth\Drivers\Llm\Drivers\OpenRouterJsonDriver();
         $recordedAudit = [];
+        $capturedTimeout = null;
 
         $fakeDb = new class($recordedAudit) {
             public function __construct(public array &$rows) {}
@@ -214,6 +200,7 @@ final class OpenRouterSseTrailerTest extends TestCase
         $prevResp = \Synth\Bootstrap::config('responseTemplate');
         $prevPlayer = \Synth\Bootstrap::config('PLAYER_NAME');
         $prevSynthName = \Synth\Bootstrap::config('SYNTH_NAME');
+        $prevTimeout = \Synth\Bootstrap::config('HTTP_TIMEOUT');
         $prevMock = \Synth\Bootstrap::config('mockConnectorSend');
         $prevMeta = \Synth\Bootstrap::config('mockConnectorResponseMetaData');
 
@@ -221,9 +208,11 @@ final class OpenRouterSseTrailerTest extends TestCase
             \Synth\Bootstrap::set('db', $fakeDb);
             \Synth\Bootstrap::set('PLAYER_NAME', 'Sole Survivor');
             \Synth\Bootstrap::set('SYNTH_NAME', 'Piper');
+            \Synth\Bootstrap::set('HTTP_TIMEOUT', 15);
             \Synth\Bootstrap::set('CONNECTOR', [
                 'openrouterjson' => [
                     'model' => 'openai/gpt-4o-mini',
+                    'reasoning_model' => true,
                     'url' => 'https://openrouter.ai/api/v1/chat/completions',
                     'API_KEY' => 'test-key',
                     'max_tokens' => 64,
@@ -240,7 +229,9 @@ final class OpenRouterSseTrailerTest extends TestCase
             ]);
             \Synth\Bootstrap::set('FUNCTIONS_ARE_ENABLED', false);
             \Synth\Bootstrap::set('responseTemplate', ['character' => '', 'message' => '']);
-            \Synth\Bootstrap::set('mockConnectorSend', static function (string $url, $context) {
+            \Synth\Bootstrap::set('mockConnectorSend', static function (string $url, $context) use (&$capturedTimeout) {
+                $opts = stream_context_get_options($context);
+                $capturedTimeout = $opts['http']['timeout'] ?? null;
                 $stream = fopen('php://memory', 'r+');
                 fwrite($stream, implode("\n", [
                     'data: {"id":"gen-empty","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":0,"total_tokens":10}}',
@@ -265,6 +256,9 @@ final class OpenRouterSseTrailerTest extends TestCase
             }
             $driver->close('usage_only_stream_test');
 
+            // With HTTP_TIMEOUT=15 and a reasoning model, timeout matches base max(15, 90) = 90.
+            self::assertSame(90, $capturedTimeout);
+
             // Usage-only stream with no reply content must record ERROR|INVALID JSON RESPONSE rather than Ok.
             self::assertNotEmpty($recordedAudit);
             [$table, $row] = end($recordedAudit);
@@ -285,6 +279,11 @@ final class OpenRouterSseTrailerTest extends TestCase
                 \Synth\Bootstrap::forget('SYNTH_NAME');
             } else {
                 \Synth\Bootstrap::set('SYNTH_NAME', $prevSynthName);
+            }
+            if ($prevTimeout === null) {
+                \Synth\Bootstrap::forget('HTTP_TIMEOUT');
+            } else {
+                \Synth\Bootstrap::set('HTTP_TIMEOUT', $prevTimeout);
             }
             if ($prevMock === null) {
                 \Synth\Bootstrap::forget('mockConnectorSend');

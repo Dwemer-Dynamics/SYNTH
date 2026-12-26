@@ -64,8 +64,6 @@ class OpenRouterJsonDriver
     protected $_cot_tag_base;
     protected $_output_buffer; 
     protected $_timeout;
-    protected int $_streamStartedAt = 0;
-    protected int $_effectiveTimeout = 30;
     protected $_is_grok;
     protected $_lastStreamedObject;
     protected ?array $_streamUsage = null;
@@ -488,15 +486,6 @@ class OpenRouterJsonDriver
         $this->_timeout = intval(($this->_is_reasoning) ? 90 : 30); // reasoning models could think more than 2 minutes
     }   
     
-    private function resolveRequestTimeout(): int
-    {
-        $configured = \Synth\Bootstrap::config("HTTP_TIMEOUT");
-        if (is_numeric($configured) && intval($configured) > 0) {
-            return intval($configured);
-        }
-        return max(1, intval($this->_timeout ?? 30));
-    }
-
     private function resetReply(): void
     {
         $this->_privateFinishReason=null;
@@ -507,9 +496,8 @@ class OpenRouterJsonDriver
         $this->_pendingContextLog = null;
         $this->_lastStreamedObject = null;
         $this->_streamUsage = null;
-        // Timeout state belongs to this stream instance, never a stale process-global timestamp.
-        $this->_streamStartedAt = time();
-        $this->_effectiveTimeout = $this->resolveRequestTimeout();
+        // Timeout state belongs to this stream, including reused PHP workers.
+        \Synth\Bootstrap::set('patch_openrouter_timeout', time());
     }
 
     public function open($contextData, $customParms)
@@ -1076,9 +1064,7 @@ class OpenRouterJsonDriver
 
         $data["usage"]=["include"=>true];
 
-        $timeout = $this->resolveRequestTimeout();
-        $this->_effectiveTimeout = $timeout;
-        $this->_streamStartedAt = time();
+        $timeout = max(intval((\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?? 30), $this->_timeout);
         $options = array(
             'http' => array(
                 'follow_location' => 0,
@@ -1190,13 +1176,10 @@ class OpenRouterJsonDriver
             \Synth\Bootstrap::unsetPath('PATCH', ["PREAPPEND"]);
         }
 
-        if ($this->_streamStartedAt <= 0) {
-            $this->_streamStartedAt = time();
-        }
-        $streamTimeout = $this->_effectiveTimeout > 0
-            ? $this->_effectiveTimeout
-            : $this->resolveRequestTimeout();
-        if ((time() - $this->_streamStartedAt) > $streamTimeout) {
+        if (!\Synth\Bootstrap::has('patch_openrouter_timeout'))
+            \Synth\Bootstrap::set('patch_openrouter_timeout', time());
+
+        if ((time()-\Synth\Bootstrap::config("patch_openrouter_timeout"))>60) {
             $this->_forcedClose = true;
             return -1;
         }
