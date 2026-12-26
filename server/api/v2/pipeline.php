@@ -350,6 +350,25 @@ $activeProfile = $turnProfile->activeProfile;
 $result = $turnProfile->result;
 $isNarratorScopedRequest = $turnProfile->isNarratorScopedRequest;
 
+// Offer cached voice filler on ordinary unmarked input_text / input_audio turns.
+$fillerOffer = null;
+$fillerOwner = \Synth\Bootstrap::config('SYNTH_PIPELINE_CLAIMED_OWNER');
+if ($fillerOwner instanceof \SYNTHClaimedRequest && !$isNarratorScopedRequest
+    && is_array($currentNpcData) && is_array($currentProfileData) && is_array($currentConnectorData)) {
+    $fillerOffer = \Synth\Managers\CharacterManager\FillerMedia::offerForTurn(
+        $db,
+        $fillerOwner,
+        $currentNpcData,
+        $currentProfileData,
+        $currentConnectorData
+    );
+    if ($fillerOffer !== null) {
+        register_shutdown_function(static function () use (&$fillerOffer): void {
+            $fillerOffer?->close();
+        });
+    }
+}
+
 
 // End of profile selection
 
@@ -495,7 +514,12 @@ $turnState->timing?->mark('context_built');
 //returnLines(["Mmm..let me think"]);
 
 // The AVOID_LLM_CALL stop, the diary request, then the model call and its retry (managers/DialogueManager).
-\Synth\Managers\DialogueManager\TurnModelCall::run($turnContext, $talkedSoFar, $alreadysent);
+try {
+    \Synth\Managers\DialogueManager\TurnModelCall::run($turnContext, $talkedSoFar, $alreadysent);
+} finally {
+    $fillerOffer?->close();
+    $fillerOffer = null;
+}
 $turnState->timing?->mark('model_call_finished');
 
 // Outcome bookkeeping after the model call (managers/DialogueManager).

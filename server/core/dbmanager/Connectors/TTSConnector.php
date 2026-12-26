@@ -379,9 +379,36 @@ class TTSConnector
         return $metadata;
     }
 
+    /**
+     * Repairs only schema-shaped entries in stored connector metadata while preserving every valid scalar value
+     * (including stored voicelogic and non-blank strings), filling defaults only for missing or removed fields.
+     */
+    public function repairSchemaSeedMetadata($driver, array $metadata): array
+    {
+        $driver = $this->normalizeDriver($driver);
+        foreach ($metadata as $key => $value) {
+            if (is_array($value) && (isset($value['type']) || isset($value['values']) || isset($value['description']))) {
+                unset($metadata[$key]);
+            }
+        }
+        $metadata = $this->mergeMissingMetadataDefaults($metadata, self::$sharedMetadataDefaultMap);
+        $metadata = $this->mergeMissingMetadataDefaults($metadata, self::$metadataDefaultMap[$driver] ?? []);
+        if (in_array($driver, ['xtts-fastapi', 'chatterbox', 'pockettts', 'omnivoice'], true)) {
+            $metadata = $this->mergeMissingMetadataDefaults($metadata, ['voicelogic' => 'voicetype']);
+        }
+
+        return $metadata;
+    }
+
     public function applyForcedMetadataDefaults($driver, array $metadata): array
     {
         $driver = $this->normalizeDriver($driver);
+        // Strip schema-object definitions ({type, values, description}) while preserving existing scalar values.
+        foreach ($metadata as $key => $value) {
+            if (is_array($value) && (isset($value['type']) || isset($value['values']) || isset($value['description']))) {
+                unset($metadata[$key]);
+            }
+        }
         $metadata = $this->mergeMissingMetadataDefaults($metadata, self::$sharedMetadataDefaultMap);
         $metadata = $this->mergeMissingMetadataDefaults($metadata, self::$metadataDefaultMap[$driver] ?? []);
         if (in_array($driver, ['xtts-fastapi', 'chatterbox', 'pockettts', 'omnivoice'], true)) {
@@ -728,9 +755,14 @@ class TTSConnector
             $metadata['endpoint'] = $resolvedUrl;
             $metadata['url'] = $resolvedUrl;
             $metadata['URL'] = $resolvedUrl;
-            if ($driver === 'pockettts' && preg_match('/\:8086(?:\/|$)/', $resolvedUrl)) {
-                if (!is_scalar($metadata['model'] ?? null) || trim(strval($metadata['model'] ?? '')) === '') {
-                    $metadata['model'] = 'pocket-tts';
+            if ($driver === 'pockettts') {
+                require_once dirname(__DIR__, 3) . '/drivers/tts/TtsProviderRegistry.php';
+                \Synth\Drivers\Tts\TtsProviderRegistry::load('pockettts');
+                $connectorApiFormat = is_scalar($metadata['api_format'] ?? null) ? strval($metadata['api_format']) : '';
+                if (function_exists('pockettts_is_audio_cpp') && pockettts_is_audio_cpp($resolvedUrl, $connectorApiFormat)) {
+                    if (!is_scalar($metadata['model'] ?? null) || trim(strval($metadata['model'] ?? '')) === '') {
+                        $metadata['model'] = 'pocket-tts';
+                    }
                 }
             }
         }

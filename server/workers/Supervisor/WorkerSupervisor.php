@@ -135,8 +135,12 @@ final class WorkerSupervisor
         fclose($pipes[1]);
         $exitCode = proc_close($process);
         rewind($errorFile);
-        $errors = self::lastLines((string) stream_get_contents($errorFile));
+        $errorOutput = (string) stream_get_contents($errorFile);
         fclose($errorFile);
+        foreach (preg_split('/\R/', $errorOutput, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $line) {
+            error_log($line);
+        }
+        $errors = self::lastLines($errorOutput);
 
         $report = self::lastJsonLine($output);
         if ($report === null) {
@@ -184,6 +188,10 @@ final class WorkerSupervisor
         if (file_put_contents($temporary, json_encode($heartbeat, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) === false) {
             self::log("Unable to write {$temporary}.");
             return;
+        }
+        // The web server reads heartbeats as another user in the shared group.
+        if (PHP_OS_FAMILY !== 'Windows' && !@chmod($temporary, 0664)) {
+            self::log("Unable to set 0664 permissions on {$temporary}.");
         }
         rename($temporary, $this->heartbeatFile);
     }

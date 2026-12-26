@@ -423,12 +423,15 @@ final class TurnPromptBuilder
             "\n\n<character>\n" . \Synth\Bootstrap::config("SYNTH_PERS") . $staticBiography . $latestDiaryContext . $objectNpcGuidance . $characterBottomInjections .
             "\n</character>" . $paralinguisticTagsPrompt . "\n";
 
+        $rechatVolatileNotes = trim(strval(\Synth\Bootstrap::config('SYNTH_RECHAT_VOLATILE_NOTES') ?? ''));
+        $rechatNotesBlock = $rechatVolatileNotes !== '' ? "\n\n" . $rechatVolatileNotes : '';
+
         // Post-history role: system message: ALL VOLATILE LIVE CONTEXT (clock/world, dynamic activity/condition,
         // live scene observation, private thoughts, visual context, knowledge, general instructions, actions, combat, nearby/equipment/states).
         $volatilePromptRaw = $volatileCharacterBlocks . $privateThoughtsBlock . $worldPrompt .
             ($sceneObservationBlock !== '' ? "\n\n" . $sceneObservationBlock : '') .
             ($visualContextPrompt !== '' ? "\n\n" . $visualContextPrompt : '') . $knowledgeSection .
-            "\n\n<general_instructions>\n" . \Synth\Bootstrap::config("COMMAND_PROMPT") .
+            "\n\n<general_instructions>\n" . \Synth\Bootstrap::config("COMMAND_PROMPT") . $rechatNotesBlock .
             "\n</general_instructions>" . $actionsList . $combatSection . $nearbySections . $promptBottomInjections . "\n";
 
         $promptCompositionSections = [

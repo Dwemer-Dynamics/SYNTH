@@ -201,7 +201,9 @@ final class Npc extends AbstractNpc
         // A manual selection made during upload wins under the same row lock as the write.
         if ($onlyIfMissing && $current !== null) {
             $metadata = json_decode($current['metadata'] ?? '{}', true, 512, JSON_THROW_ON_ERROR);
-            if (isset($metadata['portrait']) || isset($metadata['portrait_media_id'])) {
+            $existingPortrait = is_string($metadata['portrait'] ?? null) ? trim($metadata['portrait']) : '';
+            $existingMediaId = is_string($metadata['portrait_media_id'] ?? null) ? trim($metadata['portrait_media_id']) : '';
+            if ($existingPortrait !== '' || $existingMediaId !== '') {
                 throw new \DomainException('The NPC already has a portrait.');
             }
         }

@@ -208,11 +208,39 @@ try {
     fwrite(STDERR, "Warning: PocketTTS :8024 -> :8086 check skipped: " . $error->getMessage() . "\n");
 }
 
+// Repair schema-shaped entries in TTS connector metadata while preserving existing scalar values.
+$ttsSchemaRowsCleaned = 0;
+try {
+    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
+    foreach ($ttsConnector->readAll() as $ttsRow) {
+        if (!is_array($ttsRow) || !$ttsConnector->isSchemaSeedRow($ttsRow)) {
+            continue;
+        }
+        $ttsId = intval($ttsRow['id'] ?? 0);
+        if ($ttsId <= 0) {
+            continue;
+        }
+        $rawMeta = $ttsConnector->decodeMetadata($ttsRow['metadata'] ?? '{}');
+        $cleanMeta = $ttsConnector->repairSchemaSeedMetadata(strval($ttsRow['driver'] ?? ''), $rawMeta);
+        $encodedMeta = json_encode($cleanMeta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if ($db->execQuery("UPDATE public.core_tts_connector SET metadata = \$1 WHERE id = \$2", [$encodedMeta, $ttsId]) === false) {
+            throw new \RuntimeException("Failed to update core_tts_connector row #{$ttsId}.");
+        }
+        $ttsSchemaRowsCleaned++;
+    }
+} catch (\Throwable $error) {
+    fwrite(STDERR, "Error: TTS connector schema-seed cleanup failed: " . $error->getMessage() . "\n");
+    exit(1);
+}
+
 echo "SYNTH database bootstrap complete.\n";
 echo "core_catalog_version rows: {$versionCount}\n";
 echo "schema verification: complete\n";
 echo "schema migrations recorded: " . count($migrationVersions) . " (latest " . end($migrationVersions) . ")\n";
 echo "built-in actions: {$actionSeed['added']} added, {$actionSeed['updated']} updated, {$actionSeed['removed']} removed\n";
+if ($ttsSchemaRowsCleaned > 0) {
+    echo "tts connector schema rows cleaned: {$ttsSchemaRowsCleaned}\n";
+}
 foreach ($seedCounts as $seedName => $seedCount) {
     echo "{$seedName} rows: {$seedCount}\n";
 }
