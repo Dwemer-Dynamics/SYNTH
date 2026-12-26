@@ -309,7 +309,6 @@ AVAILABLE ACTION: {$function["name"]} ({$actionDescription}). Put the player in 
             }
             \Synth\Bootstrap::set('PROMPT_ACTIONS_LIST', \Synth\Bootstrap::config('PROMPT_ACTIONS_LIST') . ("\nAVAILABLE ACTION: Talk (default action, used when no other action is suitable)\n</available_actions_list>"));
             \Synth\Bootstrap::append('FUNC_LIST', "Talk");
-            shuffle(\Synth\Bootstrap::ref('FUNC_LIST'));
         }
     }
     }
@@ -321,7 +320,6 @@ AVAILABLE ACTION: {$function["name"]} ({$actionDescription}). Put the player in 
             ? synthGetPromptCharacterName()
             : (\Synth\Bootstrap::config("SYNTH_NAME") ?? 'The Narrator');
         $moods=normalizeEmoteMoods(\Synth\Bootstrap::config("EMOTEMOODS") ?? "");
-        shuffle($moods);
         $moodDescription = empty($moods)
             ? "choose exactly one mood while speaking, never combine moods"
             : "choose exactly one mood while speaking from this list, never combine moods: ".implode("|", $moods);
@@ -373,67 +371,43 @@ AVAILABLE ACTION: {$function["name"]} ({$actionDescription}). Put the player in 
             $messageDescription = ("plain spoken dialogue addressed directly to " . \Synth\Bootstrap::config('PLAYER_NAME') . ". Keep the spoken reply consistent with the chosen narrator action when you use one. Do not include third-person narration, scene description, stage directions, or text in asterisks.");
         }
     
-        if (isset(\Synth\Bootstrap::config('FEATURES')["MISC"]["JSON_DIALOGUE_FORMAT_REORDER"])&&(\Synth\Bootstrap::config("FEATURES")["MISC"]["JSON_DIALOGUE_FORMAT_REORDER"])) {
-            if (\Synth\Bootstrap::has('LANG_LLM_XTTS')&&(\Synth\Bootstrap::config("LANG_LLM_XTTS"))) {
-                \Synth\Bootstrap::set('responseTemplate', [
-                    "character"=>\Synth\Bootstrap::config("SYNTH_NAME"),
-                    "listener"=>$listenerDesc,
-                    "message"=>$messageDescription,
-                    "mood"=>$moodDescription,
-                    "action"=>implode("|",\Synth\Bootstrap::config("FUNC_LIST")),
-                    "target"=>"action target actor, #PLAYER_NAME#, PLAYER, me, or destination. Required for Attack, Follow, MoveTo, GiveItemTo, GiveCapsTo, Inspect, TravelTo, and similar target-based actions. For Consume, use the exact inventory item name in target. Leave blank when the chosen action does not need a target.",
-                    "item"=>"exact inventory item name for GiveItemTo or TakeItemFromPlayer or Consume, exact nearby RefID:ItemName for PickupItem, or optional caps amount fallback for GiveCapsTo. Leave blank when the chosen action does not need an item.",
-                    "amount"=>"caps amount or item quantity when the chosen action supports it. Required for GiveCapsTo or TakeCapsFromPlayer when an amount is known. Optional when action is GiveItemTo or TakeItemFromPlayer. Use a positive integer when needed.",
-                    "lang"=>\Synth\Bootstrap::has('LLM_LANG')?\Synth\Bootstrap::config("LLM_LANG"):"en|es|fr|de|it|pt|ru|zh-cn|ja|ko|ar|pl|tr|cs|nl|hu|hi",
-                ]);
-            } else {
-                \Synth\Bootstrap::set('responseTemplate', [
-                    "character"=>\Synth\Bootstrap::config("SYNTH_NAME"),
-                    "listener"=>$listenerDesc,
-                    "message"=>$messageDescription,
-                    "mood"=>$moodDescription,
-                    "action"=>implode("|",\Synth\Bootstrap::config("FUNC_LIST")),
-                    "target"=>"action target actor, #PLAYER_NAME#, PLAYER, me, or destination. Required for Attack, Follow, MoveTo, GiveItemTo, GiveCapsTo, Inspect, TravelTo, and similar target-based actions. For Consume, use the exact inventory item name in target. Leave blank when the chosen action does not need a target.",
-                    "item"=>"exact inventory item name for GiveItemTo or TakeItemFromPlayer or Consume, exact nearby RefID:ItemName for PickupItem, or optional caps amount fallback for GiveCapsTo. Leave blank when the chosen action does not need an item.",
-                    "amount"=>"caps amount or item quantity when the chosen action supports it. Required for GiveCapsTo or TakeCapsFromPlayer when an amount is known. Optional when action is GiveItemTo or TakeItemFromPlayer. Use a positive integer when needed."
-                ]);
+        $emotionsEnabled = \Synth\Bootstrap::has('use_emotions_expression') && \Synth\Bootstrap::config('use_emotions_expression');
+        $langEnabled = \Synth\Bootstrap::has('LANG_LLM_XTTS') && \Synth\Bootstrap::config("LANG_LLM_XTTS");
+        $langValue = \Synth\Bootstrap::has('LLM_LANG') ? \Synth\Bootstrap::config("LLM_LANG") : "en|es|fr|de|it|pt|ru|zh-cn|ja|ko|ar|pl|tr|cs|nl|hu|hi";
+        $targetDesc = "action target actor, #PLAYER_NAME#, PLAYER, me, or destination. Required for Attack, Follow, MoveTo, GiveItemTo, GiveCapsTo, Inspect, TravelTo, and similar target-based actions. For Consume, use the exact inventory item name in target. Leave blank when the chosen action does not need a target.";
+        $itemDesc = "exact inventory item name for GiveItemTo or TakeItemFromPlayer or Consume, exact nearby RefID:ItemName for PickupItem, or optional caps amount fallback for GiveCapsTo. Leave blank when the chosen action does not need an item.";
+        $amountDesc = "caps amount or item quantity when the chosen action supports it. Required for GiveCapsTo or TakeCapsFromPlayer when an amount is known. Optional when action is GiveItemTo or TakeItemFromPlayer. Use a positive integer when needed.";
+
+        // Keep mood, emotion, and emotion_intensity ahead of message so line 1 gets real facial expressions during streaming (CHIM 4 parity).
+        $template = [
+            "character" => \Synth\Bootstrap::config("SYNTH_NAME"),
+            "listener" => $listenerDesc,
+            "mood" => $moodDescription,
+        ];
+        if ($emotionsEnabled) {
+            $template["emotion"] = "calm|surprised|aroused|desire|love|happy|amusement|gratitude|proud|anxious|fearful|panic|grieving|envious|jealous|sad|disappointed|ashamed|angry|offended|disgusted|sarcastic";
+            $template["emotion_intensity"] = "low|moderate|strong";
+        }
+        if (isset(\Synth\Bootstrap::config('FEATURES')["MISC"]["JSON_DIALOGUE_FORMAT_REORDER"]) && \Synth\Bootstrap::config("FEATURES")["MISC"]["JSON_DIALOGUE_FORMAT_REORDER"]) {
+            $template["message"] = $messageDescription;
+            $template["action"] = implode("|", \Synth\Bootstrap::config("FUNC_LIST"));
+            $template["target"] = $targetDesc;
+            $template["item"] = $itemDesc;
+            $template["amount"] = $amountDesc;
+            if ($langEnabled) {
+                $template["lang"] = $langValue;
             }
         } else {
-            if (\Synth\Bootstrap::has('LANG_LLM_XTTS')&&(\Synth\Bootstrap::config("LANG_LLM_XTTS"))) {
-                \Synth\Bootstrap::set('responseTemplate', [
-                    "character"=>\Synth\Bootstrap::config("SYNTH_NAME"),
-                    "listener"=>$listenerDesc,
-                    "mood"=>$moodDescription,
-                    "action"=>implode("|",\Synth\Bootstrap::config("FUNC_LIST")),
-                    "target"=>"action target actor, #PLAYER_NAME#, PLAYER, me, or destination. Required for Attack, Follow, MoveTo, GiveItemTo, GiveCapsTo, Inspect, TravelTo, and similar target-based actions. For Consume, use the exact inventory item name in target. Leave blank when the chosen action does not need a target.",
-                    "item"=>"exact inventory item name for GiveItemTo or TakeItemFromPlayer or Consume, exact nearby RefID:ItemName for PickupItem, or optional caps amount fallback for GiveCapsTo. Leave blank when the chosen action does not need an item.",
-                    "amount"=>"caps amount or item quantity when the chosen action supports it. Required for GiveCapsTo or TakeCapsFromPlayer when an amount is known. Optional when action is GiveItemTo or TakeItemFromPlayer. Use a positive integer when needed.",
-                    "lang"=>\Synth\Bootstrap::has('LLM_LANG')?\Synth\Bootstrap::config("LLM_LANG"):"en|es|fr|de|it|pt|ru|zh-cn|ja|ko|ar|pl|tr|cs|nl|hu|hi",
-                    "message"=>$messageDescription
-                ]);
-            } else {
-                \Synth\Bootstrap::set('responseTemplate', [
-                    "character"=>\Synth\Bootstrap::config("SYNTH_NAME"),
-                    "listener"=>$listenerDesc,
-                    "mood"=>$moodDescription,
-                    "action"=>implode("|",\Synth\Bootstrap::config("FUNC_LIST")),
-                    "target"=>"action target actor, #PLAYER_NAME#, PLAYER, me, or destination. Required for Attack, Follow, MoveTo, GiveItemTo, GiveCapsTo, Inspect, TravelTo, and similar target-based actions. For Consume, use the exact inventory item name in target. Leave blank when the chosen action does not need a target.",
-                    "item"=>"exact inventory item name for GiveItemTo or TakeItemFromPlayer or Consume, exact nearby RefID:ItemName for PickupItem, or optional caps amount fallback for GiveCapsTo. Leave blank when the chosen action does not need an item.",
-                    "amount"=>"caps amount or item quantity when the chosen action supports it. Required for GiveCapsTo or TakeCapsFromPlayer when an amount is known. Optional when action is GiveItemTo or TakeItemFromPlayer. Use a positive integer when needed.",
-                    "message"=>$messageDescription
-                ]);
+            $template["action"] = implode("|", \Synth\Bootstrap::config("FUNC_LIST"));
+            $template["target"] = $targetDesc;
+            $template["item"] = $itemDesc;
+            $template["amount"] = $amountDesc;
+            if ($langEnabled) {
+                $template["lang"] = $langValue;
             }
+            $template["message"] = $messageDescription;
         }
-
-        // emotions expression:
-        if (\Synth\Bootstrap::has('use_emotions_expression') && \Synth\Bootstrap::config('use_emotions_expression')) {
-            if (!array_key_exists("emotion", \Synth\Bootstrap::config("responseTemplate"))) {
-                \Synth\Bootstrap::setAt('responseTemplate', "emotion", "calm|surprised|aroused|desire|love|happy|amusement|gratitude|proud|anxious|fearful|panic|grieving|envious|jealous|sad|disappointed|ashamed|angry|offended|disgusted|sarcastic");
-            }
-            if (!array_key_exists("emotion_intensity", \Synth\Bootstrap::config("responseTemplate"))) {
-                \Synth\Bootstrap::setAt('responseTemplate', "emotion_intensity", "low|moderate|strong");
-            }
-        }
+        \Synth\Bootstrap::set('responseTemplate', $template);
         
     }
     }
@@ -445,7 +419,6 @@ AVAILABLE ACTION: {$function["name"]} ({$actionDescription}). Put the player in 
             ? synthGetPromptCharacterName()
             : (\Synth\Bootstrap::config("SYNTH_NAME") ?? 'The Narrator');
         $moods=normalizeEmoteMoods(\Synth\Bootstrap::config("EMOTEMOODS") ?? "");
-        shuffle($moods);
         $moodDescription = "choose exactly one mood while speaking, never combine moods";
         $listenerDescription = synthIsVisionRequest()
             ? "leave blank unless {$promptCharacterName} directly addresses someone while explaining the current scene"
@@ -469,67 +442,88 @@ AVAILABLE ACTION: {$function["name"]} ({$actionDescription}). Put the player in 
             $messageDescription = ("plain spoken dialogue addressed directly to " . \Synth\Bootstrap::config('PLAYER_NAME') . ". Keep the spoken reply consistent with the chosen narrator action when you use one. Do not include third-person narration, scene description, stage directions, or text in asterisks.");
         }
 
+        // Order mood, emotion, and emotion_intensity before message so streaming line 1 gets real facial expressions (CHIM 4 parity).
+        $properties = array(
+            "character" => array(
+                "type" => "string",
+                "description" => $promptCharacterName
+            ),
+            "listener" => array(
+                "type" => "string",
+                "description" => $listenerDescription,
+            ),
+            "mood" => empty($moods) ?
+                array(
+                    "type" => "string",
+                    "description" => $moodDescription
+                ) :
+                array(
+                    "type" => "string",
+                    "description" => $moodDescription,
+                    "enum" => $moods
+                ),
+        );
+        $required = [
+            "character",
+            "listener",
+            "mood",
+        ];
+
+        // emotions expression (precedes message):
+        if (\Synth\Bootstrap::has('use_emotions_expression') && \Synth\Bootstrap::config('use_emotions_expression')) {
+            $properties["emotion"] = array(
+                "type" => "string",
+                "description" => "The emotion expressed."
+            );
+            $properties["emotion_intensity"] = array(
+                "type" => "string",
+                "description" => "The intensity of the emotion expressed, possible values 'low', 'moderate' or 'strong'."
+            );
+            $required[] = "emotion";
+            $required[] = "emotion_intensity";
+        }
+
+        $properties["message"] = array(
+            "type" => "string",
+            "description" => $messageDescription
+        );
+        $properties["action"] = empty(\Synth\Bootstrap::config('FUNC_LIST')) ?
+            array(
+                "type" => "string",
+                "description" => "a valid action (refer to available actions list)"
+            ) :
+            array(
+                "type" => "string",
+                "description" => "a valid action (refer to available actions list)",
+                "enum" => \Synth\Bootstrap::config("FUNC_LIST")
+            );
+        $properties["target"] = array(
+            "type" => "string",
+            "description" => "action target actor, #PLAYER_NAME#, PLAYER, me, destination, or exact inventory item name for Consume. Required for Attack, Follow, MoveTo, GiveItemTo, GiveCapsTo, Inspect, TravelTo, and similar target-based actions. Leave blank when the chosen action does not need a target."
+        );
+        $properties["item"] = array(
+            "type" => "string",
+            "description" => "exact inventory item name for GiveItemTo or TakeItemFromPlayer or Consume, exact nearby RefID:ItemName for PickupItem, or optional caps amount fallback for GiveCapsTo. For Consume, leave item blank unless target is empty and item is the same exact inventory item name fallback."
+        );
+        $properties["amount"] = array(
+            "type" => "integer",
+            "description" => "caps amount or item quantity when the chosen action supports it. Required for GiveCapsTo or TakeCapsFromPlayer when an amount is known. Optional when action is GiveItemTo or TakeItemFromPlayer. Use a positive integer."
+        );
+        $required = array_merge($required, [
+            "message",
+            "action",
+            "target",
+            "item",
+        ]);
+
         \Synth\Bootstrap::set('structuredOutputTemplate', array(
             "type" => "json_schema",
             "json_schema" => array(
                 "name" => "response",
                 "schema" => array(
                     "type" => "object",
-                    "properties" => array(
-                        "character" => array(
-                            "type" => "string",
-                            "description" => $promptCharacterName
-                        ),
-                        "listener" => array(
-                            "type" => "string",
-                            "description" => $listenerDescription,
-                        ),
-                        "message" => array(
-                            "type" => "string",
-                            "description" => $messageDescription
-                        ),
-                        "mood" => empty($moods) ?
-                            array(
-                                "type" => "string",
-                                "description" => $moodDescription
-                            ) :
-                            array(
-                                "type" => "string",
-                                "description" => $moodDescription,
-                                "enum" => $moods
-                            ),
-                        "action" => empty(\Synth\Bootstrap::config('FUNC_LIST')) ? 
-                            array(
-                                "type" => "string",
-                                "description" => "a valid action (refer to available actions list)"
-                            ) :
-                            array(
-                                "type" => "string",
-                                "description" => "a valid action (refer to available actions list)",
-                                "enum" => \Synth\Bootstrap::config("FUNC_LIST")
-                            ),
-                        "target" => array(
-                            "type" => "string",
-                "description" => "action target actor, #PLAYER_NAME#, PLAYER, me, destination, or exact inventory item name for Consume. Required for Attack, Follow, MoveTo, GiveItemTo, GiveCapsTo, Inspect, TravelTo, and similar target-based actions. Leave blank when the chosen action does not need a target."
-                        ),
-                        "item" => array(
-                            "type" => "string",
-                "description" => "exact inventory item name for GiveItemTo or TakeItemFromPlayer or Consume, exact nearby RefID:ItemName for PickupItem, or optional caps amount fallback for GiveCapsTo. For Consume, leave item blank unless target is empty and item is the same exact inventory item name fallback."
-                        ),
-                        "amount" => array(
-                            "type" => "integer",
-                "description" => "caps amount or item quantity when the chosen action supports it. Required for GiveCapsTo or TakeCapsFromPlayer when an amount is known. Optional when action is GiveItemTo or TakeItemFromPlayer. Use a positive integer."
-                        )
-                    ),
-                    "required" => [
-                        "character",
-                        "listener",
-                        "message",
-                        "mood",
-                        "action",
-                        "target",
-                        "item"
-                    ],
+                    "properties" => $properties,
+                    "required" => $required,
                     "additionalProperties" => false
                 ),
                 "strict" => true
@@ -567,23 +561,6 @@ AVAILABLE ACTION: {$function["name"]} ({$actionDescription}). Put the player in 
             }
 
         }
-
-        // emotions expression:
-        if (\Synth\Bootstrap::has('use_emotions_expression') && \Synth\Bootstrap::config('use_emotions_expression')) {
-            \Synth\Bootstrap::setPath('structuredOutputTemplate', ["json_schema", "schema", "properties"], array_merge(
-                \Synth\Bootstrap::config("structuredOutputTemplate")["json_schema"]["schema"]["properties"], array(
-                    "emotion" => array(
-                        "type" => "string",
-                        "description" => "The emotion expressed."
-                    ),
-                    "emotion_intensity" => array(
-                        "type" => "string",
-                        "description" => "The intensity of the emotion expressed, possible values 'low', 'moderate' or 'strong'."
-                    )
-                )));
-            \Synth\Bootstrap::appendPath('structuredOutputTemplate', ["json_schema", "schema", "required"], "emotion");
-            \Synth\Bootstrap::appendPath('structuredOutputTemplate', ["json_schema", "schema", "required"], "emotion_intensity");
-        }
         
     }
     }
@@ -594,7 +571,6 @@ AVAILABLE ACTION: {$function["name"]} ({$actionDescription}). Put the player in 
         // build the string for moods
         // should look like: ("\"playful\"" | "\"default\"" | ...)
         $moods=normalizeEmoteMoods(\Synth\Bootstrap::config("EMOTEMOODS") ?? "");
-        shuffle($moods);
 
         $moods_quoted = [];
         foreach ($moods as $n=>$mood) {

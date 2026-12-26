@@ -32,6 +32,52 @@ final class SpeechDao
         );
     }
 
+    /**
+     * Batch-counts direct conversation lines between $speaker and multiple listeners in a single query,
+     * preserving the exact per-listener gamets window semantics of countDirectConversations().
+     *
+     * @param array<string, int|float|string> $listenersBeforeGamets Map of listener name => beforeGamets
+     * @return array<string, int> Map of listener name => count
+     */
+    public function countDirectConversationsBatch(string $speaker, array $listenersBeforeGamets): array
+    {
+        if ($listenersBeforeGamets === []) {
+            return [];
+        }
+        $counts = [];
+        $valueClauses = [];
+        $params = [];
+        foreach ($listenersBeforeGamets as $listener => $beforeGamets) {
+            $listenerName = (string) $listener;
+            if ($listenerName === '') {
+                continue;
+            }
+            $counts[$listenerName] = 0;
+            $valueClauses[] = '(CAST(? AS text), CAST(? AS bigint))';
+            $params[] = $listenerName;
+            $params[] = (int) round((float) $beforeGamets);
+        }
+        if ($valueClauses === []) {
+            return [];
+        }
+        $params[] = $speaker;
+        $params[] = $speaker;
+        $sql = 'WITH targets(listener_name, before_gamets) AS (VALUES ' . implode(', ', $valueClauses) . ') '
+            . 'SELECT t.listener_name, count(s.rowid) AS n '
+            . 'FROM targets t '
+            . 'LEFT JOIN core_speech s ON (s.speaker = ? AND s.listener = t.listener_name) '
+            . 'OR (s.listener = ? AND s.speaker = t.listener_name AND s.gamets < t.before_gamets) '
+            . 'GROUP BY t.listener_name';
+        $rows = $this->connection()->fetchAllAssociative($sql, $params);
+        foreach ($rows as $row) {
+            $name = (string) ($row['listener_name'] ?? '');
+            if (array_key_exists($name, $counts)) {
+                $counts[$name] = (int) ($row['n'] ?? 0);
+            }
+        }
+        return $counts;
+    }
+
     /** The newest in-game time of a line between two names (either direction), or 0. */
     public function lastInteractionGamets(string $a, string $b): int
     {

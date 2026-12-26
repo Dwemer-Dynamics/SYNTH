@@ -330,9 +330,9 @@ final class FalloutQuickWinsTest extends TestCase
             $prompt = $this->renderEquipmentPrompt([
                 $this->wornItem('0x0001EE7C', $itemName),
             ]);
-            self::assertStringContainsString('<attire_note>', $prompt, "Missing attire_note for {$itemName}");
+            self::assertStringContainsString('Attire:', $prompt, "Missing attire cue for {$itemName}");
             $decoded = html_entity_decode($prompt, ENT_QUOTES | ENT_XML1, 'UTF-8');
-            self::assertStringContainsString($expectedFragment, $decoded, "Unexpected attire_note for {$itemName}");
+            self::assertStringContainsString($expectedFragment, $decoded, "Unexpected attire cue for {$itemName}");
             // Must remain strictly valid XML for synth_equipment_observer_message.
             $observer = $this->observerMessage($prompt);
             self::assertStringNotContainsString('unavailable="true"', $observer['content'], "Invalid XML for {$itemName}");
@@ -345,7 +345,7 @@ final class FalloutQuickWinsTest extends TestCase
         ]);
         self::assertCount(1, $shroudCues);
 
-        // Ordinary wasteland gear and ambiguous accessories emit zero attire_note (no prompt bloat / false positives).
+        // Ordinary wasteland gear and ambiguous accessories emit zero attire cue (no prompt bloat / false positives).
         $ordinaryPrompt = $this->renderEquipmentPrompt([
             $this->wornItem('0x000787D8', 'Leather Chest Piece'),
             $this->wornItem('0x000AF0E4', 'Road Leathers'),
@@ -353,7 +353,7 @@ final class FalloutQuickWinsTest extends TestCase
             $this->wornItem('0x0011E2C9', "General's Hat"),
             $this->wornItem('0x0011E2CA', 'Operators Goggles'),
         ]);
-        self::assertStringNotContainsString('<attire_note>', $ordinaryPrompt);
+        self::assertStringNotContainsString('Attire:', $ordinaryPrompt);
     }
 
     // -------------------------------------------------------------------------
@@ -392,15 +392,16 @@ final class FalloutQuickWinsTest extends TestCase
         ]);
         self::assertCount(3, ItemInstanceDescriptions::weaponModTags($overloaded));
 
-        // Plain weapons and semi-automatic weapons emit zero mod_tags (no bloat).
+        // Plain weapons and semi-automatic weapons emit zero mod cues (no bloat).
         foreach (['10mm Pistol', 'Combat Rifle', 'Semi-Automatic Combat Rifle', 'Pipe Rifle', 'Baseball Bat', 'Flamer'] as $plainName) {
             $plainPrompt = $this->renderEquipmentPrompt([$this->weaponItem('0x00004822', $plainName)]);
-            self::assertStringNotContainsString('<mod_tags>', $plainPrompt, "Plain weapon {$plainName} must not emit mod_tags");
+            self::assertStringNotContainsString('[suppressed', $plainPrompt, "Plain weapon {$plainName} must not emit mod cues");
+            self::assertStringNotContainsString($plainName . ' [', $plainPrompt, "Plain weapon {$plainName} must not emit mod cues");
         }
 
-        // Rendered <weapon> includes <mod_tags> and stays valid XML for synth_equipment_observer_message.
+        // Rendered compact equipment includes concise weapon mod cues and stays valid XML for synth_equipment_observer_message.
         $moddedPrompt = $this->renderEquipmentPrompt([$renamedWeapon]);
-        self::assertStringContainsString('<mod_tags>suppressed, recon scope, bayonet</mod_tags>', $moddedPrompt);
+        self::assertStringContainsString('Wasteland Whisper [suppressed, recon scope, bayonet]', $moddedPrompt);
         $observer = $this->observerMessage($moddedPrompt);
         self::assertStringNotContainsString('unavailable="true"', $observer['content']);
     }

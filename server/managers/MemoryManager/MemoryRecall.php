@@ -23,6 +23,9 @@ final class MemoryRecall
     /** @var list<array<string, mixed>> Request-scoped audit records for every memory search of a dialogue turn. */
     private static array $audits = [];
 
+    /** @var array{request_id: string, text: string, classify: bool, pending: array<string, mixed>}|null */
+    private static ?array $pendingPrefetch = null;
+
     /** Returns the most recent memory search audit record, or null if none occurred yet. */
     public static function lastAudit(): ?array
     {
@@ -39,10 +42,63 @@ final class MemoryRecall
         return self::$audits;
     }
 
-    /** Clears captured request-scoped memory search audit records. */
+    /** Clears captured request-scoped memory search audit records and any unused MiniMe prefetch. */
     public static function resetAudits(): void
     {
         self::$audits = [];
+        self::clearPrefetch();
+    }
+
+    /** Aborts and clears any in-flight MiniMe prefetch handle bundle. */
+    public static function clearPrefetch(): void
+    {
+        if (self::$pendingPrefetch !== null) {
+            MiniMeClient::abortAnalyze(self::$pendingPrefetch['pending']);
+            self::$pendingPrefetch = null;
+        }
+    }
+
+    /**
+     * Kicks off non-blocking MiniMe curl_multi prefetch right after TurnInput::prepare() so MiniMe
+     * overlaps with TurnProfileLoader and TurnHistoryLoader before MemoryRecall::search() collects it.
+     */
+    public static function prefetchForTurn(\Synth\Managers\DialogueManager\TurnContext $turn): void
+    {
+        self::clearPrefetch();
+        if (empty(Bootstrap::claimedRequest())) {
+            return;
+        }
+        $event = Bootstrap::requestEvent()['json'] ?? [];
+        if (($event['protocol_version'] ?? null) !== 2
+            || ($event['type'] ?? '') !== 'input_text'
+            || !TurnAdmission::typedInput($event)
+            || !filter_var(Bootstrap::config('FEATURES')['MEMORY_EMBEDDING']['ENABLED'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            return;
+        }
+        $rawLine = trim((string) Bootstrap::config('SYNTH_PLAYER_INPUT_TEXT'));
+        if ($rawLine === '' || (str_starts_with($rawLine, '**') && Bootstrap::config('PLAYER_RESPEECH'))) {
+            return;
+        }
+        $line = function_exists('synthNormalizeMemorySearchInput')
+            ? synthNormalizeMemorySearchInput($rawLine)
+            : $rawLine;
+        if ($line === '' || str_contains($line, "\0") || strlen($line) > 65536 || !mb_check_encoding($line, 'UTF-8')) {
+            return;
+        }
+        $client = new MiniMeClient();
+        if (!$client->enabled()) {
+            return;
+        }
+        $pending = $client->startAnalyze($line, true);
+        if ($pending === null) {
+            return;
+        }
+        self::$pendingPrefetch = [
+            'request_id' => strval($event['request_id'] ?? ''),
+            'text' => $line,
+            'classify' => true,
+            'pending' => $pending,
+        ];
     }
 
     /** The request timestamp may be wall time. Only the bound scene supplies game days. */
@@ -149,8 +205,19 @@ final class MemoryRecall
                 && $eventType === 'input_text';
             $client = new MiniMeClient();
             $audit['minime']['attempted'] = true;
+            $requestId = strval(Bootstrap::requestEvent()['json']['request_id'] ?? '');
+            $prefetched = null;
+            if (self::$pendingPrefetch !== null
+                && self::$pendingPrefetch['request_id'] === $requestId
+                && self::$pendingPrefetch['text'] === $text
+                && self::$pendingPrefetch['classify'] === $classify) {
+                $prefetched = self::$pendingPrefetch['pending'];
+                self::$pendingPrefetch = null;
+            }
             try {
-                $intent = $client->analyze($text, $classify, \synth_protocol_assert_request_active(...));
+                $intent = $prefetched !== null
+                    ? $client->finishAnalyze($prefetched, \synth_protocol_assert_request_active(...))
+                    : $client->analyze($text, $classify, \synth_protocol_assert_request_active(...));
             } catch (\SYNTHProtocolCancelled $error) {
                 throw $error;
             } catch (\Throwable $error) {

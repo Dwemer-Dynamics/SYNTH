@@ -114,6 +114,175 @@ final class ItemInstanceDescriptions
     }
 
     /**
+     * Collect all candidate uppercase catalogue IDs (named variants + fitted mods) for a list of equipped items
+     * so the caller can fetch every item and mod row in a single batched DB query.
+     *
+     * @param list<array<string, mixed>> $items
+     * @return list<string>
+     */
+    public static function collectCandidateIds(array $items): array
+    {
+        $ids = [];
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $namedSpec = self::resolveNamedVariantSpec(
+                $item['display_name'] ?? null,
+                $item['form_id'] ?? null,
+                $item['origin_plugin'] ?? null
+            );
+            if ($namedSpec !== null) {
+                $ids[] = strtoupper($namedSpec['baseid']);
+                $ids[] = strtoupper($namedSpec['constructor']);
+                $runtime = strtoupper($namedSpec['constructor']);
+                if (strcasecmp($namedSpec['plugin'], 'Fallout.esm') !== 0) {
+                    $ids[] = str_starts_with($runtime, 'FE') ? 'FEXXX' . substr($runtime, -3) : 'XX' . substr($runtime, -6);
+                }
+            }
+            foreach (self::parseModFormIds($item['mod_form_ids'] ?? null) as [$runtime, $local, $wildcard]) {
+                $ids[] = $runtime;
+                $ids[] = $local;
+                $ids[] = $wildcard;
+            }
+        }
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * Resolve named_item, effect, and mod_tags for one item from a pre-fetched batch of catalogue rows
+     * indexed by uppercase baseid (zero DB queries).
+     *
+     * @param array<string, mixed> $item
+     * @param array<string, list<array{plugin:string,baseid:string,name:?string,description:?string,origin:string}>> $rowsByUpperId
+     * @return array{named_item: ?array{name: string, description: string}, effect: ?array{name: string, description: string}, mod_tags: list<string>}
+     */
+    public static function forItemFromBatch(array $item, array $rowsByUpperId): array
+    {
+        $modTags = self::weaponModTags($item);
+        $named = null;
+        $namedSpec = self::resolveNamedVariantSpec(
+            $item['display_name'] ?? null,
+            $item['form_id'] ?? null,
+            $item['origin_plugin'] ?? null
+        );
+        if ($namedSpec !== null) {
+            $record = ItemDescriptionResolver::readMappedFromBatch(
+                $namedSpec['plugin'],
+                $namedSpec['baseid'],
+                $namedSpec['constructor'],
+                $rowsByUpperId
+            );
+            if ($record !== null) {
+                $named = ['name' => $namedSpec['display_name'], 'description' => (string) $record['description']];
+            }
+        }
+
+        $effect = null;
+        $mods = self::parseModFormIds($item['mod_form_ids'] ?? null);
+        if ($mods !== [] && function_exists('synthGetLoadedGamePluginByRuntimeFormId')) {
+            foreach ($mods as [$runtime, $local, $wildcard]) {
+                if (!isset($rowsByUpperId[$runtime]) && !isset($rowsByUpperId[$local]) && !isset($rowsByUpperId[$wildcard])) {
+                    continue;
+                }
+                $owner = synthGetLoadedGamePluginByRuntimeFormId($runtime)['plugin_name'] ?? null;
+                if (!is_string($owner) || $owner === '') {
+                    continue;
+                }
+                $record = ItemDescriptionResolver::readMappedFromBatch($owner, $local, $runtime, $rowsByUpperId);
+                if ($record === null) {
+                    continue;
+                }
+                $text = trim((string) $record['description']);
+                if (preg_match('/^.+?[.!?](?=\s|$)/su', $text, $sentence)) {
+                    $text = $sentence[0];
+                }
+                $name = preg_replace('/\s*\(legendary [a-z ]+ effect\)$/iD', '', trim((string) ($record['name'] ?? ''))) ?? '';
+                $effect = ['name' => $name, 'description' => $text];
+                break;
+            }
+        }
+
+        return [
+            'named_item' => $named,
+            'effect' => $effect,
+            'mod_tags' => $modTags,
+        ];
+    }
+
+    /**
+     * @return list<array{0: string, 1: string, 2: string}>
+     */
+    private static function parseModFormIds(mixed $modFormIds): array
+    {
+        if (!is_array($modFormIds) || !array_is_list($modFormIds) || $modFormIds === [] || count($modFormIds) > 32) {
+            return [];
+        }
+        $mods = [];
+        foreach ($modFormIds as $formId) {
+            if (!is_string($formId) || !preg_match('/^0x([0-9A-Fa-f]{8})$/D', $formId, $match)) {
+                return [];
+            }
+            $runtime = strtoupper($match[1]);
+            if (str_starts_with($runtime, 'FF') || $runtime === '00000000') {
+                continue;
+            }
+            $light = str_starts_with($runtime, 'FE');
+            $local = str_pad(substr($runtime, $light ? -3 : -6), 8, '0', STR_PAD_LEFT);
+            $wildcard = $light ? 'FEXXX' . substr($runtime, -3) : 'XX' . substr($runtime, -6);
+            $mods[] = [$runtime, $local, $wildcard];
+        }
+        return $mods;
+    }
+
+    /**
+     * @return array{plugin: string, baseid: string, constructor: string, display_name: string}|null
+     */
+    private static function resolveNamedVariantSpec(mixed $displayName, mixed $formId, mixed $plugin): ?array
+    {
+        if (!is_string($displayName) || !is_string($formId) || !is_string($plugin)
+            || !preg_match('/^0x([0-9A-Fa-f]{8})$/D', $formId, $match)
+            || !function_exists('synthGetLoadedGamePluginByName') || !function_exists('synthComputeRuntimeFormIdFromPrefix')) {
+            return null;
+        }
+        static $variants = null;
+        if ($variants === null) {
+            $variants = [];
+            try {
+                $pack = json_decode((string) file_get_contents(self::NAMED_FILE), true, 16, JSON_THROW_ON_ERROR);
+            } catch (\Throwable) {
+                $pack = [];
+            }
+            foreach (is_array($pack['items'] ?? null) ? $pack['items'] : [] as $row) {
+                $carriers = [];
+                foreach ($row['carriers'] ?? [] as $carrier) {
+                    $carriers[strtolower($carrier['plugin']) . '|' . $carrier['baseid']] = true;
+                }
+                $variants[mb_strtolower($row['display_name'], 'UTF-8')][] = $row + ['carrier_keys' => $carriers];
+            }
+        }
+        $runtime = strtoupper($match[1]);
+        $local = str_pad(substr($runtime, str_starts_with($runtime, 'FE') ? -3 : -6), 8, '0', STR_PAD_LEFT);
+        foreach ($variants[mb_strtolower(trim($displayName), 'UTF-8')] ?? [] as $row) {
+            if (!isset($row['carrier_keys'][strtolower($plugin) . '|' . $local])) {
+                continue;
+            }
+            $prefix = synthGetLoadedGamePluginByName($row['plugin'])['formid_prefix'] ?? null;
+            $constructor = is_string($prefix) ? synthComputeRuntimeFormIdFromPrefix($prefix, $row['baseid']) : null;
+            if ($constructor === null) {
+                return null;
+            }
+            return [
+                'plugin' => $row['plugin'],
+                'baseid' => $row['baseid'],
+                'constructor' => $constructor,
+                'display_name' => $row['display_name'],
+            ];
+        }
+        return null;
+    }
+
+    /**
      * Concise, capped natural descriptors for noteworthy non-legendary Fallout 4 weapon attachments, derived from
      * `mod_form_ids` and the weapon's display name (works on both Flat and VR with zero DB dependency).
      *

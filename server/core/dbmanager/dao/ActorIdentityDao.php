@@ -363,4 +363,48 @@ class ActorIdentityDao
 
         return $id === false ? null : (int) $id;
     }
+
+    /**
+     * Batch-resolve Fallout 4 actor identity IDs in one query for a list of ['form_id', 'origin_plugin', 'playthrough_id'] rows
+     * belonging to the playthrough of this runtime session and variant.
+     *
+     * @param list<array{form_id: string, origin_plugin: string, playthrough_id: string}> $identities
+     * @return array<string, int> Keyed by UPPER(form_id)|lower(origin_plugin)|playthrough_id
+     */
+    public function findIdsInSessionBatch(string $sessionId, string $runtimeVariant, array $identities): array
+    {
+        $forms = [];
+        $wanted = [];
+        foreach ($identities as $identity) {
+            $form = strtoupper((string) ($identity['form_id'] ?? ''));
+            $plugin = strtolower((string) ($identity['origin_plugin'] ?? ''));
+            $playthrough = (string) ($identity['playthrough_id'] ?? '');
+            if ($form === '' || $plugin === '' || $playthrough === '') {
+                continue;
+            }
+            $forms[$form] = true;
+            $wanted[$form . '|' . $plugin . '|' . $playthrough] = true;
+        }
+        if ($forms === []) {
+            return [];
+        }
+        $formList = array_keys($forms);
+        $placeholders = implode(', ', array_fill(0, count($formList), '?'));
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT a.id, upper(a.full_form_id) AS form_upper, lower(a.origin_plugin) AS plugin_lower, a.playthrough_id
+             FROM public.core_actor_identity a
+             JOIN public.core_runtime_session r ON r.playthrough_id = a.playthrough_id
+             WHERE a.game = 'fo4' AND r.session_id = ? AND r.runtime_variant = ?
+               AND upper(a.full_form_id) IN ({$placeholders})",
+            array_merge([$sessionId, $runtimeVariant], $formList)
+        );
+        $resolved = [];
+        foreach ($rows as $row) {
+            $key = ((string) $row['form_upper']) . '|' . ((string) $row['plugin_lower']) . '|' . ((string) $row['playthrough_id']);
+            if (isset($wanted[$key])) {
+                $resolved[$key] = (int) $row['id'];
+            }
+        }
+        return $resolved;
+    }
 }

@@ -58,6 +58,7 @@ class OpenRouterJsonDriver
     protected $_webbackup_func=false;
     protected $_remove_cot;
     protected $_disable_reasoning;
+    protected ?array $_pendingContextLog = null;
     protected $_reasoning_config;
     protected $_has_reasoning_metadata;
     protected $_cot_tag_base;
@@ -573,7 +574,7 @@ class OpenRouterJsonDriver
 
             }
 
-            if (isset($element["content"]) && ($element["role"]!="tool") && ($n < ($n_ctxsize-2)) && ($n > ($n_ctxsize-6)) ) { // start online search request check
+            if (isset($element["content"]) && ($element["role"]!="tool") && ($element["role"]!="system") && ($n < ($n_ctxsize-2)) && ($n > ($n_ctxsize-6)) ) { // start online search request check
                 //$s_msg = $element["content"];
                 $i_pos = $this->isWebSearchInMessage($element["content"]); //check search trigger
 
@@ -616,8 +617,11 @@ class OpenRouterJsonDriver
                 }
                 
                 if ($element["role"]=="system") {
-                    
-                    $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
+                    if ($pb["system"] === "") {
+                        $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
+                    } else {
+                        $pb["system"].="\n".$element["content"]."\n";
+                    }
                     $contextDataCopy[]=$element;
                     
                 } else if ($element["role"]=="user") {
@@ -788,12 +792,14 @@ class OpenRouterJsonDriver
                 ];
                 
                 $finalContextDataWithExamples=[];
+                $examplesInserted = false;
                 foreach ($contextData as $n=>$final) {
-                    if ($final["role"]=="system") {
+                    if (!$examplesInserted && $final["role"]=="system") {
                         $finalContextDataWithExamples[]=$final;
                         foreach ($contextExamples as $example)
                             $finalContextDataWithExamples[]=$example;
-                        }
+                        $examplesInserted = true;
+                    }
                     else
                         $finalContextDataWithExamples[]=$final;
                 }
@@ -1042,7 +1048,8 @@ class OpenRouterJsonDriver
 
         \Synth\Bootstrap::setAt('DEBUG_DATA', "full", ($data));
 
-        file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+        // Defer context_sent_to_llm.log until after HTTP stream open/close so var_export/disk I/O never stalls llm_sent.
+        $this->_pendingContextLog = $data;
 
         $headers = array(
             'Content-Type: application/json',
@@ -1069,6 +1076,7 @@ class OpenRouterJsonDriver
         
         $this->primary_handler = $this->send($this->_url, $context);
         if (!$this->primary_handler) {
+            $this->flushContextSentLog();
             $error=error_get_last();
             Logger::error(trim(print_r($error,true)));
 
@@ -1278,10 +1286,29 @@ class OpenRouterJsonDriver
                         ));
                 }
         }
+        $this->flushContextSentLog();
         // Write the buffer to the log file without timestamp separators
         file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm.log", \Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$this->_buffer) . "\n", FILE_APPEND);
         file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm.log","\n== ".date(DATE_ATOM)." END\n\n", FILE_APPEND);
         return $this->_buffer;
+    }
+
+    protected function flushContextSentLog(): void
+    {
+        if ($this->_pendingContextLog === null) {
+            return;
+        }
+        $payload = $this->_pendingContextLog;
+        $this->_pendingContextLog = null;
+        $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if (!is_string($encoded)) {
+            $encoded = var_export($payload, true);
+        }
+        @file_put_contents(
+            dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",
+            date(DATE_ATOM) . "\n=\n" . \Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile($encoded) . "\n=\n",
+            FILE_APPEND
+        );
     }
 
    

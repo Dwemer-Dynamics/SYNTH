@@ -136,8 +136,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
     if ($spectating) $actorsInRangeList = implode('|', \Synth\Managers\ContextManager\Spectator::npcNames(explode('|', $actorsInRangeList)));
     $actorsInRange=strtr($actorsInRangeList,["|"=>"\n* "]);
     $actorDetailedList=explode("|",$actorsInRangeList);
-    // Not always the same order
-    shuffle($actorDetailedList);
+    // Deterministic ordering preserves LLM prompt prefix caching across turns.
     // error_log("[DataLastInfoFor] $actorsInRangeList");
 
     $nearbyContextOptionEnabled = static function (string $id): bool {
@@ -184,35 +183,73 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
     // Actors
     if ($actorsInRange && $includeActorDescriptions) {
         $actorDetailedListWithProfile=[];
+        $playerNameConfig = \Synth\Bootstrap::config("PLAYER_NAME");
+        $synthNameConfig = \Synth\Bootstrap::config("SYNTH_NAME");
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
+
+        // Batch-load nearby NPC rows in 1-2 queries instead of N per-actor queries.
+        $eligibleActors = [];
+        $nearbyNpcNames = [];
         foreach ($actorDetailedList as $actor) {
-            if (empty($actor))
+            if (empty($actor)) {
                 continue;
-            if ($excludeBusy)
-                if ((strpos($actor,"(busy)")>0)||(strpos($actor,"(dead)")>0))
-                    continue;
-
-            $actorName=trim(str_replace("(far away)","",$actor));
-            if ($actorName==\Synth\Bootstrap::config("SYNTH_NAME"))
-                continue;
-
-            /* if (!(strpos(\Synth\Bootstrap::config("SYNTH_NAME"),"actor")===false)) { // debug
-                Logger::warn("DataLastInfoFor: unexpected value for SYNTH_NAME={\Synth\Bootstrap::config("SYNTH_NAME")} | actor={$actor} actorname={$actorName} ");
-            } */
-
-            if ((strpos($actor,"(")===false) && (\Synth\Bootstrap::config("SYNTH_NAME")!="The Narrator") && (strpos(\Synth\Bootstrap::config("SYNTH_NAME"),"actor")===false)) {
-                $interactions=DirectConversationsWith($actor);
-                if ($interactions==0) {
-                    $ittext=("{$actor} (" . \Synth\Bootstrap::config('SYNTH_NAME') . " never talked to {$actorName} before, " . \Synth\Bootstrap::config('SYNTH_NAME') . " should speak to this person as to a stranger or traveler...)");
-                } else if ($interactions<5) {
-                    $ittext=("{$actor} (" . \Synth\Bootstrap::config('SYNTH_NAME') . " has talked to {$actorName} a couple of times before)");
-                } else {
-                    $ittext="{$actor}";
-                }
-            } else {
-                $ittext="{$actor}";
             }
+            if ($excludeBusy && ((strpos($actor, "(busy)") > 0) || (strpos($actor, "(dead)") > 0))) {
+                continue;
+            }
+            $actorName = trim(str_replace("(far away)", "", $actor));
+            if ($actorName == $synthNameConfig) {
+                continue;
+            }
+            $eligibleActors[] = $actor;
+            if ($actor != $playerNameConfig) {
+                $cleanName = preg_replace("/\s*\(.*?\)\s*/", "", $actor);
+                if (is_string($cleanName) && $cleanName !== '') {
+                    $nearbyNpcNames[] = $cleanName;
+                }
+            }
+        }
+        $npcRowsByName = $nearbyNpcNames !== [] ? $npcMaster->getByNames($nearbyNpcNames) : [];
 
-            if ($actor==\Synth\Bootstrap::config("PLAYER_NAME")) {
+        // Batch DirectConversationsWith counts only for non-player actors that have no core_npc profile
+        // (the only branch where $ittext is actually emitted).
+        $directConversationCounts = [];
+        $canCountConversations = ($synthNameConfig != "The Narrator") && (strpos((string)$synthNameConfig, "actor") === false);
+        if ($canCountConversations) {
+            $listenersBeforeGamets = [];
+            $currentGamets = \Synth\Bootstrap::gameRequest()[2] ?? 0;
+            foreach ($eligibleActors as $actor) {
+                if ($actor == $playerNameConfig || strpos($actor, "(") !== false) {
+                    continue;
+                }
+                $cleanName = preg_replace("/\s*\(.*?\)\s*/", "", $actor);
+                $row = is_string($cleanName) ? ($npcRowsByName[$cleanName] ?? null) : null;
+                if (is_array($row) && !empty($row["core"])) {
+                    continue;
+                }
+                $listenersBeforeGamets[$actor] = round($currentGamets - (getGametsLimitFor($actor) / 0.0000024), 0);
+            }
+            if ($listenersBeforeGamets !== []) {
+                $speakerName = GetOriginalSYNTHName();
+                $directConversationCounts = \Synth\Core\DbManager\Dao\SpeechDao::current(\Synth\Bootstrap::db())
+                    ->countDirectConversationsBatch(strval($speakerName), $listenersBeforeGamets);
+            }
+        }
+
+        // Hoist assessor level lookup outside the per-actor loop when power awareness is enabled.
+        $powerAwarenessEnabled = $nearbyActorsIncludePower
+            && \Synth\Bootstrap::has('POWER_AWARENESS_ENABLED')
+            && \Synth\Bootstrap::config("POWER_AWARENESS_ENABLED");
+        $assessorLevel = null;
+        if ($powerAwarenessEnabled && !empty($synthNameConfig)) {
+            require_once(dirname(__DIR__, 3).'/managers/ActionsManager/Native/power_awareness.php');
+            $assessorLevel = getNpcLevel($synthNameConfig);
+        }
+
+        foreach ($eligibleActors as $actor) {
+            $actorName=trim(str_replace("(far away)","",$actor));
+
+            if ($actor==$playerNameConfig) {
                 // Player - read from core_player table (don't reveal they're "the player character")
                 $profileString = "$actor";
 
@@ -227,7 +264,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
 
                     $playerBio = ResolvePlayerBackstory($player);
                     $bioKnownByAll = filter_var((string)($player->get('bio_known_by_all') ?? ''), FILTER_VALIDATE_BOOLEAN);
-                    $isNarrator = \Synth\Bootstrap::has('SYNTH_NAME') && strcasecmp((string)\Synth\Bootstrap::config("SYNTH_NAME"), "The Narrator") === 0;
+                    $isNarrator = \Synth\Bootstrap::has('SYNTH_NAME') && strcasecmp((string)$synthNameConfig, "The Narrator") === 0;
                     if ($nearbyActorsIncludeBasicSummary && $playerBio !== "" && ($bioKnownByAll || $isNarrator)) {
                         $profileString = synthAppendNearbyActorSentence($profileString, "Backstory: " . $playerBio);
                     }
@@ -257,20 +294,11 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                     }
 
                     // Power Awareness: Add relative power assessment for player
-                    if ($nearbyActorsIncludePower && \Synth\Bootstrap::has('POWER_AWARENESS_ENABLED') && \Synth\Bootstrap::config("POWER_AWARENESS_ENABLED")) {
-                        require_once(dirname(__DIR__, 3).'/managers/ActionsManager/Native/power_awareness.php');
-
-                        // Get player's level
+                    if ($powerAwarenessEnabled && $assessorLevel !== null) {
                         $playerLevel = getPlayerLevel();
-
-                        // Get assessing actor's level (the NPC looking at the player)
-                        if (!empty(\Synth\Bootstrap::config('SYNTH_NAME'))) {
-                            $assessorLevel = getNpcLevel(\Synth\Bootstrap::config("SYNTH_NAME"));
-
-                            if ($assessorLevel !== null && $playerLevel !== null) {
-                                $powerComparison = calculatePowerComparison($assessorLevel, $playerLevel);
-                                $profileString .= " ({$powerComparison})";
-                            }
+                        if ($playerLevel !== null) {
+                            $powerComparison = calculatePowerComparison($assessorLevel, $playerLevel);
+                            $profileString .= " ({$powerComparison})";
                         }
                     }
 
@@ -285,8 +313,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
 
                 $actorName = preg_replace("/\s*\(.*?\)\s*/", "", $actor);
                 $codename = npcNameToCodename($actorName);
-                $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
-                $currentNpcData=$npcMaster->getByName($actorName);
+                $currentNpcData = $npcRowsByName[$actorName] ?? null;
 
 
                 if (isset($currentNpcData["core"]) && !empty($currentNpcData["core"])) {
@@ -329,20 +356,11 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                     }
 
                     // Power Awareness: Add relative power assessment
-                    if ($nearbyActorsIncludePower && \Synth\Bootstrap::has('POWER_AWARENESS_ENABLED') && \Synth\Bootstrap::config("POWER_AWARENESS_ENABLED")) {
-                        require_once(dirname(__DIR__, 3).'/managers/ActionsManager/Native/power_awareness.php');
-
-                        // Get current NPC's level
+                    if ($powerAwarenessEnabled && $assessorLevel !== null) {
                         $npcLevel = isset($metaData["stats"]["level"]) ? intval($metaData["stats"]["level"]) : null;
-
-                        // Get assessing actor's level (the NPC looking at this person)
-                        if (!empty(\Synth\Bootstrap::config('SYNTH_NAME'))) {
-                            $assessorLevel = getNpcLevel(\Synth\Bootstrap::config("SYNTH_NAME"));
-
-                            if ($assessorLevel !== null && $npcLevel !== null) {
-                                $powerComparison = calculatePowerComparison($assessorLevel, $npcLevel);
-                                $profileString .= " ({$powerComparison})";
-                            }
+                        if ($npcLevel !== null) {
+                            $powerComparison = calculatePowerComparison($assessorLevel, $npcLevel);
+                            $profileString .= " ({$powerComparison})";
                         }
                     }
 
@@ -383,6 +401,18 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
 
                 }
                 else {
+                    if ($canCountConversations && strpos($actor, "(") === false) {
+                        $interactions = $directConversationCounts[$actor] ?? 0;
+                        if ($interactions == 0) {
+                            $ittext = "{$actor} ({$synthNameConfig} never talked to {$actorName} before, {$synthNameConfig} should speak to this person as to a stranger or traveler...)";
+                        } else if ($interactions < 5) {
+                            $ittext = "{$actor} ({$synthNameConfig} has talked to {$actorName} a couple of times before)";
+                        } else {
+                            $ittext = "{$actor}";
+                        }
+                    } else {
+                        $ittext = "{$actor}";
+                    }
                     error_log("[DataLastInfoFor] Actors around, Checking NPC Name: " . $ittext. " with no profile data, actors in range: ".$actorsInRangeList);
                     $actorDetailedListWithProfile[] = $ittext;
                 }

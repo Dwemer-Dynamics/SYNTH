@@ -8,6 +8,12 @@ namespace Synth\Managers\DialogueManager;
 final class ReplySentences
 {
     public const FIRST_LINE_MIN_CHARS = 15;
+    public const LATER_LINE_MIN_CHARS = 120;
+    public const MAX_SENTENCE_CHARS = 200;
+    public const MIN_CUT_CHARS = 30;
+
+    // Punctuation inside a sentence where a clause cut sounds natural (CHIM 4 ReplyChunker parity).
+    private const CLAUSE_MARK = '/[,;:\x{2014}\x{2013}\x{060C}\x{061B}](?=\s)|[\x{3001}\x{FF0C}\x{FF1B}\x{FF1A}]/u';
 
     // Match only the separator after a sentence. A following word confirms that the last sentence
     // has ended, even when the provider splits the punctuation, closing quotes and spaces across deltas.
@@ -51,6 +57,46 @@ final class ReplySentences
             && mb_strlen(substr($buffer, $end + strlen($space))) <= $limit;
     }
 
+    /**
+     * Returns the byte offset just after the best clause punctuation mark (,;:—– and CJK/Arabic equivalents)
+     * in a sentence exceeding $maxChars (default 200), never leaving fewer than $minCutChars (default 30) before
+     * the cut, and requiring at least one word character after it (CHIM 4 ReplyChunker::findCut() parity).
+     */
+    public static function clauseCutPosition(
+        string $sentence,
+        string $buffer = '',
+        int $maxChars = self::MAX_SENTENCE_CHARS,
+        int $minCutChars = self::MIN_CUT_CHARS,
+        bool $legacy = false
+    ): ?int {
+        $tailSource = $buffer === '' ? $sentence : $buffer;
+        if (preg_match_all(self::CLAUSE_MARK, $sentence, $marks, PREG_OFFSET_CAPTURE) < 1) {
+            return null;
+        }
+        $best = null;
+        foreach ($marks[0] as [$mark, $offset]) {
+            $end = $offset + strlen($mark);
+            $prefix = substr($sentence, 0, $end);
+            if ($legacy && function_exists('hasUnclosedSingleAsteriskBlock') && \hasUnclosedSingleAsteriskBlock($prefix)) {
+                continue;
+            }
+            $characters = mb_strlen($prefix, 'UTF-8');
+            if ($characters > $maxChars) {
+                if ($best === null && $characters >= $minCutChars) {
+                    $best = $end;
+                }
+                break;
+            }
+            if ($characters >= $minCutChars) {
+                $best = $end;
+            }
+        }
+        if ($best === null || preg_match('/[\p{L}\p{N}]/u', substr($tailSource, $best)) !== 1) {
+            return null;
+        }
+        return $best;
+    }
+
     // Return byte offsets before and after the separator so UTF-8 punctuation and closing marks stay intact.
     // The ordinary pipeline protects inline directions until they close.
     public static function boundaries(string $text, bool $final, bool $legacy = false): \Generator
@@ -63,7 +109,7 @@ final class ReplySentences
             $sentence = trim(substr($text, $start, $end - $start));
             if ($space !== '' && self::continuesSentence($sentence, $text, $offset, $final)) continue;
             if (!preg_match('/[\p{L}\p{N}]/u', $sentence)) continue;
-            if ($legacy && \hasUnclosedSingleAsteriskBlock($sentence)) {
+            if ($legacy && function_exists('hasUnclosedSingleAsteriskBlock') && \hasUnclosedSingleAsteriskBlock($sentence)) {
                 continue;
             }
             yield [$end, $offset];
@@ -71,17 +117,25 @@ final class ReplySentences
         }
     }
 
-    // The legacy caller slices after the returned byte. Keep its later-line and narration budgets unchanged.
+    // The legacy caller slices after the returned byte. Uses 15 first-line min, 120 later-line min,
+    // and falls back to a >=30-char clause cut when a sentence exceeds 200 chars (CHIM 4 parity).
     public static function streamPosition(string $text, int $minimum): int|false
     {
+        $effectiveMin = $minimum === self::FIRST_LINE_MIN_CHARS
+            ? self::FIRST_LINE_MIN_CHARS
+            : ($minimum > 0 ? max($minimum, self::LATER_LINE_MIN_CHARS) : 0);
         foreach (self::boundaries($text, false, true) as [$end]) {
-            if ($minimum === self::FIRST_LINE_MIN_CHARS) {
-                $spoken = trim(substr($text, 0, $end));
-                if (mb_strlen($spoken) < $minimum || !preg_match('/[\p{L}\p{N}]/u', $spoken)) continue;
-            } elseif ($minimum > 0 && $end - 1 <= $minimum) {
+            $spoken = trim(substr($text, 0, $end));
+            if ($effectiveMin > 0 && (mb_strlen($spoken, 'UTF-8') < $effectiveMin || !preg_match('/[\p{L}\p{N}]/u', $spoken))) {
                 continue;
             }
             return $end - 1;
+        }
+        if (mb_strlen(trim($text), 'UTF-8') > self::MAX_SENTENCE_CHARS) {
+            $cut = self::clauseCutPosition($text, $text, self::MAX_SENTENCE_CHARS, self::MIN_CUT_CHARS, true);
+            if ($cut !== null && $cut > 0) {
+                return $cut - 1;
+            }
         }
         return false;
     }

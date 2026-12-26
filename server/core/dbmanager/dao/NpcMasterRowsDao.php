@@ -46,12 +46,64 @@ final class NpcMasterRowsDao
                 "SELECT * FROM {$table} WHERE actor_identity_id={$actorId} LIMIT 1");
     }
 
+    /** Batch-load NPC rows owned by these actor identities, keyed by integer actor_identity_id.
+     * @param list<int> $actorIds
+     * @return array<int, array<string, mixed>>
+     */
+    public function byActorIdentities(string $table, array $actorIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $actorIds), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+        $rows = $this->db->fetchAll("SELECT * FROM {$table} WHERE actor_identity_id IN (" . implode(',', $ids) . ')');
+        if (!is_array($rows)) {
+            return [];
+        }
+        $byId = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && isset($row['actor_identity_id'])) {
+                $byId[(int) $row['actor_identity_id']] = $row;
+            }
+        }
+        return $byId;
+    }
+
     /** The unbound legacy NPC row with this exact name, as fetchOne returns it. */
     public function unboundByName(string $table, mixed $npcName): mixed
     {
         $escaped = $this->db->escape($npcName);
         $query   = "SELECT * FROM {$table} WHERE npc_name = '{$escaped}' AND actor_identity_id IS NULL LIMIT 1";
         return $this->db->fetchOne($query);
+    }
+
+    /** Batch-load unbound legacy NPC rows matching these exact names, keyed by npc_name.
+     * @param list<string> $npcNames
+     * @return array<string, array<string, mixed>>
+     */
+    public function unboundByNames(string $table, array $npcNames): array
+    {
+        $names = array_values(array_unique(array_filter(array_map(
+            static fn ($n): string => (string) $n,
+            $npcNames
+        ), static fn (string $n): bool => $n !== '')));
+        if ($names === []) {
+            return [];
+        }
+        $quoted = array_map(fn (string $n): string => "'" . $this->db->escape($n) . "'", $names);
+        $rows = $this->db->fetchAll(
+            "SELECT * FROM {$table} WHERE npc_name IN (" . implode(',', $quoted) . ') AND actor_identity_id IS NULL'
+        );
+        if (!is_array($rows)) {
+            return [];
+        }
+        $byName = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && isset($row['npc_name']) && !isset($byName[$row['npc_name']])) {
+                $byName[(string) $row['npc_name']] = $row;
+            }
+        }
+        return $byName;
     }
 
     /** Up to two NPC rows with this escaped md5 in the actor's, the unbound or (when $allScopes) every scope, as fetchAll returns them. */

@@ -379,6 +379,7 @@ function synth_protocol_persist_context($db, array $event, string $sessionId, ar
         strval($contextJson), ($event['protocol_version'] ?? 1) === 2, $rejectedAnchor)) {
         throw new RuntimeException('Unable to persist acknowledged context and history frontier');
     }
+    synth_protocol_reset_context_cache();
     // Only the local event loses a rejected anchor. Preserve the stored wire payload for retries.
     if ($rejectedAnchor) {
         unset($event['payload']['loaded_context']);
@@ -2427,9 +2428,67 @@ function synth_protocol_listener_private_context(array $context): array
     return $context;
 }
 
+// Per-request memoization store for synth_protocol_current_context() and synth_protocol_prompt_snapshot().
+// Keyed by (db object id, session_id, generation, context_sequence, event_type, request_id, ...).
+function &synth_protocol_context_cache_store(): array
+{
+    static $store = [
+        'current_context' => [],
+        'prompt_snapshot' => [],
+    ];
+    return $store;
+}
+
+function synth_protocol_reset_context_cache(): void
+{
+    $store = &synth_protocol_context_cache_store();
+    $store['current_context'] = [];
+    $store['prompt_snapshot'] = [];
+}
+
+function synth_protocol_context_cache_key($db, array $event): ?string
+{
+    if (!is_object($db) || ($event['protocol_version'] ?? 1) !== 2) {
+        return null;
+    }
+    $sequence = intval($event['context_sequence'] ?? 0);
+    if ($sequence < 1) {
+        return null;
+    }
+    $picked = \Synth\Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
+    $pickedSig = '';
+    if (is_array($picked)) {
+        $pickedId = is_array($picked['identity'] ?? null) ? $picked['identity'] : [];
+        $pickedSig = strval($picked['request_id'] ?? '') . '|'
+            . strval($pickedId['form_id'] ?? '') . '|'
+            . strval($pickedId['origin_plugin'] ?? '');
+    }
+    $capabilities = is_array($event['capabilities'] ?? null) ? $event['capabilities'] : [];
+    return implode('|', [
+        (string) spl_object_id($db),
+        synth_protocol_session_id($event),
+        (string) intval($event['generation'] ?? 0),
+        (string) $sequence,
+        (string) intval($event['payload']['scene_context_sequence'] ?? 0),
+        strval($event['type'] ?? ''),
+        strval($event['payload']['kind'] ?? ''),
+        strval($event['payload']['control']['mode'] ?? ''),
+        strval($event['request_id'] ?? ''),
+        strval($event['turn_id'] ?? ''),
+        implode(',', $capabilities),
+        $pickedSig,
+    ]);
+}
+
 // Response consumers share a fresh inventory view; admission and persisted captures retain the original context.
 function synth_protocol_current_context($db, array $event): ?array
 {
+    $cacheKey = synth_protocol_context_cache_key($db, $event);
+    $store = &synth_protocol_context_cache_store();
+    if ($cacheKey !== null && array_key_exists($cacheKey, $store['current_context'])) {
+        return $store['current_context'][$cacheKey];
+    }
+
     $context=synth_protocol_original_context($db,$event);
     if ($context!==null && in_array($event['type'] ?? '', ['input_text','input_audio'], true)
         && ($event['payload']['control']['mode'] ?? '')==='WHISPER')
@@ -2458,6 +2517,13 @@ function synth_protocol_current_context($db, array $event): ?array
     if ($context!==null && is_array($picked) && ($event['type'] ?? '')==='trigger'
         && $picked['request_id']===($event['request_id'] ?? null)
         && (!isset($picked['owner']) || $picked['owner']===$event)) $context['target']=$picked['identity'];
+
+    if ($cacheKey !== null && $context !== null) {
+        if (count($store['current_context']) >= 16) {
+            array_shift($store['current_context']);
+        }
+        $store['current_context'][$cacheKey] = $context;
+    }
     return $context;
 }
 
@@ -2497,6 +2563,11 @@ function synth_protocol_prompt_snapshot($db): ?array
     $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
     if (($event['protocol_version'] ?? 1) !== 2) return null;
     if (!is_object($db)) return [];
+    $cacheKey = synth_protocol_context_cache_key($db, $event);
+    $store = &synth_protocol_context_cache_store();
+    if ($cacheKey !== null && array_key_exists($cacheKey, $store['prompt_snapshot'])) {
+        return $store['prompt_snapshot'][$cacheKey];
+    }
     $context = synth_protocol_current_context($db, $event);
     $payload = is_array($context['payload'] ?? null) ? $context['payload'] : [];
     // Native source records are audit evidence, not witnessed prompt context. Read the owned history projection instead.
@@ -2506,12 +2577,19 @@ function synth_protocol_prompt_snapshot($db): ?array
     } else {
         $payload=array_replace($payload,synth_protocol_prompt_quests($payload));
     }
+    if ($cacheKey !== null && $context !== null) {
+        if (count($store['prompt_snapshot']) >= 16) {
+            array_shift($store['prompt_snapshot']);
+        }
+        $store['prompt_snapshot'][$cacheKey] = $payload;
+    }
     return $payload;
 }
 
 // Transcription is derived input; the immutable wire event remains the canonical owner of every reader.
 function synth_protocol_bind_dialogue_context($db, array $wireEvent, array &$gameRequest, ?string $transcript = null): string
 {
+    synth_protocol_reset_context_cache();
     \Synth\Bootstrap::forget('SYNTH_TURN_QUEST_PROMPT');
     \Synth\Bootstrap::forget('SYNTH_PRIVATE_OBJECT_TURN');
     if (!in_array($wireEvent['type'] ?? '', ['input_text', 'input_audio', 'action_result'], true)) {
@@ -2611,6 +2689,7 @@ function synth_protocol_bind_dialogue_context($db, array $wireEvent, array &$gam
 // Bind a closed client trigger using the context selected by its protocol version.
 function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$gameRequest, ?string &$stopReason = null): bool
 {
+    synth_protocol_reset_context_cache();
     \Synth\Bootstrap::forget('SYNTH_TURN_QUEST_PROMPT');
     \Synth\Bootstrap::forget('SYNTH_PRIVATE_OBJECT_TURN');
     \Synth\Bootstrap::forget('SYNTH_AMBIENT_NPC_EXCHANGE');

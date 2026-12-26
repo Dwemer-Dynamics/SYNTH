@@ -45,6 +45,31 @@ final class ItemDescriptionCustomDao
         );
     }
 
+    /** Batch-read both sources for up to 256 upper-case item/mod IDs in a single snapshot query.
+     * @param list<string> $ids
+     * @return list<array{plugin:string,baseid:string,name:?string,description:?string,origin:string}>
+     */
+    public function catalogueRowsBatch(array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map(
+            static fn ($id): string => strtoupper(trim((string) $id)),
+            $ids
+        ), static fn (string $id): bool => $id !== '')));
+        if ($ids === []) {
+            return [];
+        }
+        if (count($ids) > 256) {
+            $ids = array_slice($ids, 0, 256);
+        }
+        $filter = ' WHERE upper(baseid) IN ('.implode(', ', array_fill(0, count($ids), '?')).')';
+
+        return $this->connection()->fetchAllAssociative(
+            'SELECT plugin, baseid, name, description, origin FROM public.core_item_description_custom'.$filter
+            ." UNION ALL SELECT plugin, baseid, name, description, 'stock' AS origin FROM public.core_item_description".$filter,
+            array_merge($ids, $ids)
+        );
+    }
+
     /** Which of these upper-case IDs have a custom or stock row under any plugin, in one read.
      * @param list<string> $ids
      * @return list<string>

@@ -22,6 +22,14 @@ final class ItemDescriptionCustom extends AbstractItemDescriptionCustom
         return ItemDescriptionCustomDao::current($db)->catalogueRows($ids);
     }
 
+    /** @param list<string> $ids
+     * @return list<array{plugin:string,baseid:string,name:?string,description:?string,origin:string}>
+     */
+    public static function catalogueRowsBatch(?object $db, array $ids): array
+    {
+        return ItemDescriptionCustomDao::current($db)->catalogueRowsBatch($ids);
+    }
+
     /** @param list<string> $ids upper-case IDs @return list<string> the ones with a custom or stock row */
     public static function describedIds(?object $db, array $ids): array
     {
