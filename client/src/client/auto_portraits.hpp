@@ -21,6 +21,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -94,10 +95,52 @@ public:
     };
 
     // Canonical SYNTH actor key: playthrough|plugin|0xFFFFFFFF.
-    [[nodiscard]] static std::string actor_key(const core::ActorSnapshot& actor) {
+    [[nodiscard]] static std::string actor_key(std::string_view playthrough_id, std::string_view origin_plugin,
+                                               std::uint32_t form_id) {
         char form[16]{};
-        std::snprintf(form, sizeof(form), "0x%08X", actor.form_id());
-        return actor.playthrough_id() + "|" + actor.origin_plugin() + "|" + form;
+        std::snprintf(form, sizeof(form), "0x%08X", form_id);
+        std::string key;
+        key.reserve(playthrough_id.size() + origin_plugin.size() + 12);
+        key.append(playthrough_id);
+        key.push_back('|');
+        key.append(origin_plugin);
+        key.push_back('|');
+        key.append(form);
+        return key;
+    }
+
+    [[nodiscard]] static std::string actor_key(const core::ActorSnapshot& actor) {
+        return actor_key(actor.playthrough_id(), actor.origin_plugin(), actor.form_id());
+    }
+
+    // Internal completion placeholders that must never be emitted as URLs or overwrite real media IDs.
+    [[nodiscard]] static bool is_placeholder_id(std::string_view id) noexcept {
+        return id == "stored" || id == "present" || id == "manual";
+    }
+
+    // True when media_id is a safe server portrait identifier ("media/<sha256>" or "profile/<file>").
+    [[nodiscard]] static bool is_portrait_media_id(std::string_view media_id) noexcept {
+        if (media_id.empty() || media_id.size() > 256 || media_id.find("..") != std::string_view::npos) return false;
+        const bool is_media = media_id.starts_with("media/") && media_id.size() > 6;
+        const bool is_profile = media_id.starts_with("profile/") && media_id.size() > 8;
+        if (!is_media && !is_profile) return false;
+        for (const unsigned char ch : media_id) {
+            if (ch <= 0x20 || ch >= 0x7F || ch == '"' || ch == '\'' || ch == '<' || ch == '>' || ch == '\\') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Resolve a known portrait media ID to its absolute server URL, or empty when no real media ID is known.
+    // Never emits bogus placeholders ("stored", "present", "manual") or "/ui/images/synth.png".
+    [[nodiscard]] static std::string portrait_url_for(std::string_view server_base_url, std::string_view media_id) {
+        while (!server_base_url.empty() && server_base_url.back() == '/') server_base_url.remove_suffix(1);
+        if (server_base_url.empty() || !is_portrait_media_id(media_id)) return {};
+        if (media_id.starts_with("media/")) {
+            return std::string{server_base_url} + "/media.php/" + std::string{media_id};
+        }
+        return std::string{server_base_url} + "/data/pictures/" + std::string{media_id};
     }
 
     // Apply a settings reload without changing configuration borrowed by workers.
@@ -143,7 +186,7 @@ public:
             cancel_locked();
         }
         if (!image_id.empty()) {
-            images_[key] = image_id;
+            store_image_locked(key, image_id);
             waiting_.erase(key);
         } else if (!images_.contains(key)) {
             if (auto it = waiting_.find(key); it != waiting_.end()) {
@@ -210,7 +253,7 @@ public:
         if (check_) {
             if (check_->present.load(std::memory_order_acquire)) {
                 auto id = check_->stored_image_id();
-                images_[check_->key] = id.empty() ? std::string{"present"} : std::move(id);
+                store_image_locked(check_->key, id.empty() ? std::string{"present"} : std::move(id));
                 waiting_.erase(check_->key);
                 if (check_->refresh.load(std::memory_order_acquire) &&
                     std::none_of(refreshes_.begin(), refreshes_.end(),
@@ -388,7 +431,7 @@ public:
         std::scoped_lock lock{mutex_};
         if (succeeded) {
             next_automatic_ = now + AUTOMATIC_PAUSE;
-            images_[key] = image_id.empty() ? std::string{"stored"} : std::move(image_id);
+            store_image_locked(key, image_id.empty() ? std::string{"stored"} : std::move(image_id));
             waiting_.erase(key);
             refresh_stale_retries_.erase(key);
         } else if (retry_without_penalty) {
@@ -448,6 +491,15 @@ private:
         std::string actor_name;
         Clock::time_point next_status_check_at{};
     };
+
+    void store_image_locked(const std::string& key, std::string id) {
+        if (id.empty()) return;
+        if (auto it = images_.find(key); it != images_.end()) {
+            // Never overwrite a real media/<sha256> or profile/... ID with a placeholder sentinel.
+            if (is_placeholder_id(id) && !is_placeholder_id(it->second)) return;
+        }
+        images_[key] = std::move(id);
+    }
 
     void cancel_locked() noexcept {
         if (source_) source_->cancel();

@@ -315,6 +315,14 @@ client::SynthClient::ContextReceipt portrait_context(Owner& owner, const core::C
 }
 
 template<class Owner>
+std::optional<client::SynthClient::ContextReceipt> poll_portrait_context(
+    Owner& owner, const core::CancellationToken& session) {
+    if constexpr (requires { owner.poll_menu_portrait_receipt(session); })
+        return owner.poll_menu_portrait_receipt(session);
+    return portrait_context(owner, session);
+}
+
+template<class Owner>
 bool queue_portrait(Owner& owner, std::shared_ptr<Portraits::Work> work) {
     if constexpr (requires { owner.queue_menu_portrait(work); }) return owner.queue_menu_portrait(std::move(work));
     return false;
@@ -415,17 +423,20 @@ std::optional<Suggestions> suggestions;
 bool directOpening{};
 
 // Preserve the profile-filtered publication order, including same-name actors.
+// In manual_group mode, rows after the first non-placed actor cannot be passed to MenuPortraits::begin
+// without shifting 1-based rid indices or rejecting the whole group; keep the leading placed prefix.
 void start_portraits(bool group) {
     portraits.close();
     if (!portrait_receipt) return;
     std::vector<core::MenuBridge::Actor> actors;
     for (const auto& row : rows) {
+        if (!row.profile) break;
         const auto it = std::ranges::find(frozen, row.form, &Target::form_id);
         if (it == frozen.end()) return;
         actors.push_back({it->form_id, it->base_form_id, it->origin_plugin, it->base_origin_plugin, {}});
         if (!group) break;
     }
-    portraits.begin(codec.opening(), portrait_receipt, std::move(actors));
+    if (!actors.empty()) portraits.begin(codec.opening(), portrait_receipt, std::move(actors));
 }
 
 // SDK callbacks have no session context. Queue bytes only. The pump additionally
@@ -604,7 +615,7 @@ core::MenuBridge::InteractRows collect_describe_only_items(const core::RuntimeSn
     return items;
 }
 
-// Submit a described Interact action (or descriptive quick action) while temporarily releasing runtime_paused_,
+// Submit a described Interact action while temporarily releasing runtime_paused_,
 // matching Chat send in plugin_entry.cpp so SYNTHPause never causes submit_text() to silently refuse.
 bool submit_interact_description(client::PluginSession& owner, const Target& target, const Snapshot& scene,
                                  std::string text, protocol_native::PlayerAction action) {
@@ -821,11 +832,14 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             const char* name = actor->race->GetFullName();
             if (name && *name) npc_race.assign(name, std::min<std::size_t>(std::strlen(name), 64));
         }
-        Codec::Permissions allowed{.chat = npc_active, .send = npc_active, .activate = !npc_dead,
+        const bool direct_chat_eligible = opening_chat && !untargeted() && !recipientIsObject &&
+            !npc_dead && !owner->actor_deactivated(*scene, target);
+        const bool chat_allowed = npc_active || direct_chat_eligible;
+        Codec::Permissions allowed{.chat = chat_allowed, .send = chat_allowed, .activate = !npc_dead,
                                    .deactivate = npc_active && owner->can_deactivate_npc(*scene, target),
-                                   .portrait = npc_active,
-                                   .continue_speaking = npc_active, .halt = true, .controls = npc_active,
-                                   .advanced = npc_active, .dashboard = true,
+                                   .portrait = false,
+                                   .continue_speaking = npc_active, .halt = true, .controls = chat_allowed,
+                                   .advanced = chat_allowed, .dashboard = true,
                                    .settings = mcm::owner.load() != mcm::Owner::unavailable,
                                    .write_diary = npc_active, .update_npc = npc_active, .wait_here = npc_active,
                                    .follow_player = npc_active && companion_orders_ready && owner->configuration().behavior.companion_orders};
@@ -952,13 +966,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                                 npc_location, npc_follower, npc_active, npc_dead, mod_version(), npc_race,
                                 info_hud.value_or(false));
         if (state.empty()) return false;
-        // Augment opening state with openMaster, embedded HUD corners, unmanaged/dead NPC flags, portraitUrl fallback,
-        // and wheel switch / spectator support without modifying MenuBridgeCodec.
+        // Augment opening state with openMaster, embedded HUD corners, unmanaged/dead NPC flags, real portraitUrl
+        // (only when AutoPortraits knows a valid media/... or profile/... ID), and wheel switch / spectator support.
         try {
             const auto parsed = json::parse(state, {131072, 12, 65536, 128, 32});
             if (parsed.is_object()) {
                 auto obj = parsed.as_object();
-                if (opening_master) obj.emplace_back("openMaster", true);
+                if (opening_master && !opening_chat) obj.emplace_back("openMaster", true);
                 if (owner->connection_ready()) obj.emplace_back("spectatorOffered", true);
                 try {
                     PrismaSettingsStore store{false};
@@ -973,9 +987,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                     const std::string_view reg = owner->actor_registration_state(
                         target.form_id, target.origin_plugin, target.playthrough_id);
                     const bool npc_managed = npc_active || reg != "none";
-                    std::string base = owner->server_base_url();
-                    while (!base.empty() && base.back() == '/') base.pop_back();
-                    const std::string fallback_portrait = base.empty() ? std::string{} : (base + "/ui/images/synth.png");
+                    const auto actor_key = client::AutoPortraits::actor_key(
+                        target.playthrough_id, target.origin_plugin, target.form_id);
+                    const auto portrait_url = client::AutoPortraits::portrait_url_for(
+                        owner->server_base_url(), owner->portrait_media_for(actor_key));
                     for (auto& [k, v] : obj) {
                         if (k == "npc" && v.is_object()) {
                             auto nobj = v.as_object();
@@ -985,7 +1000,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                             }
                             if (!had_managed) nobj.emplace_back("managed", npc_managed);
                             nobj.emplace_back("wheelSwitches", npc_managed && !npc_dead && owner->connection_ready());
-                            if (!fallback_portrait.empty()) nobj.emplace_back("portraitUrl", fallback_portrait);
+                            if (!portrait_url.empty()) nobj.emplace_back("portraitUrl", portrait_url);
                             v = json::Value{std::move(nobj)};
                             break;
                         }
@@ -1020,7 +1035,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             opening_item_npc = false;
             opening_chat = false;
             opening_master = false;
-            if (!utilities) start_portraits(false);
+            if (!utilities && !allowed.initial_chat) start_portraits(false);
         }
         return true;
     }
@@ -1321,15 +1336,6 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         compareReady = false;
         return true;
     }
-    if (event.interact_action) {
-        if (untargeted() || recipientIsObject || !owner->wheel_npc_active(*scene, target) || !owner->connection_ready())
-            return false;
-        auto prompt = Codec::interact_action_prompt(event.interact_action->id);
-        const bool sent = !prompt.empty() &&
-            submit_interact_description(*owner, target, scene, std::move(prompt), protocol_native::PlayerAction{{}, 0U});
-        if (!view || epoch != serial) return true;
-        return publish(epoch, codec.interactState(sent ? "sent" : "refused"));
-    }
     if (event.exchange_cancel) {
         const bool was_offered = exchange && exchange->offered;
         exchange.reset();
@@ -1624,10 +1630,9 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         }
         return false;
     }
-    if (event.host != Host::none)
+    if (event.host != Host::none && event.host != Host::portrait)
         host_request = MenuRequest{event.host == Host::activate ? Kind::activate :
                                    event.host == Host::deactivate ? Kind::deactivate :
-                                   event.host == Host::portrait ? Kind::portrait :
                                    event.host == Host::server_home ? Kind::server_home :
                                    event.host == Host::server_player ? Kind::server_player :
                                    event.host == Host::server_narrators ? Kind::server_narrators :
@@ -1917,10 +1922,6 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
         const auto inspect = [&](const auto& now, const auto& actor, auto items) {
             return Inspection::inspect(runtime, now, actor, items);
         };
-        const auto quick_actions = [&] {
-            const bool can_follow = companion_orders_ready && owner.configuration().behavior.companion_orders;
-            return Codec::default_interact_actions(can_follow, true);
-        };
         if (picker->step == Step::prepare) {
             if (!clear()) return fail();
             const auto scene = capture();
@@ -1948,15 +1949,14 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
                     picker->expires = exchange->expires = Clock::now() + std::chrono::seconds{2};
                     return true;
                 }
-                // Gracefully degrade to Describe + Quick Actions when transfer offer/pause cannot be acquired.
+                // Gracefully degrade to Describe-only Interact when transfer offer/pause cannot be acquired.
                 picker->transfer_authorized = false;
             }
             picker->rows = std::make_shared<const core::MenuBridge::InteractRows>();
             picker->extras = std::make_shared<const core::MenuBridge::InteractRows>(collect_describe_only_items(*scene));
             picker->step = Step::choosing;
             picker->expires = Clock::now() + std::chrono::seconds{60};
-            const auto actions = quick_actions();
-            return publish(epoch, codec.interactState("choose", *picker->rows, 0, *picker->extras, actions)) || fail();
+            return publish(epoch, codec.interactState("choose", *picker->rows, 0, *picker->extras)) || fail();
         }
         if (picker->step == Step::result) return clear() || fail();
         if (picker->step == Step::recording) {
@@ -1974,35 +1974,11 @@ bool pumpInteract(client::PluginSession& owner, FlatFalloutRuntime& runtime, boo
             picker->step = Step::choosing;
             picker->expires = Clock::now() + std::chrono::seconds{60};
             if (exchange) exchange->expires = picker->expires;
-            const auto actions = quick_actions();
-            return publish(epoch, codec.interactState("choose", *picker->rows, 0, *picker->extras, actions)) || fail();
+            return publish(epoch, codec.interactState("choose", *picker->rows, 0, *picker->extras)) || fail();
         }
         if (picker->step == Step::choosing) {
             if (picker->pause_acquired && pause != Pause::held) return fail();
             if (input.command.empty()) return true;
-            if (auto quick = codec.selectInteractAction(input.command)) {
-                if (picker->pause_acquired) {
-                    Inspection::release(0);
-                    picker->pause_acquired = false;
-                }
-                if (quick->id == "follow_me" || quick->id == "wait_here") {
-                    host_request = MenuRequest{
-                        quick->id == "follow_me" ? MenuRequest::Kind::follow_player : MenuRequest::Kind::wait_here,
-                        target};
-                    close();
-                    return true;
-                }
-                auto prompt = Codec::interact_action_prompt(quick->id);
-                const auto scene = runtime.capture_actor_snapshot(Clock::now(), target.form_id);
-                const bool sent = !prompt.empty() &&
-                    submit_interact_description(owner, target, scene, std::move(prompt), protocol_native::PlayerAction{{}, 0U});
-                if (!view || epoch != serial || !picker) return true;
-                picker->step = Step::result;
-                picker->transfer_authorized = false;
-                picker->expires = Clock::now() + std::chrono::milliseconds{sent ? 1500 : 15000};
-                if (exchange) exchange->expires = picker->expires;
-                return publish(epoch, codec.interactState(sent ? "sent" : "refused")) || fail();
-            }
             if (auto describe = codec.selectDescribe(input.command)) {
                 // Resolve the ordinal against the rows the page was shown: transfer rows first, then the extras.
                 const auto shown = std::min<std::size_t>(picker->rows->size(), 256);
@@ -2407,6 +2383,7 @@ bool open_untargeted(const core::RuntimeSnapshot& scene, const core::Cancellatio
     runtime_id.clear();
     opening_item_npc = false;
     opening_chat = open_chat;
+    opening_master = false;
     recipient = Target{.session = session, .playthrough_id = save};
     companion_orders_ready = false;
     native_choices.clear();
@@ -2436,6 +2413,7 @@ bool open_item_npc(const core::RuntimeSnapshot& scene, const core::CancellationT
     rows.clear();
     opening_item_npc = true;
     opening_chat = false;
+    opening_master = false;
     if (!create_view()) {
         opening_item_npc = false;
         return false;
@@ -3250,7 +3228,9 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
         if (idle) {
             if (!focused || !recipient || !portrait_receipt) return {};
             const auto target = *recipient;
-            const auto current = portrait_context(*owner, target.session);
+            const auto polled = poll_portrait_context(*owner, target.session);
+            if (!polled) return {}; // Transient state_mutex_ contention; retry next frame without retiring portraits.
+            const auto& current = *polled;
             if (!portraits.due(current)) return {};
             const auto epoch = serial;
             auto now = capture(target.form_id);
@@ -3262,7 +3242,10 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                 if (!publish(epoch, codec.clear_portraits())) return failure();
                 return {};
             }
-            const auto latest = current == portrait_receipt ? portrait_context(*owner, target.session) : nullptr;
+            const auto latest_opt = current == portrait_receipt ? poll_portrait_context(*owner, target.session)
+                                                                : std::optional<client::SynthClient::ContextReceipt>{nullptr};
+            if (!latest_opt) return {};
+            const auto& latest = *latest_opt;
             if (latest != portrait_receipt) portrait_receipt.reset();
             const auto reply = portraits.poll(codec, *now, target.session, latest,
                 [&](auto work) { return queue_portrait(*owner, std::move(work)); });
