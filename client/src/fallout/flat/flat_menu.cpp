@@ -557,6 +557,7 @@ struct Exchange {
     std::shared_ptr<Read> read{std::make_shared<Read>()};
     Clock::time_point lastPump{Clock::now()};
     bool confirming{};
+    bool offered{};
 
     Exchange(const Target& target, std::uint64_t stamp)
         : receipt(wheelDirectoryOwner), child(target.session), opening(codec.opening().serial), lifetime(stamp) {}
@@ -591,7 +592,8 @@ core::MenuBridge::InteractRows collect_describe_only_items(const core::RuntimeSn
     for (const auto& item : inv) ++bases[item.form_id];
     for (const auto& item : inv) {
         if (items.size() >= 512U) break;
-        if (!item.valid() || item.form_id == 0xF || item.count == 0 || item.display_name.empty() ||
+        if (!item.valid() || item.form_id == 0xF || item.count == 0 ||
+            item.display_name.find_first_not_of(" \t\r\n\v\f") == std::string::npos ||
             item.display_name.size() > 255U || item.display_name.contains('\0') || bases[item.form_id] != 1)
             continue;
         if (item.form_type == 0x1D || item.form_type == 0x2B || item.form_type == 0x2C ||
@@ -1329,8 +1331,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return publish(epoch, codec.interactState(sent ? "sent" : "refused"));
     }
     if (event.exchange_cancel) {
+        const bool was_offered = exchange && exchange->offered;
         exchange.reset();
-        return publish(epoch, codec.exchange_state(false));
+        if (was_offered && !publish(epoch, codec.exchange_state(false))) return false;
+        if (!untargeted() && !recipientIsObject && owner->wheel_npc_active(*scene, target) && owner->connection_ready()) {
+            return publish(epoch, codec.interactState("available"));
+        }
+        return true;
     }
     if (event.exchange_confirm) {
         if (!owner->wheel_npc_active(*scene, target) || !exchange || exchange->read || exchange->confirming || exchange->child.is_cancelled() || previous.serial != exchange->opening ||
@@ -3193,8 +3200,14 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                 Clock::now() >= exchange->expires || result < 0 ||
                 commonlib::FlatInteractInspection::exchangeLifetime(target.playthrough_id) != exchange->lifetime ||
                 owner->menu_receipt(target.session) != exchange->receipt) {
+                const bool was_offered = exchange->offered;
                 exchange.reset();
-                if (!publish(epoch, codec.exchange_state(false))) return failure();
+                if (was_offered) {
+                    if (!publish(epoch, codec.exchange_state(false))) return failure();
+                    if (!untargeted() && !recipientIsObject && !codec.in_chat() && owner->connection_ready()) {
+                        if (!publish(epoch, codec.interactState("available"))) return failure();
+                    }
+                }
                 return {};
             }
             if (!exchange->confirming && compareOffer && compareOffer->result.load() != 0) {
@@ -3215,6 +3228,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
                     compareOffer = std::make_shared<Exchange::Read>();
                     if (!owner->read_exchange(exchange->receipt, exchange->child.token(), exchange->opening, 0, compareOffer, true))
                         compareOffer.reset();
+                    exchange->offered = true;
                     if (!publish(epoch, codec.exchange_state(true))) return failure();
                     return {};
                 }

@@ -362,12 +362,48 @@ void test_menu_creator_spawn_and_timeouts() {
     synth::CharacterPlacement::get().reset();
 }
 
+void test_interact_large_inventory_serialization() {
+    const auto gen = RuntimeGeneration::from_value(42);
+    synth::core::CancellationSource owner_tok{gen};
+    const auto scene = make_scene(gen);
+    const std::array<Codec::Row, 1> rows{{{0x1A4D7, "Preston", "Companion", true, 120}}};
+
+    Codec codec;
+    CHECK(codec.ready(kReadyMsg, "n1"));
+    Codec::Permissions perms{};
+    perms.chat = true;
+    perms.follow_player = true;
+    perms.wait_here = true;
+    CHECK(!codec.open(scene, owner_tok.token(), "tok-ic", rows, perms, true).empty());
+
+    synth::core::MenuBridge::InteractRows extras;
+    extras.reserve(300);
+    for (std::uint32_t i = 0; i < 300; ++i) {
+        synth::core::InventoryItemSnapshot item{};
+        item.form_id = 0x10000U + i;
+        item.origin_plugin = "Fallout4.esm";
+        item.display_name = "Wasteland Item " + std::to_string(i);
+        item.form_type = 0x23;
+        item.count = 1;
+        item.value = 5;
+        extras.push_back(std::move(item));
+    }
+    const auto actions = Codec::default_interact_actions(true, true);
+    const auto raw = codec.interactState("choose", {}, 0, extras, actions);
+    CHECK(!raw.empty());
+    const auto parsed = synth::json::parse(raw, {262144, 8, 32768, 512, 512});
+    CHECK(parsed.find("state")->as_string() == "choose");
+    CHECK(parsed.find("items")->as_array().size() == 300U);
+    CHECK(parsed.find("actions")->as_array().size() == actions.size());
+}
+
 }  // namespace
 
 int main() {
     test_interact_actions_and_state();
     test_map_tiles_utilities_bridge();
     test_menu_creator_spawn_and_timeouts();
+    test_interact_large_inventory_serialization();
     std::cout << "interact-creator tests passed (" << assertions << " assertions)\n";
     return 0;
 }

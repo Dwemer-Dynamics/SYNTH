@@ -1122,7 +1122,7 @@ public:
             }
             fields.emplace_back("actions", std::move(action_rows));
         }
-        return message("interactState", std::move(fields));
+        return message("interactState", std::move(fields), 262144, 512);
     }
 
     // Publish only the pair held by the native opening. Empty means unavailable.
