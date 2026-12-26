@@ -2,6 +2,9 @@
 
 namespace Synth\Managers\DialogueManager;
 
+use Synth\Managers\ExtensionManager\ExtensionManager;
+use Synth\Managers\ExtensionManager\Hooks;
+use Synth\Managers\ExtensionManager\PromptSections;
 use Synth\Managers\PromptManager\TurnSystemPrompt;
 
 // The messages of an admitted legacy turn's model call ($contextData): the system prompt, the context and the request,
@@ -35,6 +38,35 @@ final class TurnCallBuilder
         $equipmentActorStates = $systemPrompt->equipmentActorStates;
         $playerIdentity = $systemPrompt->playerIdentity;
         $targetIdentity = $systemPrompt->targetIdentity;
+
+        // Collect extension prompt sections and insert them by exact core section key into the post-history
+        // volatile section map (never scanning prompt text, never mutating $head[0] static cacheable prefix),
+        // honoring PROMPT_HEAD_MARKDOWN_ENABLED for section formatting.
+        $extensionContext = null;
+        $extensionSectionsBlock = '';
+        require_once dirname(__DIR__) . '/ExtensionManager/ExtensionManager.php';
+        $wantsContextSections = ExtensionManager::wants(Hooks::DIALOGUE_CONTEXT_SECTIONS);
+        $wantsPromptMessages = ExtensionManager::wants(Hooks::DIALOGUE_PROMPT_MESSAGES);
+        if ($wantsContextSections || $wantsPromptMessages) {
+            $extensionContext = self::extensionContext($turn, $systemPrompt);
+        }
+        if ($wantsContextSections) {
+            $extensionSections = ExtensionManager::dialogueContextSections($extensionContext);
+            if ($extensionSections !== []) {
+                $core = $systemPrompt->volatileSections;
+                if ($core === [] && $volatileSystemMessages !== []) {
+                    // Older callers can provide just a rendered message. Keep it opaque.
+                    $core = ['_volatile' => trim($systemPrompt->volatileSystemPrompt)];
+                }
+                $markdown = $systemPrompt->markdownEnabled
+                    ?? filter_var(\Synth\Bootstrap::config('PROMPT_HEAD_MARKDOWN_ENABLED') ?? true, FILTER_VALIDATE_BOOLEAN);
+                $merged = PromptSections::withExtensionSections($core, $extensionSections, [], $markdown);
+                $extensionSectionsBlock = implode("\n\n", array_diff_key($merged, $core));
+                if ($extensionSectionsBlock !== '') {
+                    $volatileSystemMessages = [['role' => 'system', 'content' => TurnSystemPrompt::joinSections($merged)]];
+                }
+            }
+        }
 
         $currentPlayerInput = synthCurrentPlayerInputMessages(\Synth\Bootstrap::requestEvent()['json'] ?? [], $gameRequest);
         error_log("*TRACE: ".__LINE__. " at ".__FILE__.": ".(microtime(true) - $startTime)."");
@@ -135,6 +167,10 @@ final class TurnCallBuilder
             $contextData = synthApplyNarratorRoleplayNameToContext($contextData);
         }
 
+        if ($wantsPromptMessages && isset($contextData) && is_array($contextData) && $contextData !== []) {
+            $contextData = ExtensionManager::dialoguePromptMessages($contextData, $extensionContext);
+        }
+
 
         if (microtime(true) - $startTime > 0.25) {
             $dbExecutionTime = \Synth\Bootstrap::config("DB_EXECUTION_TIME") ?? 0;
@@ -143,10 +179,14 @@ final class TurnCallBuilder
         }
 
         if (($gameRequest[0] ?? '') !== 'diary') {
+            $loggedSections = is_array($promptCompositionSections) ? $promptCompositionSections : [];
+            if ($extensionSectionsBlock !== '') {
+                $loggedSections['extension_sections'] = $extensionSectionsBlock;
+            }
             synthLogPromptComposition(
                 strval($gameRequest[0] ?? ''),
                 array_merge(
-                    $promptCompositionSections,
+                    $loggedSections,
                     [
                         'history' => $contextDataFull ?? [],
                         'memory_injection' => $memoryInjectionCtx ?? [],
@@ -157,6 +197,52 @@ final class TurnCallBuilder
         }
 
         return $contextData ?? null;
+    }
+
+    /**
+     * Builds the bounded turn context passed to dialogue.context.sections and dialogue.prompt.messages.
+     *
+     * @return array{character_key: string, npc_name: string, player_name: string, world: array<string, mixed>}
+     */
+    private static function extensionContext(TurnContext $turn, TurnSystemPrompt $systemPrompt): array
+    {
+        $targetIdentity = is_array($systemPrompt->targetIdentity) ? $systemPrompt->targetIdentity : [];
+        $playerIdentity = is_array($systemPrompt->playerIdentity) ? $systemPrompt->playerIdentity : [];
+        $payload = is_array($turn->wireEvent['payload'] ?? null) ? $turn->wireEvent['payload'] : [];
+
+        $characterKey = '';
+        if (!isset($targetIdentity['playthrough_id']) && is_string($payload['playthrough_id'] ?? null)) {
+            $targetIdentity['playthrough_id'] = $payload['playthrough_id'];
+        }
+        require_once dirname(__DIR__, 2) . '/managers/ListenerManager/Native/synth_ingress.php';
+        require_once dirname(__DIR__, 2) . '/core/entities/dialogue.php';
+        $resolvedKey = \Synth\Core\CharacterKey::of($targetIdentity);
+        if (is_string($resolvedKey) && $resolvedKey !== '') {
+            $characterKey = $resolvedKey;
+        } elseif (is_string($targetIdentity['character_key'] ?? null)) {
+            $characterKey = trim($targetIdentity['character_key']);
+        }
+
+        $npcName = trim(strval($targetIdentity['display_name'] ?? (\Synth\Bootstrap::config('SYNTH_NAME') ?? '')));
+        $spectating = class_exists(\Synth\Managers\ContextManager\Spectator::class)
+            && \Synth\Managers\ContextManager\Spectator::npcTurn();
+        $playerName = $spectating
+            ? ''
+            : trim(strval($playerIdentity['display_name'] ?? (\Synth\Bootstrap::config('PLAYER_NAME') ?? '')));
+
+        $world = [];
+        if (is_array($payload['world'] ?? null)) {
+            $world = $payload['world'];
+        } elseif (is_array(\Synth\Bootstrap::config('SYNTH_TURN_WORLD_STATE') ?? null)) {
+            $world = \Synth\Bootstrap::config('SYNTH_TURN_WORLD_STATE');
+        }
+
+        return [
+            'character_key' => $characterKey,
+            'npc_name' => $npcName,
+            'player_name' => $playerName,
+            'world' => $world,
+        ];
     }
 
     // A funcret follow-up (formerly processor/funcret.php): the action's tool call and result after the system prompt

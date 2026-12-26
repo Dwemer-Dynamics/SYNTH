@@ -82,8 +82,8 @@ counted as an extension failure, and the value continues unchanged. Events only 
 | `game.event.received` (1.1) | filter | `synth_decode_wire_event()`, before the closed-contract validation | `event`. The result goes through the same validation as a client event (an invalid change answers 422). `request_id`, `session_id`, `turn_id`, `type`, `schema`, `protocol_version` and `generation` cannot change, and an event cannot be dropped. |
 | `dialogue.request.received` (1.1) | filter | `DialogueManager::admit`, after admission | `request_id`, `character_key`, `npc_name`, `player_name`, `text`. May change `text` (1 to 2,000 characters). |
 | `dialogue.listener.resolved` (1.1) | filter | `parseDialogueListenerNames()`, the legacy pipeline's split of the model's `listener` field | `listener`, `listeners`. May change `listeners` (up to 12 names of up to 100 characters). |
-| `dialogue.context.sections` | filter | `DialogueManager::run`, after the prompt is built | context (`character_key`, `npc_name`, `player_name`, `world`) + `sections` (name => list of lines). Lines are XML-escaped and appended to the system message; names, counts and sizes are bounded. |
-| `dialogue.prompt.messages` | filter | right after the sections | context + `messages` (role/content list; shape checked). |
+| `dialogue.context.sections` | filter | `TurnCallBuilder::build` and `DialogueManager::run` | context (`character_key`, `npc_name`, `player_name`, `world`) + `sections`. Each name maps to `['after' => core key, 'lines' => list<string>]`. See `PromptSections::ANCHORS`. Core names are reserved. |
+| `dialogue.prompt.messages` | filter | after message assembly | context + `messages` (checked chat, tool call and tool result messages). |
 | `dialogue.response.schema` (1.1) | filter | `synthApplyJsonTemplateHooks()`, the legacy JSON answer format | `fields` (name => description). May add up to 8 snake_case fields; existing ones cannot change. |
 | `dialogue.reply.parsed` (1.1) | filter | `DialogueManager::run`, once per parsed line, before it is recorded, voiced and sent | `request_id`, `character_key`, `npc_name`, `line_index`, `text`. May change `text` (up to 1,000 characters); empty drops the line. |
 | `tts.text` (1.1) | filter | `SpeechManager::speak`, before a line is queued for synthesis | `character_key`, `line_id`, `text`. Changes what is voiced, not the line shown (non-empty, up to 1,000 characters). |
@@ -117,10 +117,15 @@ binding or re-adoption never announces a new NPC. Delivery is best effort, with 
 
 An extension lists every hook it uses in `hooks`; registering an unlisted hook stops it from loading.
 
+The game dialogue route inserts sections by key after history. The inventory and character anchors
+place notes at the start of the live context to preserve the first system message. Empty anchors
+keep their positions. The existing list of strings used by `talk-awareness` goes last.
+Section lines are escaped as XML. Compact prompts also escape Markdown headings.
+Short prompts without a section map put the block before the final turn or in the second system message.
+
 ## Isolation
 
-- Call sites use `ExtensionManager::dialoguePrompt()` and `::publish()`, which never throw. With nothing enabled
-  they cost one `is_file()` check and return the input.
+- The dialogue builders skip prompt filters without enabled listeners and log hook failures.
 - A handler that throws, or a filter returning an invalid value, is logged and skipped; the value continues
   unchanged and other extensions still run. A load failure disables only that extension (`failures()`).
 - Successful handlers over 50 ms log their duration, including queued handlers.
