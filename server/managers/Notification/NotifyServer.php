@@ -20,7 +20,7 @@ final class NotifyServer
     public const MAX_CLIENTS = 16;
     private const MAX_HANDSHAKE_BYTES = 8192;
     private const MAX_FRAME_BYTES = 256;
-    private const MAX_HTTP_BYTES = 4096;
+    private const MAX_HTTP_BYTES = 16384;
     private const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
     /** @var resource */

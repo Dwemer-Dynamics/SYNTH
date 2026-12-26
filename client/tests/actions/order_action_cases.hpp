@@ -127,6 +127,81 @@ inline int order_action_checks() {
     check(ladder.next_kind()==SeatKind::ground,"ground fallback did not follow the last seat");
     ladder.target(SeatKind::ground,0xB1,0.0F,t0);
     check(ladder.next_kind()==SeatKind::wait,"waiting did not follow the ground fallback");
+
+    // P0 #3: GoThrough cross-layer wire decode -> reply-line binding -> prepare_order_action.
+    {
+        const std::string wire =
+            R"json({"schema":"synth.response.line.v2","protocol_version":2,"type":"action","line_id":"line:gt1",)json"
+            R"json("request_id":"req:1","turn_id":"turn:1","generation":1,"game":"fo4","runtime_variant":"flat","context_sequence":3,)json"
+            R"json("payload":{"action":{"schema":"synth.action.v1","action_id":"action:gt1","idempotency_key":"idem:gt1",)json"
+            R"json("name":"go_through","capability":"action.go_through",)json"
+            R"json("actor":{"form_id":"0x00000015","origin_plugin":"Fallout4.esm","playthrough_id":"save-a","display_name":"Piper"},)json"
+            R"json("arguments":{"door":"Outside, Diamond City Market (Door)","door_ref":{"form_id":"0x0001A6F2","origin_plugin":"Fallout4.esm"}},)json"
+            R"json("deadline_ms":30000,"reply_line_id":"line:1"}}})json";
+        const auto decoded = protocol_native::decode_line(wire);
+        const auto* action = std::get_if<protocol_native::Action>(&decoded.payload);
+        check(action != nullptr && action->name == "go_through" && action->reply_line_id == "line:1",
+              "go_through wire action did not decode cleanly");
+        client::OrderReplyBinding gt_binding;
+        gt_binding.note_reply(reply, piper, live.token());
+        check(gt_binding.claim(decoded, *action, live.token()), "go_through did not bind to reply_line_id");
+        const auto gt_req = client::prepare_order_action(snapshot, *action, live.token(), now + 10s);
+        check(gt_req.name == runtime::RuntimeActionName::go_through
+                  && gt_req.form == 0x0001A6F2U
+                  && gt_req.form_plugin == "Fallout4.esm"
+                  && gt_req.target_name == "Outside, Diamond City Market (Door)",
+              "go_through order preparation did not preserve door and door_ref");
+
+        // Legacy malformed go_through shape ({go_through: {entrance_rid}}) must be refused at decode.
+        const std::string bad_gt_wire =
+            R"json({"schema":"synth.response.line.v2","protocol_version":2,"type":"action","line_id":"line:gt2",)json"
+            R"json("request_id":"req:1","turn_id":"turn:1","generation":1,"game":"fo4","runtime_variant":"flat","context_sequence":3,)json"
+            R"json("payload":{"action":{"schema":"synth.action.v1","action_id":"action:gt2","idempotency_key":"idem:gt2",)json"
+            R"json("name":"go_through","capability":"action.go_through",)json"
+            R"json("actor":{"form_id":"0x00000015","origin_plugin":"Fallout4.esm","playthrough_id":"save-a","display_name":"Piper"},)json"
+            R"json("arguments":{"go_through":{"entrance_rid":"0001A6F2"}},"deadline_ms":30000,"reply_line_id":"line:1"}}})json";
+        bool gt_rejected{};
+        try { (void)protocol_native::decode_line(bad_gt_wire); } catch (const std::invalid_argument&) { gt_rejected = true; }
+        check(gt_rejected, "legacy malformed go_through arguments were not rejected by v1_codec");
+    }
+
+    // P0 #4: TravelTo cross-layer wire decode -> reply-line binding -> prepare_order_action.
+    {
+        const std::string wire =
+            R"json({"schema":"synth.response.line.v2","protocol_version":2,"type":"action","line_id":"line:tt1",)json"
+            R"json("request_id":"req:1","turn_id":"turn:1","generation":1,"game":"fo4","runtime_variant":"flat","context_sequence":3,)json"
+            R"json("payload":{"action":{"schema":"synth.action.v1","action_id":"action:tt1","idempotency_key":"idem:tt1",)json"
+            R"json("name":"travel_to","capability":"action.travel_to",)json"
+            R"json("actor":{"form_id":"0x00000015","origin_plugin":"Fallout4.esm","playthrough_id":"save-a","display_name":"Piper"},)json"
+            R"json("arguments":{"destination":"Diamond City","location_form_id":"0x00002CF0","location_origin_plugin":"Fallout4.esm","anywhere":true},)json"
+            R"json("deadline_ms":30000,"reply_line_id":"line:1"}}})json";
+        const auto decoded = protocol_native::decode_line(wire);
+        const auto* action = std::get_if<protocol_native::Action>(&decoded.payload);
+        check(action != nullptr && action->name == "travel_to" && action->reply_line_id == "line:1",
+              "travel_to wire action did not decode cleanly");
+        client::OrderReplyBinding tt_binding;
+        tt_binding.note_reply(reply, piper, live.token());
+        check(tt_binding.claim(decoded, *action, live.token()), "travel_to did not bind to reply_line_id");
+        const auto tt_req = client::prepare_order_action(snapshot, *action, live.token(), now + 10s);
+        check(tt_req.name == runtime::RuntimeActionName::travel_to
+                  && tt_req.form == 0x00002CF0U
+                  && tt_req.form_plugin == "Fallout4.esm"
+                  && tt_req.target_name == "Diamond City"
+                  && tt_req.anywhere,
+              "travel_to order preparation did not preserve destination, location ref and anywhere flag");
+
+        // Legacy malformed travel_to shape ({location: ...}) must be refused at decode.
+        const std::string bad_tt_wire =
+            R"json({"schema":"synth.response.line.v2","protocol_version":2,"type":"action","line_id":"line:tt2",)json"
+            R"json("request_id":"req:1","turn_id":"turn:1","generation":1,"game":"fo4","runtime_variant":"flat","context_sequence":3,)json"
+            R"json("payload":{"action":{"schema":"synth.action.v1","action_id":"action:tt2","idempotency_key":"idem:tt2",)json"
+            R"json("name":"travel_to","capability":"action.travel_to",)json"
+            R"json("actor":{"form_id":"0x00000015","origin_plugin":"Fallout4.esm","playthrough_id":"save-a","display_name":"Piper"},)json"
+            R"json("arguments":{"location":"Diamond City"},"deadline_ms":30000,"reply_line_id":"line:1"}}})json";
+        bool tt_rejected{};
+        try { (void)protocol_native::decode_line(bad_tt_wire); } catch (const std::invalid_argument&) { tt_rejected = true; }
+        check(tt_rejected, "legacy malformed travel_to arguments were not rejected by v1_codec");
+    }
     return checks;
 }
 }  // namespace synth::tests

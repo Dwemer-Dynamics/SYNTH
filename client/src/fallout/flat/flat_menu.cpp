@@ -145,7 +145,11 @@ struct WheelApiWorker final {
                         out.status = res.response.status;
                         out.body = res.response.body;
                     }
-                } catch (...) {}
+                } catch (const std::exception& error) {
+                    REX::WARN("SYNTH wheel_api request failed target={} error={}", job.target, error.what());
+                } catch (...) {
+                    REX::WARN("SYNTH wheel_api request failed target={} error=unknown", job.target);
+                }
                 if (self->stopped.load(std::memory_order_acquire)) break;
                 std::scoped_lock lock{self->mutex};
                 if (!self->stopped.load(std::memory_order_acquire)) {
@@ -1036,7 +1040,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                         }
                         char form_buf[11]{};
                         std::snprintf(form_buf, sizeof(form_buf), "0x%08X", target.form_id);
-                        std::string path = "api/v1/edit/npc/wheel/settings?playthrough=" +
+                        std::string path = "/api/v1/edit/npc/wheel/settings?playthrough=" +
                             url_encode_query(target.playthrough_id) + "&actor=" + form_buf +
                             "&plugin=" + url_encode_query(target.origin_plugin);
                         if (!runtime_id.empty()) path += "&runtime=" + url_encode_query(runtime_id);
@@ -1058,7 +1062,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                         {"key", key}, {"on", on_val->as_bool()}, {"expected", *exp_val}
                     }, {4096, 6, 1024, 16, 16});
                     wheel_api->enqueue({WheelApiWorker::Kind::wheel_patch, previous.serial, req_id,
-                        "api/v1/edit/npc/" + std::to_string(wheel_npc_id) + "/settings", key, body});
+                        "/api/v1/edit/npc/" + std::to_string(wheel_npc_id) + "/settings", key, body});
                     return true;
                 }
 
@@ -1074,13 +1078,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                     }
                     if (action_name == "spectatorGet") {
                         wheel_api->enqueue({WheelApiWorker::Kind::spectator_get, previous.serial, req_id,
-                            "api/v1/edit/npc/spectator/settings", "", ""});
+                            "/api/v1/edit/npc/spectator/settings", "", ""});
                     } else {
                         const auto* on_val = parsed.find("on");
                         if (!on_val || !on_val->is_bool()) return true;
                         const auto body = json::write(json::Value::Object{{"value", on_val->as_bool()}}, {1024, 4, 256, 8, 8});
                         wheel_api->enqueue({WheelApiWorker::Kind::spectator_patch, previous.serial, req_id,
-                            "api/v1/edit/npc/spectator/settings", "", body});
+                            "/api/v1/edit/npc/spectator/settings", "", body});
                     }
                     return true;
                 }
@@ -1224,13 +1228,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                     if (!view || epoch != serial) return true;
                     const auto reply = json::write(json::Value::Object{
                         {"version", std::uint64_t{1}},
-                        {"type", "sendResult"},
+                        {"type", "chatSendResult"},
                         {"page", page_id},
                         {"opening", std::to_string(previous.serial)},
                         {"token", token},
                         {"generation", std::to_string(previous.generation.value())},
                         {"request", req_id},
-                        {"status", accepted ? "accepted" : "refused"}
+                        {"outcome", accepted ? "accepted" : "refused"}
                     }, {4096, 4, 256, 8, 16});
                     const bool delivered = publish(epoch, reply);
                     if (accepted && view && epoch == serial) close();

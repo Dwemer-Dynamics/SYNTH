@@ -451,17 +451,67 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     $recipe = $capability === \Synth\Managers\ActionsManager\InteractRecipe::CAPABILITY
         ? \Synth\Managers\ActionsManager\InteractRecipe::wireArguments($db, $targetName) : null;
     if ($capability === \Synth\Managers\ActionsManager\InteractRecipe::CAPABILITY && $recipe === null) return null;
-    // Go_Through names one attested nearby load door; the game gets its canonical entrance_rid, never a free name.
+    // Go_Through names one attested nearby load door; the game gets its exact door label and optional door_ref.
     $goThrough = null;
     if ($capability === \Synth\Managers\ActionsManager\GoThroughAction::CAPABILITY) {
         if (!\Synth\Managers\ActionsManager\GoThroughAction::supported($event)) return null;
         $captured = $captured ?? synth_protocol_current_context($db, $event);
-        $entrances = is_array($captured) ? \Synth\Managers\ActionsManager\GoThroughAction::candidates($captured) : [];
-        $selection = \Synth\Managers\ActionsManager\GoThroughAction::selection(['target' => $targetName], $entrances);
-        if ($selection === null) return null;
-        $goThrough = \Synth\Managers\ActionsManager\GoThroughAction::result($selection);
+        $ownerRid = is_string($actor['form_id'] ?? null) ? $actor['form_id'] : '';
+        $entrances = is_array($captured)
+            ? \Synth\Managers\ActionsManager\GoThroughAction::candidates($captured, $ownerRid)
+            : [];
+        $goThrough = \Synth\Managers\ActionsManager\GoThroughAction::wireArguments(['target' => $targetName], $entrances);
+        if ($goThrough === null) return null;
     }
-    if ($bare || $place !== null || $recipe !== null || $pace !== null || $goThrough !== null || $capability === 'action.pickup_item') $targetName = '';
+    // Travel_To names a resolved destination location on flat v2; never emit an unresolved free name.
+    $travelTo = null;
+    if ($capability === 'action.travel_to') {
+        if (($event['protocol_version'] ?? 1) !== 2 || ($event['runtime_variant'] ?? '') !== 'flat') return null;
+        $captured = $captured ?? synth_protocol_current_context($db, $event);
+        if (!\Synth\Managers\ActionsManager\TurnActionScope::travelToAllowed($event, is_array($captured) ? $captured : [])) return null;
+        $travelName = trim(strval($line['location'] ?? $line['metadata']['location'] ?? $targetName));
+        if ($travelName === '' || strlen($travelName) > 128) return null;
+        $resolvedTravel = \Synth\Managers\NpcTaskManager\NpcTaskActions::wireArguments($db, $actor, $travelName);
+        if ($resolvedTravel === null) {
+            try {
+                $playthrough = is_string($actor['playthrough_id'] ?? null) ? $actor['playthrough_id'] : '';
+                if ($playthrough !== '') {
+                    $manifest = \Synth\Managers\ReferenceResolver\ReferenceResolver::over($db)->currentManifest($playthrough);
+                    if ($manifest !== null) {
+                        $plugins = array_column($manifest->toList(), 'name');
+                        $found = \Synth\Core\DbManager\Dao\LocationDao::current($db)->discoveredByName($playthrough, $travelName, $plugins);
+                        if ($found !== null) {
+                            $encoded = $manifest->encode($found['plugin'], dechex($found['baseid']));
+                            if (is_string($encoded) && $encoded !== '') {
+                                $resolvedTravel = [
+                                    'location' => $travelName,
+                                    'location_form_id' => '0x' . strtoupper($encoded),
+                                    'location_origin_plugin' => $found['plugin'],
+                                ];
+                            }
+                        }
+                    }
+                }
+            } catch (\Throwable) {
+                $resolvedTravel = null;
+            }
+        }
+        if ($resolvedTravel === null
+            || preg_match('/\A0x[0-9A-Fa-f]{8}\z/', (string) ($resolvedTravel['location_form_id'] ?? '')) !== 1
+            || strcasecmp((string) $resolvedTravel['location_form_id'], '0x00000000') === 0
+            || preg_match('/\A[^\/\\\\]+\.(?:esm|esp|esl)\z/', (string) ($resolvedTravel['location_origin_plugin'] ?? '')) !== 1) {
+            return null;
+        }
+        $travelTo = [
+            'destination' => substr((string) $resolvedTravel['location'], 0, 128),
+            'location_form_id' => (string) $resolvedTravel['location_form_id'],
+            'location_origin_plugin' => (string) $resolvedTravel['location_origin_plugin'],
+        ];
+        if (($captured['payload']['world']['interior'] ?? null) === true) {
+            $travelTo['anywhere'] = true;
+        }
+    }
+    if ($bare || $place !== null || $recipe !== null || $pace !== null || $goThrough !== null || $travelTo !== null || $capability === 'action.pickup_item') $targetName = '';
     $target = $targetName === '' || $nativeTarget
         ? null : synth_protocol_resolve_speaker_identity($db, $targetName);
     // CheckInventory's legacy target slot is an item filter, not an actor to resolve.
@@ -508,6 +558,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     if ($recipe !== null) $arguments = $recipe;
     if ($pace !== null) $arguments = ['pace' => $pace];
     if ($goThrough !== null) $arguments = $goThrough;
+    if ($travelTo !== null) $arguments = $travelTo;
     if ($capability === 'action.pickup_item') {
         if (!isset($arguments['item'])) return null;
         $arguments = ['item' => $arguments['item']];
@@ -650,6 +701,12 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         $action['reply_line_id'] = $replyLine;
         try { \Synth\Managers\ActionsManager\FollowActorOrder::validate($db,$event,$action); }
         catch (DomainException) { return null; }
+    }
+    if ($goThrough !== null || $travelTo !== null) {
+        // Bound to the NPC's own first reply line; shares the one-order-per-request claim with companion orders.
+        $replyLine = \Synth\Managers\ActionsManager\CompanionOrders::claimReplyLine($context['request_id'], $actor);
+        if ($replyLine === null) return null;
+        $action['reply_line_id'] = $replyLine;
     }
     if ($nativeTarget && $capability==='action.attack') {
         try { synth_attack_validate($db,$event,$action); } catch (DomainException) { return null; }

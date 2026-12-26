@@ -3690,7 +3690,7 @@
 
     // Only an explicit new opening may replace the page's current generation and load token.
     window.synthReceive = json => {
-        if (typeof json !== 'string' || json.length > 131072) return;
+        if (typeof json !== 'string' || json.length > 1114112) return;
         let data;
         try { data = JSON.parse(json); } catch { return; }
         if (data?.version !== 1) return;

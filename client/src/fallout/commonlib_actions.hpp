@@ -238,11 +238,16 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
         if (recipient_plugin.empty() && recipient == player) recipient_plugin = "Fallout4.esm";
         if (!plugin_name_equal(recipient_plugin, request.recipient->origin_plugin))
             return {Status::rejected, "transfer recipient does not match its canonical plugin"};
+        const auto same_scene_area = [](const RE::TESObjectREFR& a, const RE::TESObjectREFR& b) {
+            const auto* x = a.GetParentCell();
+            const auto* y = b.GetParentCell();
+            return x && y && (x == y || (!x->IsInterior() && !y->IsInterior() && x->worldSpace && x->worldSpace == y->worldSpace));
+        };
         for (auto* participant : {actor, recipient}) {
             if (participant->IsDeleted() || participant->IsDisabled() || participant->IsDead(false) ||
                 !participant->Get3D() || !participant->currentProcess || !participant->inventoryList ||
-                !participant->GetParentCell() || participant->GetParentCell() != player->GetParentCell())
-                return {Status::unavailable, "both transfer actors must be loaded in the player's current cell"};
+                !same_scene_area(*participant, *player))
+                return {Status::unavailable, "both transfer actors must be loaded in the player's current area"};
             if (participant->lifeState != 0 || participant->knockState != 0 || participant->inSyncAnim ||
                 participant->IsInCombat() || participant->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal ||
                 participant->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))
@@ -329,8 +334,7 @@ inline void clear_pending_travel_to() noexcept { pending_dialogue_travel.reset()
             for (auto* participant : {actor, recipient}) {
                 if (participant->IsDeleted() || participant->IsDisabled() || participant->IsDead(false) ||
                     !participant->Get3D() || !participant->currentProcess || !participant->inventoryList ||
-                    !participant->GetParentCell() || !player->GetParentCell() ||
-                    participant->GetParentCell() != player->GetParentCell() || participant->lifeState != 0 ||
+                    !same_scene_area(*participant, *player) || participant->lifeState != 0 ||
                     participant->knockState != 0 || participant->inSyncAnim || participant->IsInCombat() ||
                     participant->DoGetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal ||
                     participant->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage))

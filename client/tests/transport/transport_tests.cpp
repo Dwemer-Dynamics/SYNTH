@@ -6,6 +6,11 @@
 #include "features/plugins/PluginSettingsClient.h"
 #include "net/notify_wake.hpp"
 #include "net/transport_state.hpp"
+#if defined(_WIN32)
+#include "net/winhttp_transport.hpp"
+#undef near
+#undef far
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -1126,6 +1131,61 @@ void test_p2_c2_http_origin_patch_and_plugin_client() {
     CHECK(!too_big.ok() && too_big.transport_failure == TransportFailure::response_too_large);
 }
 
+#if defined(_WIN32)
+void test_winhttp_direct_menu_request_gate() {
+    using synth::client::HttpMethod;
+    using synth::client::HttpRequest;
+    using synth::client::WinHttpTransport;
+
+    const auto base_request = [](std::string target, std::size_t body_bytes,
+                                 std::uint32_t timeout_ms, std::size_t max_response_bytes) {
+        HttpRequest req;
+        req.method = HttpMethod::post;
+        req.target = std::move(target);
+        req.content_type = "application/json";
+        req.accept = "application/json";
+        req.body = std::string(body_bytes, 'x');
+        req.timeout_ms = timeout_ms;
+        req.maximum_response_bytes = max_response_bytes;
+        return req;
+    };
+
+    // P0 #1: POST /api/v1/character/creator must pass the real WinHttpTransport validation gate
+    // up to 40960 B body, 10000 ms timeout, and 262144 B response cap.
+    CHECK(WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/character/creator", 64, 10000, 262144)));
+    CHECK(WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/character/creator", 40960, 10000, 262144)));
+    CHECK(!WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/character/creator", 40961, 10000, 262144)));
+    CHECK(!WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/character/creator", 64, 10001, 262144)));
+    CHECK(!WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/character/creator", 64, 10000, 262145)));
+    CHECK(!WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/character/creator", 0, 10000, 262144)));
+    auto wrong_method = base_request("/api/v1/character/creator", 64, 10000, 262144);
+    wrong_method.method = HttpMethod::get;
+    CHECK(!WinHttpTransport::allows_direct_menu_request(wrong_method));
+
+    // P0 #1: POST /api/v1/context/exchange must allow bodies up to 2048 B (matching synth_client & exchange.php).
+    CHECK(WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/context/exchange", 1024, 8000, 2048)));
+    CHECK(WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/context/exchange", 1500, 8000, 2048)));
+    CHECK(WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/context/exchange", 2048, 8000, 2048)));
+    CHECK(!WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/context/exchange", 2049, 8000, 2048)));
+    CHECK(!WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/context/exchange", 1024, 8001, 2048)));
+
+    // Unlisted route stays blocked at the wire gate.
+    CHECK(!WinHttpTransport::allows_direct_menu_request(
+        base_request("/api/v1/character/unknown", 64, 8000, 16384)));
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -1158,6 +1218,9 @@ int main() {
         test_game_state_answers_without_the_game_thread();
         test_a_slow_game_read_never_stops_wake_hints();
         test_p2_c2_http_origin_patch_and_plugin_client();
+#if defined(_WIN32)
+        test_winhttp_direct_menu_request_gate();
+#endif
         std::cout << "transport tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

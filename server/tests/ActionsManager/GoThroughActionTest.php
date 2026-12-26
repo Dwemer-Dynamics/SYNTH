@@ -4,17 +4,30 @@ declare(strict_types=1);
 
 namespace Synth\Tests\ActionsManager;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Synth\Bootstrap;
+use Synth\Core\DbManager\Dao\ActionIntentDao;
+use Synth\Core\DbManager\Dao\LocationDao;
+use Synth\Core\DbManager\Dao\NpcPlaceDao;
+use Synth\Core\DbManager\Dao\PluginsDao;
+use Synth\Core\DbManager\Dao\RuntimeContextDao;
 use Synth\Managers\ActionsManager\ActionCatalog;
 use Synth\Managers\ActionsManager\ActionDefinitions;
 use Synth\Managers\ActionsManager\ActionReceipt;
 use Synth\Managers\ActionsManager\ActionResolver;
+use Synth\Managers\ActionsManager\CompanionOrders;
 use Synth\Managers\ActionsManager\GoThroughAction;
 use Synth\Managers\ActionsManager\TurnActionScope;
 use Synth\Managers\ContextManager\NpcActionOutcomes;
 use Synth\Managers\DecisionManager\ChoiceQuestion;
 use Synth\Managers\DecisionManager\ChoiceResult;
+
+require_once dirname(__DIR__) . '/Fixtures/DaoTestDoubles.php';
+require_once dirname(__DIR__, 2) . '/managers/MessageHandler/Native/response.php';
+require_once dirname(__DIR__, 2) . '/managers/MessageHandler/Native/synth_protocol_state.php';
 
 /**
  * Tests GoThroughAction candidate attestation, closed-choice formatting, agreed-order integration,
@@ -229,5 +242,226 @@ final class GoThroughActionTest extends TestCase
                 ['actor' => ['form_id' => '0x00002F1F'], 'in_quest_scene' => true],
             ]],
         ]));
+    }
+
+    public function testAcceptsFlatClientWaysOutShapeAndBuildsCanonicalWireArguments(): void
+    {
+        $doors = GoThroughAction::candidates(['ways_out' => [
+            [
+                'name' => 'Outside, Diamond City Market (Door)',
+                'door_ref' => ['form_id' => '0x0001a6f2', 'origin_plugin' => 'Fallout4.esm'],
+                'destination_cell' => 'DiamondCityExt',
+                'destination_worldspace' => 'Commonwealth',
+            ],
+            [
+                'name' => 'Home Plate (Wooden Door)',
+                'door_ref' => ['form_id' => '0xFF000ABC', 'origin_plugin' => 'Fallout4.esm'],
+            ],
+        ]], self::OWNER);
+
+        self::assertCount(2, $doors);
+        self::assertSame('0001A6F2', $doors[0]['rid']);
+        self::assertSame(['form_id' => '0x0001A6F2', 'origin_plugin' => 'Fallout4.esm'], $doors[0]['door_ref']);
+        self::assertSame('FF000ABC', $doors[1]['rid']);
+        self::assertSame(
+            'Ways in and out near you: Outside, Diamond City Market (Door), Home Plate (Wooden Door).',
+            GoThroughAction::listing($doors)
+        );
+
+        $wire = GoThroughAction::wireArguments(['target' => 'outside, diamond city market (door)'], $doors);
+        self::assertSame([
+            'door' => 'Outside, Diamond City Market (Door)',
+            'door_ref' => ['form_id' => '0x0001A6F2', 'origin_plugin' => 'Fallout4.esm'],
+        ], $wire);
+        self::assertTrue(GoThroughAction::isResult($wire));
+        self::assertTrue(ActionReceipt::covers(['action' => 'go_through', 'fields' => $wire]));
+
+        // Malformed client ways_out entries are refused (owner door_ref, bad plugin, extra keys, missing door_ref).
+        self::assertSame([], GoThroughAction::candidates(['ways_out' => [
+            ['name' => 'Door A', 'door_ref' => ['form_id' => '0x' . self::OWNER, 'origin_plugin' => 'Fallout4.esm']],
+            ['name' => 'Door B', 'door_ref' => ['form_id' => '0x0001A6F2', 'origin_plugin' => '../bad.esm']],
+            ['name' => 'Door C', 'door_ref' => ['form_id' => '0x0001A6F2', 'origin_plugin' => 'Fallout4.esm'], 'extra' => 1],
+            ['name' => 'Door D'],
+        ]], self::OWNER));
+    }
+
+    public function testResponseEmissionForGoThroughAndTravelToMatchesV2OrderContract(): void
+    {
+        $actor = [
+            'form_id' => '0x00002F1F',
+            'origin_plugin' => 'Fallout4.esm',
+            'playthrough_id' => 'save-p6-1',
+            'display_name' => 'Piper',
+        ];
+        $player = [
+            'form_id' => '0x00000014',
+            'origin_plugin' => 'Fallout4.esm',
+            'playthrough_id' => 'save-p6-1',
+            'display_name' => 'Sole Survivor',
+        ];
+        $event = [
+            'schema' => 'synth.event.v2',
+            'protocol_version' => 2,
+            'type' => 'input_text',
+            'session_id' => 'sess-p6-1',
+            'request_id' => 'req-p6-1',
+            'turn_id' => 'turn-p6-1',
+            'generation' => 1,
+            'game' => 'fo4',
+            'runtime_variant' => 'flat',
+            'client_version' => '0.1.0',
+            'runtime_version' => '1.10.163',
+            'context_sequence' => 5,
+            'capabilities' => [
+                'dialogue.turn_ownership',
+                'dialogue.native_turn',
+                'action.order_verified',
+                'action.go_through',
+                'action.travel_to',
+            ],
+            'payload' => [
+                'intent' => 'conversation',
+                'text' => 'Head outside.',
+                'control' => ['mode' => 'STANDARD'],
+            ],
+        ];
+        $contextPayload = [
+            'playthrough_id' => 'save-p6-1',
+            'snapshot_sequence' => 5,
+            'player' => $player,
+            'target' => $actor,
+            'audience' => [],
+            'world' => ['interior' => true, 'location' => 'Publick Occurrences'],
+            'ways_out' => [[
+                'name' => 'Outside, Diamond City Market (Door)',
+                'door_ref' => ['form_id' => '0x0001A6F2', 'origin_plugin' => 'Fallout4.esm'],
+                'destination_cell' => 'DiamondCityExt',
+                'destination_worldspace' => 'Commonwealth',
+            ]],
+        ];
+
+        $fakeDb = new class($contextPayload) {
+            public function __construct(private array $payload) {}
+            public function escapeLiteral(string $value): string { return "'" . str_replace("'", "''", $value) . "'"; }
+            public function escape(string $value): string { return str_replace("'", "''", $value); }
+            public function fetchOne(string $sql): array|false
+            {
+                if (str_contains($sql, 'core_runtime_context')) {
+                    return ['context_payload' => json_encode($this->payload, JSON_THROW_ON_ERROR)];
+                }
+                if (str_contains($sql, 'core_actor_identity')) {
+                    return ['id' => 42];
+                }
+                return false;
+            }
+            public function fetchAll(string $sql): array { return []; }
+            public function execQuery(string $sql): bool { return true; }
+        };
+
+        $prevDb = Bootstrap::db();
+        $prevEvent = Bootstrap::requestEvent();
+        $prevCaps = Bootstrap::config('SYNTH_CLIENT_CAPABILITIES');
+        $prevReplyLines = Bootstrap::config('SYNTH_ORDER_REPLY_LINES');
+        $prevIssued = Bootstrap::config('SYNTH_ORDER_ISSUED');
+        $prevSeq = Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_SEQUENCE');
+
+        try {
+            Bootstrap::set('db', $fakeDb);
+            Bootstrap::set('SYNTH_REQUEST_EVENT', [
+                'session_id' => $event['session_id'],
+                'request_id' => $event['request_id'],
+                'turn_id' => $event['turn_id'],
+                'generation' => $event['generation'],
+                'runtime_variant' => $event['runtime_variant'],
+                'protocol_version' => $event['protocol_version'],
+                'context_sequence' => $event['context_sequence'],
+                'json' => $event,
+            ]);
+            Bootstrap::set('SYNTH_CLIENT_CAPABILITIES', $event['capabilities']);
+            Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_SEQUENCE', 0);
+            Bootstrap::set('SYNTH_ORDER_REPLY_LINES', []);
+            Bootstrap::set('SYNTH_ORDER_ISSUED', []);
+
+            \DaoTestDoubles::originalContextFrom($fakeDb);
+            \DaoTestDoubles::ownerFrom($fakeDb);
+            \DaoTestDoubles::identityFrom($fakeDb);
+            \DaoTestDoubles::actionIntentFrom($fakeDb);
+            \DaoTestDoubles::pluginsFrom($fakeDb);
+
+            // 1. GoThrough emission from real FlatLoadDoors ways_out context.
+            CompanionOrders::noteReplyLine([
+                'request_id' => 'req-p6-1',
+                'line_id' => 'line:gt-reply-1',
+                'payload' => ['speaker' => $actor],
+            ]);
+            $gtAction = \synth_protocol_action_from_legacy_line([
+                'command_name' => 'GoThrough',
+                'speaker' => 'Piper',
+                'target' => 'Outside, Diamond City Market (Door)',
+            ]);
+            self::assertIsArray($gtAction);
+            self::assertSame('go_through', $gtAction['name']);
+            self::assertSame('action.go_through', $gtAction['capability']);
+            self::assertSame('line:gt-reply-1', $gtAction['reply_line_id']);
+            self::assertArrayNotHasKey('target', $gtAction);
+            self::assertSame([
+                'door' => 'Outside, Diamond City Market (Door)',
+                'door_ref' => ['form_id' => '0x0001A6F2', 'origin_plugin' => 'Fallout4.esm'],
+            ], (array) $gtAction['arguments']);
+
+            // 2. TravelTo emission with resolved NpcPlace location + reply_line_id binding + anywhere flag.
+            Bootstrap::set('SYNTH_ORDER_ISSUED', []);
+            $placeConn = $this->createStub(Connection::class);
+            $placeConn->method('fetchAssociative')->willReturnCallback(
+                static fn (string $sql, array $params = []): array|false => strcasecmp((string) ($params[3] ?? ''), 'Diamond City') === 0
+                    ? [
+                        'place_name' => 'Diamond City',
+                        'location_form_id' => '0x00002CF0',
+                        'location_plugin' => 'Fallout4.esm',
+                        'location_name' => 'Diamond City',
+                    ]
+                    : false
+            );
+            $placeEm = $this->createStub(EntityManagerInterface::class);
+            $placeEm->method('getConnection')->willReturn($placeConn);
+            NpcPlaceDao::inject(NpcPlaceDao::using($placeEm));
+            $ttAction = \synth_protocol_action_from_legacy_line([
+                'command_name' => 'TravelTo',
+                'speaker' => 'Piper',
+                'target' => 'Diamond City',
+                'location' => 'Diamond City',
+            ]);
+            self::assertIsArray($ttAction);
+            self::assertSame('travel_to', $ttAction['name']);
+            self::assertSame('action.travel_to', $ttAction['capability']);
+            self::assertSame('line:gt-reply-1', $ttAction['reply_line_id']);
+            self::assertArrayNotHasKey('target', $ttAction);
+            self::assertSame([
+                'destination' => 'Diamond City',
+                'location_form_id' => '0x00002CF0',
+                'location_origin_plugin' => 'Fallout4.esm',
+                'anywhere' => true,
+            ], (array) $ttAction['arguments']);
+
+            // 3. TravelTo with unresolvable free-text location returns null cleanly (never malformed wire output).
+            Bootstrap::set('SYNTH_ORDER_ISSUED', []);
+            $unresolved = \synth_protocol_action_from_legacy_line([
+                'command_name' => 'TravelTo',
+                'speaker' => 'Piper',
+                'target' => 'Nonexistent Nowhere Place',
+                'location' => 'Nonexistent Nowhere Place',
+            ]);
+            self::assertNull($unresolved);
+        } finally {
+            \DaoTestDoubles::reset();
+            NpcPlaceDao::inject(null);
+            LocationDao::inject(null);
+            Bootstrap::set('db', $prevDb);
+            Bootstrap::set('SYNTH_REQUEST_EVENT', $prevEvent);
+            Bootstrap::set('SYNTH_CLIENT_CAPABILITIES', $prevCaps);
+            Bootstrap::set('SYNTH_ORDER_REPLY_LINES', $prevReplyLines);
+            Bootstrap::set('SYNTH_ORDER_ISSUED', $prevIssued);
+            Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_SEQUENCE', $prevSeq);
+        }
     }
 }

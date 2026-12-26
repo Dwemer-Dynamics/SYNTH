@@ -304,14 +304,13 @@ public:
 #endif
     }
 
-    [[nodiscard]] HttpResult send_direct_menu(const HttpRequest& request,
-                                              const Cancelled& cancelled) override {
+    [[nodiscard]] static bool allows_direct_menu_request(const HttpRequest& request) noexcept {
         const bool profile = request.target == "/api/v1/dialogue/profile";
         const bool inspection = request.target == "/api/v1/settings/profiles";
 #if defined(SYNTH_WITH_F4SEVR)
         constexpr bool star = false;
         if (request.common != HttpRequest::Common::none)
-            return {TransportFailure::protocol_error, {}};
+            return false;
 #else
         const bool star = request.target == "/api/v1/settings/star";
         // The native codecs always serialize type first. Reject mismatched preferences at the wire boundary.
@@ -323,7 +322,7 @@ public:
             (request.common == HttpRequest::Common::negotiate &&
                 (request.target != "/api/v1/settings/globals" ||
                     !request.body.starts_with(R"({"type":"settings.globals.v1",)"))))
-            return {TransportFailure::protocol_error, {}};
+            return false;
 #endif
         const bool globals = inspection || star || request.target == "/api/v1/settings/globals";
         const bool known = request.target == "/api/v1/settings/known";
@@ -334,22 +333,32 @@ public:
              !request.body.starts_with(R"({"type":"settings.known.detail.v2",)") &&
              !request.body.starts_with(R"({"type":"settings.known.page.v3",)") &&
              !request.body.starts_with(R"({"type":"settings.known.detail.v3",)"))))
-            return {TransportFailure::protocol_error, {}};
-        const bool reader = known || globals || request.target == "/api/v1/diary/page" ||
-            request.target == "/api/v1/context/exchange" || request.target == "/api/v1/bgl/page" ||
-            request.target == "/api/v1/bgl/action" || request.target == "/api/v1/bgl/map" ||
-            request.target == "/api/v1/narrator/native";
+            return false;
+        const bool exchange = request.target == "/api/v1/context/exchange";
+        const bool reader = known || globals || exchange || request.target == "/api/v1/diary/page" ||
+            request.target == "/api/v1/bgl/page" || request.target == "/api/v1/bgl/action" ||
+            request.target == "/api/v1/bgl/map" || request.target == "/api/v1/narrator/native";
         const bool narrator = request.target == "/api/v1/narrator/native";
         const bool recent = request.target == "/api/v1/context/history-recent-delete";
-        if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent &&
+        const bool creator = request.target == "/api/v1/character/creator";
+        if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent && !creator &&
             request.target != "/api/v1/dialogue/suggestions" && request.target != "/api/v1/dialogue/scene-note") ||
             request.method != HttpMethod::post || request.content_type != "application/json" ||
-            request.accept != "application/json" || request.body.empty() || request.body.size() > (inspection && npcEditorBody(request.body) ? 32768U : inspection && profileEditorBody(request.body) ? 8192U :
-                narrator ? narratorLibraryBodyLimit : reader ? 1024U : recent ? 2048U : profile ? 20480U : 4096U) ||
-            request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||
+            request.accept != "application/json" || request.body.empty() || request.body.size() > (exchange ? 2048U :
+                inspection && npcEditorBody(request.body) ? 32768U : inspection && profileEditorBody(request.body) ? 8192U :
+                narrator ? narratorLibraryBodyLimit : reader ? 1024U : recent ? 2048U : profile ? 20480U : creator ? 40960U : 4096U) ||
+            request.response_chunk || !request.timeout_ms || request.timeout_ms > (creator ? 10000U : 8000U) ||
             !request.maximum_response_bytes || request.maximum_response_bytes > (known ? 655360U : inspection ? 524288U :
-                request.target == "/api/v1/settings/globals" ? 12288U : star ? 8192U : recent || globals ? 2048U : reader ? 512U * 1024U : profile ? 131072U : 16384U) ||
-            !supports_direct_menu()) return {TransportFailure::protocol_error, {}};
+                request.target == "/api/v1/settings/globals" ? 12288U : star ? 8192U : recent || globals ? 2048U :
+                reader ? 512U * 1024U : profile ? 131072U : creator ? 262144U : 16384U))
+            return false;
+        return true;
+    }
+
+    [[nodiscard]] HttpResult send_direct_menu(const HttpRequest& request,
+                                              const Cancelled& cancelled) override {
+        if (!allows_direct_menu_request(request) || !supports_direct_menu())
+            return {TransportFailure::protocol_error, {}};
         return send_impl(request, cancelled, true);
     }
 
