@@ -1803,7 +1803,9 @@
     utilities.addEventListener('focusin', event => {
         if (!byId('utilities-footer').contains(event.target)) showUtilitiesHelp(event.target);
     });
-    utilities.addEventListener('focusout', () => showUtilitiesHelp(null));
+    utilities.addEventListener('focusout', event => {
+        if (!byId('utilities-footer').contains(event.relatedTarget)) showUtilitiesHelp(null);
+    });
 
     function scrollUtilitiesHelpByLines(lines) {
         const footer = byId('utilities-footer');
