@@ -367,7 +367,6 @@
                 <h1 id="npc-wheel-name"></h1>
                 <p id="npc-wheel-detail"></p>
                 <p id="npc-wheel-chips"></p>
-                <button type="button" id="npc-wheel-refresh" class="npc-wheel-refresh" hidden>New Portrait</button>
             </div>
         </div>
         <div class="npc-wheel-caption" role="status" aria-live="polite">
@@ -502,7 +501,7 @@
                         </label>
                         <!-- Prominent PipVision / Describe Scene toolbar button + dropdown menu (CHIM 4 Soulgaze parity). -->
                         <div id="chat-vision-wrap" class="chat-vision-wrap" hidden>
-                            <button id="chat-vision-toggle" class="chat-vision-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="chat-vision-menu" title="PipVision: Describe Scene, Capture Snapshot, Update Portrait">
+                            <button id="chat-vision-toggle" class="chat-vision-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="chat-vision-menu" title="PipVision: Describe Scene, Capture Snapshot">
                                 <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.4 10-6.4S22 12 22 12s-3.6 6.4-10 6.4S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
                                 <span class="chat-vision-label">PipVision</span>
                                 <span id="chat-vision-dot" class="vision-dot is-unknown" aria-hidden="true"></span>
@@ -515,10 +514,6 @@
                                 <button id="chat-vision-store" class="chat-vision-item" type="button" role="menuitem" data-vision-kind="visionStore" title="Close chat. Store a visual description of the current location.">
                                     <strong id="chat-vision-store-label">Capture Snapshot</strong>
                                     <small>Store a visual description of the current location</small>
-                                </button>
-                                <button id="chat-vision-portrait" class="chat-vision-item" type="button" role="menuitem" data-vision-kind="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">
-                                    <strong>Update Portrait</strong>
-                                    <small>Take a new portrait of the NPC you are talking to</small>
                                 </button>
                             </div>
                         </div>
@@ -598,7 +593,6 @@
                         <details id="advanced-vision-details" class="vision-options" open>
                             <summary>PipVision <span id="vision-dot" class="vision-dot is-unknown" aria-hidden="true"></span><span id="vision-status" class="visually-hidden">Snapshot status unknown for the current location.</span></summary>
                             <button id="vision-store" data-advanced="visionStore" title="Close chat. Store a snapshot of the current location.">Capture Snapshot</button>
-                            <button data-advanced="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">Update Portrait</button>
                             <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe Scene</button>
                         </details>
                         <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC. Press twice to confirm." hidden>Halt AI Actions</button>
@@ -640,13 +634,6 @@
             </div>
         </header>
         <p id="interact-status" class="interact-status" role="status" aria-live="polite" aria-atomic="true"></p>
-        <!-- Quick Actions list: populated when native sends actions in interactState choose. -->
-        <ul id="interact-actions" class="interact-actions" role="listbox" aria-label="Quick Actions" hidden></ul>
-        <!-- Result card: the outcome as a heading, then what happened. -->
-        <div id="interact-outcome" class="interact-outcome" role="status" aria-atomic="true" hidden>
-            <strong id="interact-outcome-label" class="interact-outcome-label"></strong>
-            <p id="interact-outcome-message" class="interact-outcome-message"></p>
-        </div>
         <div id="interact-fields" class="interact-describe" hidden>
             <label for="interact-intent" class="interact-describe-label">Describe What You Do</label>
             <textarea id="interact-intent" class="interact-intent" rows="3" spellcheck="false"
@@ -654,13 +641,18 @@
             <div class="interact-describe-row">
                 <button id="interact-item" class="interact-chip" type="button" aria-haspopup="listbox"
                         aria-expanded="false" aria-controls="interact-picker">No Item</button>
-                <label id="interact-amount-wrap" class="interact-count" hidden>Quantity<input id="interact-amount" type="number" min="1" step="1" value="1"></label>
+                <label id="interact-amount-wrap" class="interact-count" hidden>Amount<input id="interact-amount" type="number" min="1" step="1" value="1"></label>
                 <span id="interact-bytes" class="interact-bytes" aria-hidden="true"></span>
             </div>
-            <div id="interact-picker" class="interact-picker" hidden>
-                <input id="interact-picker-search" class="interact-picker-search" type="search" placeholder="Search" aria-label="Search items">
-                <ul id="interact-picker-list" class="interact-picker-list" role="listbox" aria-label="Items"></ul>
-            </div>
+        </div>
+        <div id="interact-picker" class="interact-picker" hidden>
+            <input id="interact-picker-search" class="interact-picker-search" type="search" placeholder="Search" aria-label="Search items">
+            <ul id="interact-picker-list" class="interact-picker-list" role="listbox" aria-label="Items"></ul>
+        </div>
+        <ul id="interact-actions" class="interact-actions" role="listbox" aria-labelledby="interact-title" hidden></ul>
+        <div id="interact-outcome" class="interact-outcome" role="status" aria-atomic="true" hidden>
+            <strong id="interact-outcome-label" class="interact-outcome-label"></strong>
+            <p id="interact-outcome-message" class="interact-outcome-message"></p>
         </div>
         <div class="interact-footer">
             <p id="interact-hint" class="interact-hint" aria-hidden="true" hidden>Shift+Enter for a new line</p>
