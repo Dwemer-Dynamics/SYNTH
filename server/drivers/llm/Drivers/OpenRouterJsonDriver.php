@@ -121,7 +121,13 @@ class OpenRouterJsonDriver
         }
 
         $decoded = json_decode($payload, true);
-        if (!is_array($decoded) || !isset($decoded["error"]) || !is_array($decoded["error"])) {
+        if (!is_array($decoded)) {
+            return;
+        }
+        if (isset($decoded["usage"]) && is_array($decoded["usage"]) && $decoded["usage"] !== []) {
+            $this->_streamUsage = $decoded["usage"];
+        }
+        if (!isset($decoded["error"]) || !is_array($decoded["error"])) {
             return;
         }
 
@@ -540,7 +546,13 @@ class OpenRouterJsonDriver
         }
 
         if (\Synth\Bootstrap::has('FUNCTIONS_ARE_ENABLED') && \Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
-            $contextData[0]["content"].=\Synth\Bootstrap::config("COMMAND_PROMPT");
+            $pendingCommandPrompt = \Synth\Managers\PromptManager\PromptManager::pendingCommandPrompt(
+                (string) (\Synth\Bootstrap::config("COMMAND_PROMPT") ?? ''),
+                $contextData
+            );
+            if ($pendingCommandPrompt !== '' && isset($contextData[0]["content"])) {
+                $contextData[0]["content"] .= $pendingCommandPrompt;
+            }
         }
         
         if (\Synth\Bootstrap::has('PATCH_PROMPT_ENFORCE_ACTIONS') && \Synth\Bootstrap::config("PATCH_PROMPT_ENFORCE_ACTIONS")) {
@@ -1106,13 +1118,17 @@ class OpenRouterJsonDriver
                     trigger_error($error_message, E_USER_WARNING);
 
                     if (\Synth\Bootstrap::db()) {
-                        (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
-                            array(
-                                'request' => json_encode($data),
-                                'result' => $error_message,
-                                'connector'=>$this->name,
-                                'url'=>$this->_url
-                            ));
+                        $auditRecord = array(
+                            'request' => json_encode($data),
+                            'result' => $error_message,
+                            'connector'=>$this->name,
+                            'url'=>$this->_url
+                        );
+                        $decodedError = is_string($response) ? json_decode($response, true) : null;
+                        if (is_array($decodedError) && isset($decodedError['usage']) && is_array($decodedError['usage']) && $decodedError['usage'] !== []) {
+                            $auditRecord['usage'] = json_encode($decodedError['usage']);
+                        }
+                        (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record($auditRecord);
                     }
 
                     $this->close();
@@ -1292,13 +1308,16 @@ class OpenRouterJsonDriver
         }
         else {
                 if (\Synth\Bootstrap::db()) {
-                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
-                        array(
-                            'request' => json_encode($this->_dataSent),
-                            'result' => "ERROR|INVALID JSON RESPONSE",
-                            'connector'=>$this->name,
-                            'url'=>$this->_url
-                        ));
+                    $auditRecord = array(
+                        'request' => json_encode($this->_dataSent),
+                        'result' => "ERROR|INVALID JSON RESPONSE",
+                        'connector'=>$this->name,
+                        'url'=>$this->_url
+                    );
+                    if ($usage !== null) {
+                        $auditRecord['usage'] = json_encode($usage);
+                    }
+                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record($auditRecord);
                 }
         }
         $this->flushContextSentLog();
@@ -1660,13 +1679,16 @@ class OpenRouterJsonDriver
                 }
                 \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'fast_request', "API error from '{$this->_url}': " . json_encode($text_response["error"]));
                 if (\Synth\Bootstrap::db()) {
-                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
-                        array(
-                            'request' => json_encode($data),
-                            'result' => $errorMsg,
-                            'connector'=>$callName,
-                            'url'=>$this->_url
-                        ));
+                    $auditRecord = array(
+                        'request' => json_encode($data),
+                        'result' => $errorMsg,
+                        'connector'=>$callName,
+                        'url'=>$this->_url
+                    );
+                    if (isset($text_response["usage"]) && is_array($text_response["usage"]) && $text_response["usage"] !== []) {
+                        $auditRecord['usage'] = json_encode($text_response["usage"]);
+                    }
+                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record($auditRecord);
                 }
                 return "";
             }
@@ -1696,13 +1718,16 @@ class OpenRouterJsonDriver
                     FILE_APPEND
                 );
                 if (\Synth\Bootstrap::db()) {
-                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
-                        array(
-                            'request' => json_encode($data),
-                            'result' => "ERROR|INVALID JSON RESPONSE|" . substr($json_response, 0, 200),
-                            'connector'=>$callName,
-                            'url'=>$this->_url
-                        ));
+                    $auditRecord = array(
+                        'request' => json_encode($data),
+                        'result' => "ERROR|INVALID JSON RESPONSE|" . substr($json_response, 0, 200),
+                        'connector'=>$callName,
+                        'url'=>$this->_url
+                    );
+                    if (is_array($text_response) && isset($text_response["usage"]) && is_array($text_response["usage"]) && $text_response["usage"] !== []) {
+                        $auditRecord['usage'] = json_encode($text_response["usage"]);
+                    }
+                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record($auditRecord);
                 }
                 \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'fast_request', "Invalid JSON from '{$this->_url}': " . substr($json_response, 0, 500));
                 return "";

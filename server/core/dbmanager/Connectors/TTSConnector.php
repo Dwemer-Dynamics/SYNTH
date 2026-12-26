@@ -92,7 +92,10 @@ class TTSConnector
         'openai' => 'https://api.openai.com/v1/audio/speech',
     ];
 
-    private static $sharedMetadataDefaultMap = [
+    private static $sharedMetadataDefaultMap = [];
+
+    // Unmodified legacy fallback defaults seeded by early baselines; never treated as active defaults.
+    private const SEEDED_LEGACY_FALLBACKS = [
         'fallback_male' => 'maleadult02',
         'fallback_female' => 'femaleadult02',
     ];
@@ -380,14 +383,49 @@ class TTSConnector
     }
 
     /**
-     * Repairs only schema-shaped entries in stored connector metadata while preserving every valid scalar value
-     * (including stored voicelogic and non-blank strings), filling defaults only for missing or removed fields.
+     * Returns true when a connector metadata value is an unfilled form-schema descriptor
+     * such as {"type": "select", "values": [...], "description": "..."}.
+     */
+    public function isSchemaMetadataEntry(mixed $value): bool
+    {
+        return is_array($value) && isset($value['type']) && array_key_exists('description', $value);
+    }
+
+    /**
+     * Returns true when a connector row still carries unmodified legacy seeded fallback_male/fallback_female
+     * defaults (maleadult02 / femaleadult02).
+     */
+    public function hasSeededLegacyFallbacks($row): bool
+    {
+        if (!is_array($row)) {
+            return false;
+        }
+        $metadata = $this->decodeMetadata($row['metadata'] ?? '{}');
+        foreach (self::SEEDED_LEGACY_FALLBACKS as $key => $legacyVoice) {
+            $value = $metadata[$key] ?? null;
+            if (is_string($value) && strcasecmp(trim($value), $legacyVoice) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Repairs only schema-shaped entries and unmodified legacy fallback defaults in stored connector
+     * metadata while preserving every valid scalar and non-schema associative value, filling defaults only
+     * for missing or removed fields.
      */
     public function repairSchemaSeedMetadata($driver, array $metadata): array
     {
         $driver = $this->normalizeDriver($driver);
         foreach ($metadata as $key => $value) {
-            if (is_array($value) && (isset($value['type']) || isset($value['values']) || isset($value['description']))) {
+            if ($this->isSchemaMetadataEntry($value)) {
+                unset($metadata[$key]);
+            }
+        }
+        foreach (self::SEEDED_LEGACY_FALLBACKS as $key => $legacyVoice) {
+            if (isset($metadata[$key]) && is_string($metadata[$key]) && strcasecmp(trim($metadata[$key]), $legacyVoice) === 0) {
                 unset($metadata[$key]);
             }
         }
@@ -403,9 +441,9 @@ class TTSConnector
     public function applyForcedMetadataDefaults($driver, array $metadata): array
     {
         $driver = $this->normalizeDriver($driver);
-        // Strip schema-object definitions ({type, values, description}) while preserving existing scalar values.
+        // Strip form-schema descriptor entries ({type, ..., description}) while preserving valid metadata values.
         foreach ($metadata as $key => $value) {
-            if (is_array($value) && (isset($value['type']) || isset($value['values']) || isset($value['description']))) {
+            if ($this->isSchemaMetadataEntry($value)) {
                 unset($metadata[$key]);
             }
         }
@@ -421,35 +459,123 @@ class TTSConnector
     public function getConnectorMetadataFieldSchema(): array
     {
         return [
-            'fallback_male' => [
+            'default_male_voice_id' => [
                 'type' => 'string',
-                'description' => 'NPC male fallback VoiceID if the NPC voice is blank or the provider rejects it. Default: maleadult02.',
+                'description' => 'Explicit male default VoiceID when an NPC has no spoken voice sample. Blank uses the provider default.',
             ],
-            'fallback_female' => [
+            'default_female_voice_id' => [
                 'type' => 'string',
-                'description' => 'NPC female fallback VoiceID if the NPC voice is blank or the provider rejects it. Default: femaleadult02.',
+                'description' => 'Explicit female default VoiceID when an NPC has no spoken voice sample. Blank uses the provider default.',
             ],
         ];
     }
 
-    public function getFallbackVoiceForGender($connectorData, $gender): string
+    /**
+     * Returns the connector's explicit male or female default voice ID, or '' when it has none.
+     *
+     * Only default_male_voice_id and default_female_voice_id are read, and only when the value is
+     * non-blank text. Seeded fallback_male, fallback_female, numbers, and form descriptions are unused.
+     */
+    public function genderDefaultVoiceId($connectorData, ?string $gender): string
     {
-        $metadata = $this->applyForcedMetadataDefaults(
-            is_array($connectorData) ? ($connectorData['driver'] ?? '') : '',
-            $this->decodeMetadata(is_array($connectorData) ? ($connectorData['metadata'] ?? '{}') : '{}')
-        );
-
-        if ($this->isFemaleGender($gender)) {
-            return $this->resolveFallbackVoiceMetadata(
-                $metadata['fallback_female'] ?? null,
-                self::$sharedMetadataDefaultMap['fallback_female']
-            );
+        $normalizedGender = \Synth\Drivers\Tts\NpcVoiceFallback::knownGender($gender);
+        $key = match ($normalizedGender) {
+            'male' => 'default_male_voice_id',
+            'female' => 'default_female_voice_id',
+            default => null,
+        };
+        if ($key === null || !is_array($connectorData)) {
+            return '';
+        }
+        $metadata = $this->decodeMetadata($connectorData['metadata'] ?? '{}');
+        $value = $metadata[$key] ?? null;
+        if (!is_string($value) || trim($value) === '') {
+            return '';
         }
 
-        return $this->resolveFallbackVoiceMetadata(
-            $metadata['fallback_male'] ?? null,
-            self::$sharedMetadataDefaultMap['fallback_male']
+        return trim($value);
+    }
+
+    /**
+     * Tells whether this connector really speaks a game voice name without contacting the provider.
+     *
+     * For local audio.cpp PocketTTS connectors, true only when a readable 16-bit PCM WAV sample
+     * exists in a local voice directory. Remote or legacy connectors return false.
+     */
+    public function connectorSpeaksGameVoice($connectorData, string $voiceId, ?string $root = null): bool
+    {
+        $voiceId = trim($voiceId);
+        if ($voiceId === '' || !is_array($connectorData)) {
+            return false;
+        }
+        $driver = $this->normalizeDriver($connectorData['driver'] ?? '');
+        if ($driver === '') {
+            return false;
+        }
+        $metadata = array_filter(
+            $this->decodeMetadata($connectorData['metadata'] ?? '{}'),
+            fn (mixed $value): bool => !$this->isSchemaMetadataEntry($value)
         );
+        $name = (string) preg_replace('/\.wav$/i', '', $voiceId);
+        if ($name === '' || strpbrk($name, '/\\') !== false || $name[0] === '.' || preg_match('/[\x00-\x1f\x7f]/', $name) === 1) {
+            return false;
+        }
+        $serverRoot = $root !== null && $root !== '' ? rtrim($root, '/\\') : dirname(__DIR__, 3);
+
+        if ($driver === 'pockettts') {
+            require_once dirname(__DIR__, 3) . '/drivers/tts/TtsProviderRegistry.php';
+            \Synth\Drivers\Tts\TtsProviderRegistry::load('pockettts');
+            $endpoint = $this->resolveConnectorUrl($connectorData);
+            $apiFormat = is_scalar($metadata['api_format'] ?? null) ? trim(strval($metadata['api_format'])) : '';
+            try {
+                $isAudioCpp = function_exists('pockettts_is_audio_cpp') && pockettts_is_audio_cpp($endpoint, $apiFormat !== '' ? $apiFormat : null);
+            } catch (\InvalidArgumentException) {
+                return false;
+            }
+            $isLocal = $endpoint !== '' && function_exists('pockettts_is_local_endpoint') && pockettts_is_local_endpoint($endpoint);
+            if (!$isAudioCpp || !$isLocal) {
+                return false;
+            }
+
+            $dirs = [$serverRoot . '/data/voices'];
+            $configuredDirs = $metadata['voice_directories'] ?? [];
+            $extraEntries = is_string($configuredDirs) ? explode(',', $configuredDirs) : (is_array($configuredDirs) ? $configuredDirs : []);
+            foreach ($extraEntries as $entry) {
+                if (is_string($entry) && trim($entry) !== '') {
+                    $dirs[] = rtrim(trim($entry), '/\\');
+                }
+            }
+            $dirs[] = '/home/dwemer/pocket-tts/speakers';
+            $dirs[] = '/home/dwemer/audio.cpp/speakers';
+
+            foreach (array_unique($dirs) as $dir) {
+                $candidatePath = $dir . '/' . $name . '.wav';
+                if (function_exists('pockettts_valid_pcm16_wav') && pockettts_valid_pcm16_wav($candidatePath)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (in_array($driver, ['xtts-fastapi', 'chatterbox', 'omnivoice'], true)) {
+            $candidatePath = $serverRoot . '/data/voices/' . $name . '.wav';
+            if (is_file($candidatePath) && is_readable($candidatePath) && !is_link($candidatePath)) {
+                $info = \Synth\Managers\TtsStudio\VoiceSampleStore::wavInfo($candidatePath);
+                return is_array($info) && ($info['format'] ?? 0) === 1 && ($info['bits'] ?? 0) === 16 && ($info['data_bytes'] ?? 0) > 0;
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
+    public function getFallbackVoiceForGender($connectorData, $gender): string
+    {
+        $normalizedGender = \Synth\Drivers\Tts\NpcVoiceFallback::knownGender($gender) ?? 'male';
+
+        return $this->genderDefaultVoiceId($connectorData, $normalizedGender);
     }
 
     private function resolveFallbackVoiceMetadata($value, string $default): string
@@ -489,13 +615,25 @@ class TTSConnector
         return $this->resolveFallbackVoiceMetadata($metadata['fallback_' . $group] ?? null, '');
     }
 
-    public function resolveNpcVoiceForConnector(array $currentNpcData, $connectorData = null): array
+    public function resolveNpcVoiceForConnector(array $currentNpcData, $connectorData = null, ?string $root = null): array
     {
         $originalVoice = trim(strval($currentNpcData['voiceid'] ?? ''));
         $gender = strval($currentNpcData['gender'] ?? '');
-        $fallbackVoice = $this->getFallbackVoiceForRace($connectorData, strval($currentNpcData['race'] ?? ''), $gender)
-            ?: $this->getFallbackVoiceForGender($connectorData, $gender);
-        $resolvedVoice = $originalVoice !== '' ? $originalVoice : $fallbackVoice;
+        $defaultGender = \Synth\Drivers\Tts\NpcVoiceFallback::knownGender($gender) ?? 'male';
+        $raceCandidate = $this->getFallbackVoiceForRace($connectorData, strval($currentNpcData['race'] ?? ''), $gender);
+        $speaks = fn (string $candidate): bool => $this->connectorSpeaksGameVoice($connectorData, $candidate, $root);
+        $genderDefault = fn (?string $g): string => $this->genderDefaultVoiceId($connectorData, $g);
+
+        [$fallbackVoice] = \Synth\Drivers\Tts\NpcVoiceFallback::requestedVoice($speaks, $genderDefault, [
+            'voice_id' => '',
+            'fallback_voice_id' => $raceCandidate !== '' ? $raceCandidate : null,
+            'default_gender' => $defaultGender,
+        ]);
+        [$resolvedVoice] = \Synth\Drivers\Tts\NpcVoiceFallback::requestedVoice($speaks, $genderDefault, [
+            'voice_id' => $originalVoice,
+            'fallback_voice_id' => $raceCandidate !== '' ? $raceCandidate : null,
+            'default_gender' => $defaultGender,
+        ]);
 
         return [
             'original_voice' => $originalVoice,
@@ -580,10 +718,10 @@ class TTSConnector
         }
 
         $driver = $connectorData['driver'] ?? '';
-        $metadata = $this->decodeMetadata($connectorData['metadata'] ?? '{}');
-        if ($this->isSchemaSeedRow($connectorData)) {
-            $metadata = [];
-        }
+        $metadata = array_filter(
+            $this->decodeMetadata($connectorData['metadata'] ?? '{}'),
+            fn (mixed $value): bool => !$this->isSchemaMetadataEntry($value)
+        );
 
         return trim(strval($this->normalizeUrlForDriver($driver, $connectorData['url'] ?? null, $metadata) ?? ''));
     }
@@ -605,7 +743,7 @@ class TTSConnector
 
         $metadata = $this->decodeMetadata($row['metadata'] ?? '{}');
         foreach ($metadata as $value) {
-            if (is_array($value) && (isset($value['type']) || isset($value['values']) || isset($value['description']))) {
+            if ($this->isSchemaMetadataEntry($value)) {
                 return true;
             }
         }
@@ -742,9 +880,6 @@ class TTSConnector
         $settings['provider_key'] = $providerKey;
 
         $metadata = $this->decodeMetadata($currentTTSData['metadata'] ?? '{}');
-        if ($this->isSchemaSeedRow($currentTTSData)) {
-            $metadata = [];
-        }
         $metadata = $this->applyForcedMetadataDefaults(
             $driver,
             $this->stripVoiceMetadataForDriver($driver, $metadata)

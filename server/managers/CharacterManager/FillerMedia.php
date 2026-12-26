@@ -23,9 +23,17 @@ final class FillerMedia
     {
         $euidSuffix = function_exists('posix_geteuid') ? '-' . posix_geteuid() : '';
         $dir = sys_get_temp_dir().'/synth-filler-'.hash('sha256', __DIR__).$euidSuffix;
-        if (!is_dir($dir)) @mkdir($dir, 0700);
+        if (!is_dir($dir)) {
+            error_clear_last();
+            if (!@mkdir($dir, 0700) && !is_dir($dir)) {
+                $ioError = error_get_last()['message'] ?? 'mkdir failed';
+                throw new \RuntimeException('Filler directory creation failed: ' . $ioError);
+            }
+        }
         if (is_link($dir) || !is_dir($dir) || (function_exists('posix_geteuid') && fileowner($dir) !== posix_geteuid())
-            || (PHP_OS_FAMILY !== 'Windows' && (fileperms($dir) & 0777) !== 0700)) throw new \RuntimeException();
+            || (PHP_OS_FAMILY !== 'Windows' && (fileperms($dir) & 0777) !== 0700)) {
+            throw new \RuntimeException('Filler directory failed ownership or permission check (0700 required)');
+        }
         return $dir.'/'.hash('sha256', $key);
     }
 
@@ -107,22 +115,64 @@ final class FillerMedia
             $data = json_encode(compact('expires', 'ticket'), JSON_THROW_ON_ERROR);
             if (strlen($data) > 4096) return null;
             $path = self::path(hash('sha256', $wire));
-            $file = @fopen($path, 'xb');
-            if (!$file) return null;
-            $published = false;
-            try {
-                if (flock($file, LOCK_EX | LOCK_NB) && fwrite($file, $data) === strlen($data) && fflush($file)) {
-                    $published = true;
-                    return new self($path);
-                }
-            } finally {
-                if (!$published) @unlink($path);
-                fclose($file);
+            if (self::publishTicket($path, $data)) {
+                return new self($path);
             }
         } catch (\Throwable $failure) {
-            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'FillerMedia', 'Filler offer failed: ' . $failure::class);
+            $detail = trim($failure->getMessage());
+            \Synth\Lib\Logger::log(
+                \Synth\Lib\Logger::WARN,
+                'FillerMedia',
+                'Filler offer failed: ' . $failure::class . ($detail !== '' ? ': ' . $detail : '')
+            );
         }
         return null;
+    }
+
+    private static function publishTicket(string $path, string $data): bool
+    {
+        error_clear_last();
+        $file = @fopen($path, 'xb');
+        if (!$file) {
+            $ioError = error_get_last()['message'] ?? 'unable to create ticket file';
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'FillerMedia', 'Filler offer fopen failed: ' . $ioError);
+            return false;
+        }
+        $published = false;
+        try {
+            $published = self::writeLockedTicket($file, $data);
+            return $published;
+        } finally {
+            if (!$published) {
+                @unlink($path);
+            }
+            fclose($file);
+        }
+    }
+
+    /** @param resource $file */
+    private static function writeLockedTicket($file, string $data): bool
+    {
+        error_clear_last();
+        if (!@flock($file, LOCK_EX | LOCK_NB)) {
+            $ioError = error_get_last()['message'] ?? 'could not acquire exclusive lock';
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'FillerMedia', 'Filler offer flock failed: ' . $ioError);
+            return false;
+        }
+        error_clear_last();
+        $written = @fwrite($file, $data);
+        if ($written !== strlen($data)) {
+            $ioError = error_get_last()['message'] ?? ('short write (' . ($written === false ? 'false' : $written) . '/' . strlen($data) . ' bytes)');
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'FillerMedia', 'Filler offer fwrite failed: ' . $ioError);
+            return false;
+        }
+        error_clear_last();
+        if (!@fflush($file)) {
+            $ioError = error_get_last()['message'] ?? 'flush returned false';
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'FillerMedia', 'Filler offer fflush failed: ' . $ioError);
+            return false;
+        }
+        return true;
     }
 
     // A repeated close must never revoke another offer for the same wire request.

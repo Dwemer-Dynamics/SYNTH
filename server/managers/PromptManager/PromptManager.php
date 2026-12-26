@@ -10,10 +10,131 @@ require_once dirname(__DIR__, 2).'/managers/CharacterManager/Native/synth_biogra
 // Pure prompt assembly from the NPC profile, bounded context and the player's text.
 final class PromptManager
 {
+    public const COMMAND_PROMPT_STATE_KEY = 'SYNTH_COMMAND_PROMPT_RENDER_STATE';
+
     // Authored expertise is part of the background; skills are only the actor's captured SPECIAL values.
     private const PROFILE_FIELDS = ['prompt_head' => 'Prompt head', 'core' => 'Short description', 'npc_static_bio' => 'Background',
         'appearance' => 'Appearance', 'personality' => 'Personality', 'occupation' => 'Occupation', 'speechstyle' => 'Speech style',
         'goals' => 'Goals'];
+
+    /** @var array{rendered: bool, text: string, hash: string} */
+    private array $lastCommandPromptState = ['rendered' => false, 'text' => '', 'hash' => ''];
+
+    /**
+     * Wraps active general-instruction / COMMAND_PROMPT text in the general_instructions section, or '' when blank.
+     */
+    public static function commandPromptSection(string $commandPrompt): string
+    {
+        $trimmed = trim($commandPrompt);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        return "<general_instructions>\n{$trimmed}\n</general_instructions>";
+    }
+
+    /**
+     * Records explicit COMMAND_PROMPT render state for the exact command text rendered into the prompt.
+     *
+     * @return array{rendered: bool, text: string, hash: string}
+     */
+    public static function markCommandPromptRendered(string $commandPrompt): array
+    {
+        $trimmed = trim($commandPrompt);
+        if ($trimmed === '') {
+            self::clearCommandPromptRenderState();
+            return ['rendered' => false, 'text' => '', 'hash' => ''];
+        }
+        $state = [
+            'rendered' => true,
+            'text' => $trimmed,
+            'hash' => hash('sha256', $trimmed),
+        ];
+        if (class_exists(\Synth\Bootstrap::class, false)) {
+            \Synth\Bootstrap::set(self::COMMAND_PROMPT_STATE_KEY, $state);
+        }
+
+        return $state;
+    }
+
+    /** Clears any recorded COMMAND_PROMPT render state so subsequent turns never reuse stale state. */
+    public static function clearCommandPromptRenderState(): void
+    {
+        if (class_exists(\Synth\Bootstrap::class, false)) {
+            \Synth\Bootstrap::forget(self::COMMAND_PROMPT_STATE_KEY);
+        }
+    }
+
+    /**
+     * Returns the current explicit COMMAND_PROMPT render state.
+     *
+     * @return array{rendered: bool, text: string, hash: string}
+     */
+    public static function commandPromptRenderState(): array
+    {
+        $raw = class_exists(\Synth\Bootstrap::class, false)
+            ? \Synth\Bootstrap::config(self::COMMAND_PROMPT_STATE_KEY)
+            : null;
+        if (is_array($raw)
+            && ($raw['rendered'] ?? false) === true
+            && is_string($raw['text'] ?? null) && $raw['text'] !== ''
+            && is_string($raw['hash'] ?? null) && $raw['hash'] !== '') {
+            return [
+                'rendered' => true,
+                'text' => $raw['text'],
+                'hash' => $raw['hash'],
+            ];
+        }
+
+        return ['rendered' => false, 'text' => '', 'hash' => ''];
+    }
+
+    /**
+     * Returns active COMMAND_PROMPT text that still needs to be appended, or '' only when the exact
+     * same active command text was already explicitly rendered into the current prompt messages.
+     *
+     * Never skips by section heading alone, so a repeated or updated prompt never drops current command text.
+     *
+     * @param array<int, array<string, mixed>>|null $messages
+     */
+    public static function pendingCommandPrompt(string $activeCommandPrompt, ?array $messages = null): string
+    {
+        $trimmed = trim($activeCommandPrompt);
+        if ($trimmed === '') {
+            return '';
+        }
+        $state = self::commandPromptRenderState();
+        if (!$state['rendered'] || !hash_equals($state['hash'], hash('sha256', $trimmed))) {
+            return $activeCommandPrompt;
+        }
+        if ($messages !== null) {
+            $presentInSystem = false;
+            foreach ($messages as $message) {
+                if (is_array($message)
+                    && ($message['role'] ?? null) === 'system'
+                    && is_string($message['content'] ?? null)
+                    && str_contains($message['content'], $state['text'])) {
+                    $presentInSystem = true;
+                    break;
+                }
+            }
+            if (!$presentInSystem) {
+                return $activeCommandPrompt;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Returns the explicit COMMAND_PROMPT render state produced by the last messages() call on this instance.
+     *
+     * @return array{rendered: bool, text: string, hash: string}
+     */
+    public function lastCommandPromptState(): array
+    {
+        return $this->lastCommandPromptState;
+    }
 
     // $knowledge is the turn's already rendered and bounded World Knowledge block, framed as in ordinary dialogue.
     // $questKnowledge is the already rendered, 8 KiB-bounded <quest_knowledge> block for this NPC.
@@ -22,7 +143,7 @@ final class PromptManager
     // the 1 KiB-bounded <recent_reads> titles the player read with this NPC nearby.
     public function messages(PlacedCharacter $character, array $situation, array $history, string $text, string $skills = '',
         string $knowledge = '', string $questKnowledge = '', string $latestDiary = '', string $noteKnowledge = '',
-        string $sceneNotes = ''): array
+        string $sceneNotes = '', string $commandPrompt = ''): array
     {
         $system = "You are {$character->displayName()} in Fallout 4. Reply in character with the character's utterance only, no narration, actions or markup. Respect nonverbal speech restrictions.";
         foreach (self::PROFILE_FIELDS as $field => $label) {
@@ -38,6 +159,14 @@ final class PromptManager
         if ($skills !== '') $system .= "\n".$skills;
         if ($knowledge !== '') $system .= "\n<fallout_context>\n<knowledge>\n".$knowledge."\n</knowledge>\n</fallout_context>";
         $system .= $sceneNotes;
+        $generalInstructions = self::commandPromptSection($commandPrompt);
+        if ($generalInstructions !== '') {
+            $system .= "\n" . $generalInstructions;
+            $this->lastCommandPromptState = self::markCommandPromptRendered($commandPrompt);
+        } else {
+            self::clearCommandPromptRenderState();
+            $this->lastCommandPromptState = ['rendered' => false, 'text' => '', 'hash' => ''];
+        }
         $situation = json_encode($situation, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         $formattedHistory = array_map(self::normalizeHistoryEntry(...), $history);
         return [['role' => 'system', 'content' => $system."\nSituation: ".$situation], ...$formattedHistory,
