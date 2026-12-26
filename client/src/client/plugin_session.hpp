@@ -293,7 +293,15 @@ public:
                       .notify_wake_changed = [this](std::uint16_t port) { on_notify_wake(port); },
                       .rpc_game_changed = [this](const std::string& token) { on_rpc_game(token); },
                       .spectator_changed = [this](std::uint64_t generation, std::optional<protocol_native::SpectatorGrant> grant) {
+                          const std::uint64_t next_rev = (grant && grant->revision > 0) ? grant->revision : 0;
                           spectator_.grant(generation, std::move(grant));
+                          bool withdraw = false;
+                          {
+                              std::scoped_lock lock{recent_owner_mutex_};
+                              if (last_spectator_applied_ != 0 && next_rev != last_spectator_applied_) withdraw = true;
+                              last_spectator_applied_ = next_rev;
+                          }
+                          if (withdraw) rotate_recent_owner(true);
                       },
                       .capabilities_max_changed = [this](std::size_t limit) {
                           ContextPublication::remember_capabilities_max(configuration_.server.base_url, limit);
@@ -311,6 +319,7 @@ public:
                       .acknowledgements_due = [this] { schedule_acknowledgement_flush(); },
                   }},
           cancellation_{generation},
+          recent_owner_{std::in_place, cancellation_.token()},
           network_({tasks::LaneConfig{"network", configuration_.limits.max_pending_requests, 1, 3}},
                    3, [] { return tasks::TaskLanes::Clock::now(); }, 1),
           quest_events_{generation},
@@ -885,6 +894,14 @@ public:
             }) == tasks::SubmitResult::accepted;
     }
 
+    // Lifetime token for ChatPanel::addRecent(): bound to the session/Spectator epoch rather than
+    // dialogue_.current_turn() so displayed lines survive across player turns and menu pauses, while
+    // still clearing on session end, hard_halt(), or a Spectator policy revision withdrawal.
+    [[nodiscard]] core::CancellationToken recent_context_token() const noexcept {
+        std::scoped_lock lock{recent_owner_mutex_};
+        return recent_owner_ ? recent_owner_->token() : core::CancellationToken{};
+    }
+
     // Create Character (menu_creator.hpp): offered while this flat session answers game RPC character.spawn.
     [[nodiscard]] bool character_creator_allowed() const {
         return rpc_spawn_offered_.load(std::memory_order_acquire) && !terminal_.load() && !halting_.load();
@@ -892,6 +909,7 @@ public:
 
     // One Create Character request on the network lane, for the opening's acknowledged load. The page's payload must be one
     // JSON object; the server checks everything else. publish gets the HTTP status (0: not delivered) and body.
+    // Uses diary_receipt() so requests remain valid while SYNTHPause pauses dialogue.
     [[nodiscard]] bool creator_request(std::string ticket, const std::string& operation, const std::string& payload,
                                        std::function<void(int, std::string)> publish) {
         const auto token = cancellation_.token();
@@ -1099,8 +1117,6 @@ public:
     [[nodiscard]] bool queue_menu_portrait(std::shared_ptr<MenuPortraits<SynthClient::ContextReceipt>::Work> work) {
         const auto token = work->cancellation.token();
         if (!portrait_work_.expired() || menu_portrait_receipt(token) != work->receipt) return false;
-        for (const auto& lane : network_.health().lanes)
-            if (lane.pending_background || lane.pending_current_turn) return false;
         const bool accepted = network_.try_submit("network", tasks::TaskClass::background, work->deadline, token,
             [this, work, token](const core::CancellationToken&) {
                 work->run([&] { return menu_portrait_receipt(token); },
@@ -1622,6 +1638,8 @@ public:
     void hard_halt() noexcept {
         cancel_auto_portrait("hard_halt");
         clear_pre_reply_voice_holds();
+        rotate_recent_owner(false);
+        ChatPanel::get().clearRecent(cancellation_.token().generation().value());
         terminal_.store(true, std::memory_order_release);
         attention_.clear();
         observations_.clear_enemy_awareness();
@@ -2611,6 +2629,15 @@ public:
         pump_auto_portrait(generation, runtime);
         // The Spectator barrier: a newer policy revision withdraws stale replies before speech and actions run this frame.
         spectator_.pump();
+        if (const auto ack = spectator_.acknowledged()) {
+            bool withdraw = false;
+            {
+                std::scoped_lock lock{recent_owner_mutex_};
+                if (last_spectator_applied_ != 0 && ack->applied > last_spectator_applied_) withdraw = true;
+                last_spectator_applied_ = ack->applied;
+            }
+            if (withdraw) rotate_recent_owner(true);
+        }
         speech_.pump(generation, runtime, menu_open_.load(std::memory_order_acquire));
         narrator_.pump(generation);
         if (rechat_.pump_prefetched()) return;
@@ -3662,32 +3689,45 @@ public:
                                              const integration::PromptTarget* retained = nullptr,
                                              VisualCapture::IsolatedFrame isolated = {}, bool crosshair_portrait = false) {
         if (interaction_mode != "place_describe") cancel_auto_portrait("manual_vision");
-        if (interaction_mode == "npc_portrait") portraits_.captured(core::SnapshotClock::now());
-        return vision_.submit(std::move(snapshot), std::move(interaction_mode),
-            [this, retained, crosshair_portrait](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
-                // Keep the crosshair's original eligibility rules without applying menu dialogue cooldowns.
-                if (crosshair_portrait) {
-                    if (!retained || retained->session.is_cancelled() ||
-                        retained->session.generation() != current.generation()) return std::nullopt;
-                    for (const auto& actor : current.actors()) {
-                        if (!retained->matches(actor) || !targeting::dialogue_actor_available(actor)) continue;
-                        if ((!retained->runtime_id.empty() &&
-                             retained->runtime_id != core::runtime_actor_store().id_for(actor.form_id())) ||
-                            targeting::distance(current.player_pose().position(), actor.position()) >
-                                targeting::SelectionBounds{}.maximum_distance) return std::nullopt;
-                        return identity(actor);
+        const bool is_npc_portrait = interaction_mode == "npc_portrait";
+        if (is_npc_portrait) portraits_.captured(core::SnapshotClock::now());
+        std::optional<protocol_native::Identity> captured_subject;
+        const bool submitted = vision_.submit(std::move(snapshot), std::move(interaction_mode),
+            [this, retained, crosshair_portrait, &captured_subject](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
+                auto resolve = [&]() -> std::optional<protocol_native::Identity> {
+                    // Keep the crosshair's original eligibility rules without applying menu dialogue cooldowns.
+                    if (crosshair_portrait) {
+                        if (!retained || retained->session.is_cancelled() ||
+                            retained->session.generation() != current.generation()) return std::nullopt;
+                        for (const auto& actor : current.actors()) {
+                            if (!retained->matches(actor) || !targeting::dialogue_actor_available(actor)) continue;
+                            if ((!retained->runtime_id.empty() &&
+                                 retained->runtime_id != core::runtime_actor_store().id_for(actor.form_id())) ||
+                                targeting::distance(current.player_pose().position(), actor.position()) >
+                                    targeting::SelectionBounds{}.maximum_distance) return std::nullopt;
+                            return identity(actor);
+                        }
+                        return std::nullopt;
                     }
+                    if (retained) {
+                        if (auto target = dialogue_.selected_target(current, false, retained)) return identity(*target);
+                        return std::nullopt;
+                    }
+                    if (auto target = PlayerDialogue::pointed_subject(current)) return identity(*target);
                     return std::nullopt;
-                }
-                if (retained) {
-                    if (auto target = dialogue_.selected_target(current, false, retained)) return identity(*target);
-                    return std::nullopt;
-                }
-                if (auto target = PlayerDialogue::pointed_subject(current)) return identity(*target);
-                return std::nullopt;
+                };
+                captured_subject = resolve();
+                return captured_subject;
             },
             [this](std::string actor) { return begin_player_turn(std::move(actor), false, actions::confirm::Interrupt::new_line); },
             {}, nullptr, std::move(isolated));
+        if (submitted && is_npc_portrait && captured_subject && !captured_subject->playthrough_id.empty() &&
+            !captured_subject->origin_plugin.empty() && !captured_subject->form_id.empty()) {
+            const auto key = captured_subject->playthrough_id + "|" + captured_subject->origin_plugin + "|" +
+                             captured_subject->form_id;
+            portraits_.on_managed(key, client_.runtime_session_id(), "manual", core::SnapshotClock::now());
+        }
+        return submitted;
     }
 
     // Flat Settings can withdraw consent while an availability check or upload is queued.
@@ -3702,9 +3742,10 @@ public:
             const auto key = auto_portrait_pending_->key;
             const auto name = auto_portrait_pending_->actor_name;
             const auto form = auto_portrait_pending_->actor.form;
+            const bool was_refresh = auto_portrait_pending_->refresh;
             auto_isolated_portrait_.reset();
             auto_portrait_pending_.reset();
-            portraits_.finish_render(key, false, {}, core::SnapshotClock::now(), true);
+            portraits_.finish_render(key, false, {}, core::SnapshotClock::now(), true, was_refresh);
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
             REX::INFO("SYNTH AutoPortraits: cancelled Afterglow headshot for {} (ref={:08X} reason={})",
                 name, form, reason ? reason : "cancelled");
@@ -3821,18 +3862,22 @@ public:
             if (auto_isolated_portrait_.begin(candidate->actor.form, candidate->actor.base,
                                               candidate->refresh ? 1U : 0U)) {
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
-                REX::INFO("SYNTH AutoPortraits: starting Afterglow render for {} (ref={:08X} base={:08X} refresh={})",
-                    label, candidate->actor.form, candidate->actor.base, candidate->refresh);
+                REX::INFO("SYNTH AutoPortraits: starting Afterglow render for {} (ref={:08X} base={:08X} refresh={} gen={})",
+                    label, candidate->actor.form, candidate->actor.base, candidate->refresh,
+                    auto_isolated_portrait_.last_request_generation());
 #endif
                 auto_portrait_pending_ = PendingAutoPortrait{
                     candidate->key, label, candidate->actor, snapshot,
-                    cancellation_.token().generation().value(), now + std::chrono::seconds{25}, {}, {}};
+                    cancellation_.token().generation().value(), now + std::chrono::seconds{30},
+                    candidate->refresh, {}, {}};
             } else {
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
-                REX::WARN("SYNTH AutoPortraits: Afterglow begin() rejected for {} (ref={:08X} base={:08X})",
-                    label, candidate->actor.form, candidate->actor.base);
+                REX::WARN("SYNTH AutoPortraits: Afterglow begin() rejected for {} (ref={:08X} base={:08X} detail={} gen={})",
+                    label, candidate->actor.form, candidate->actor.base,
+                    auto_isolated_portrait_.last_poll_detail(),
+                    auto_isolated_portrait_.last_observed_generation());
 #endif
-                portraits_.finish_render(candidate->key, false, {}, now);
+                portraits_.finish_render(candidate->key, false, {}, now, false, candidate->refresh);
             }
         }
     }
@@ -4438,6 +4483,9 @@ private:
     transport::NotifyChannel notify_channel_{notify_transport_, client_.wake_signal(),
         [this](std::string_view message) { push_notification(std::string{message}); }};
     core::CancellationSource cancellation_;
+    mutable std::mutex recent_owner_mutex_;
+    std::optional<core::CancellationSource> recent_owner_;
+    std::uint64_t last_spectator_applied_{};
     // Game thread only. Only individually addressed, admitted player text and voice turns update this.
     std::optional<NpcEditorTarget> last_addressed_;
     std::atomic_size_t profileWrites_{};
@@ -4664,6 +4712,18 @@ private:
 #endif
     }
 
+    void rotate_recent_owner(bool recreate) noexcept {
+        std::scoped_lock lock{recent_owner_mutex_};
+        if (recent_owner_) recent_owner_->cancel();
+        recent_owner_.reset();
+        if (recreate && !terminal_.load(std::memory_order_acquire) &&
+            !halting_.load(std::memory_order_acquire) && !cancellation_.is_cancelled()) {
+            try {
+                recent_owner_.emplace(cancellation_.token());
+            } catch (...) {}
+        }
+    }
+
     // Game-thread Afterglow pump for automatic NPC portraits (never takes raw window screenshots).
     void pump_auto_portrait(std::uint64_t generation, runtime::IFalloutRuntime& runtime) noexcept {
         if (!auto_portrait_pending_) return;
@@ -4672,20 +4732,32 @@ private:
             const auto key = auto_portrait_pending_->key;
             const auto name = auto_portrait_pending_->actor_name;
             const auto form = auto_portrait_pending_->actor.form;
+            const bool was_refresh = auto_portrait_pending_->refresh;
+            const auto* detail = auto_isolated_portrait_.last_poll_detail();
+            const auto polls = auto_isolated_portrait_.poll_count();
+            const auto elapsed_ms = auto_isolated_portrait_.last_elapsed_ms();
+            const auto req_gen = auto_isolated_portrait_.last_request_generation();
+            const auto cur_gen = auto_isolated_portrait_.last_observed_generation();
             auto_isolated_portrait_.reset();
             auto_portrait_pending_.reset();
-            portraits_.finish_render(key, succeeded, {}, now, retry_without_penalty);
+            portraits_.finish_render(key, succeeded, {}, now, retry_without_penalty, was_refresh);
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
             if (succeeded) {
-                REX::INFO("SYNTH AutoPortraits: uploaded isolated headshot for {} (ref={:08X})", name, form);
+                REX::INFO("SYNTH AutoPortraits: uploaded isolated headshot for {} (ref={:08X} polls={} elapsed_ms={})",
+                    name, form, polls, elapsed_ms);
             } else if (reason && *reason) {
-                REX::WARN("SYNTH AutoPortraits: aborted Afterglow headshot for {} (ref={:08X} reason={})",
-                    name, form, reason);
+                REX::WARN("SYNTH AutoPortraits: aborted Afterglow headshot for {} (ref={:08X} reason={} detail={} polls={} elapsed_ms={} req_gen={} cur_gen={} refresh={})",
+                    name, form, reason, detail, polls, elapsed_ms, req_gen, cur_gen, was_refresh);
             }
 #else
             (void)name;
             (void)form;
             (void)reason;
+            (void)detail;
+            (void)polls;
+            (void)elapsed_ms;
+            (void)req_gen;
+            (void)cur_gen;
 #endif
         };
         if (terminal_.load(std::memory_order_acquire) || halting_.load(std::memory_order_acquire) ||
@@ -4725,8 +4797,9 @@ private:
                     return;
                 }
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
-                REX::INFO("SYNTH AutoPortraits: Afterglow render ready for {} (ref={:08X}), encoding...",
-                    auto_portrait_pending_->actor_name, auto_portrait_pending_->actor.form);
+                REX::INFO("SYNTH AutoPortraits: Afterglow render ready for {} (ref={:08X} polls={} elapsed_ms={}), encoding...",
+                    auto_portrait_pending_->actor_name, auto_portrait_pending_->actor.form,
+                    auto_isolated_portrait_.poll_count(), auto_isolated_portrait_.last_elapsed_ms());
 #endif
                 auto_portrait_pending_->encoded = encode_isolated_portrait(
                     std::move(pixels), dialogue_.background_turn(), auto_portrait_pending_->deadline);
@@ -4826,6 +4899,7 @@ private:
         Snapshot snapshot;
         std::uint64_t generation{};
         core::SnapshotClock::time_point deadline{};
+        bool refresh{};
         std::optional<core::SnapshotClock::time_point> paused_since{};
         std::future<std::shared_ptr<const media_capture::CapturedImage>> encoded;
     };

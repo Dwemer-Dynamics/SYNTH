@@ -42,6 +42,7 @@
 #include "features/bgl/BglMerchantRestock.h"
 #include "features/bgl/BglPositions.h"
 #include "features/books/PhysicalDiaries.h"
+#include "features/chat/ChatPanel.h"
 #include "features/diary/DiaryAudioPlayer.h"
 #include "features/saves/RollbackPrompt.h"
 #include "features/settings/NativeProfiles.h"
@@ -4802,10 +4803,10 @@ void test_p7b_menu_pause_and_afterglow() {
 
 #if defined(_WIN32)
     // 3. IsolatedPortrait multi-chunk AssetPipe draining: up to 12 polls within 3ms budget per frame,
-    //    early exit on ready/failed/stale, and 20s default timeout.
+    //    early exit on ready/failed/stale, and 25s default timeout.
     {
         using IP = client::IsolatedPortrait;
-        static_assert(IP::default_timeout_ms == 20000);
+        static_assert(IP::default_timeout_ms == 25000);
         static_assert(IP::default_max_polls_per_frame == 12);
         static_assert(IP::default_poll_budget == 3ms);
 
@@ -4852,6 +4853,142 @@ void test_p7b_menu_pause_and_afterglow() {
 #endif
 }
 
+void test_p8_recent_context_and_afterglow() {
+    using namespace synth;
+
+    // 1. Recent Context persistence across player turns: lines bound to a session/Spectator recent-context
+    //    token MUST survive cancellation of per-turn dialogue tokens (begin_player_turn()), while still
+    //    clearing on Spectator/session withdrawal, explicit removal, or save load / generation change.
+    {
+        auto& panel = ChatPanel::get();
+        const auto gen1 = RuntimeGeneration::initial();
+        const auto gen2 = RuntimeGeneration::from_value(gen1.value() + 1);
+        panel.bind(gen1.value());
+
+        core::CancellationSource session{gen1};
+        core::CancellationSource recent_owner{session.token()};
+        core::CancellationSource turn1{session.token()};
+        core::CancellationSource turn2{session.token()};
+
+        // Turn 1 NPC line added with session/Spectator recent_owner (NOT turn1).
+        panel.addRecent(gen1.value(), false, "Piper", "Watch your step out here.", recent_owner.token());
+        {
+            const auto lines = panel.recent(gen1.value());
+            CHECK(lines[0] && lines[0]->speaker == "Piper" && lines[0]->text == "Watch your step out here.");
+            CHECK(!lines[1]);
+        }
+
+        // Player starts Turn 2 -> Turn 1's dialogue token is cancelled! Turn 1's line MUST stay visible.
+        turn1.cancel();
+        {
+            const auto lines = panel.recent(gen1.value());
+            CHECK(lines[0] && lines[0]->speaker == "Piper" && lines[0]->text == "Watch your step out here.");
+            CHECK(!lines[1]);
+        }
+
+        // Turn 2 NPC line added, then Turn 2 is cancelled for Turn 3 -> BOTH lines remain (newest first).
+        panel.addRecent(gen1.value(), false, "Nick Valentine", "Looks like trouble ahead.", recent_owner.token());
+        turn2.cancel();
+        {
+            const auto lines = panel.recent(gen1.value());
+            CHECK(lines[0] && lines[0]->speaker == "Nick Valentine");
+            CHECK(lines[1] && lines[1]->speaker == "Piper");
+            CHECK(!lines[2]);
+        }
+
+        // Explicit per-line removal removes only the targeted line.
+        panel.removeRecent(gen1.value(), "Piper", "Watch your step out here.", 0);
+        {
+            const auto lines = panel.recent(gen1.value());
+            CHECK(lines[0] && lines[0]->speaker == "Nick Valentine");
+            CHECK(!lines[1]);
+        }
+
+        // Spectator policy withdrawal (or hard_halt) cancels recent_owner -> immediately hides prior lines,
+        // while a fresh Spectator-epoch owner admits new lines cleanly.
+        recent_owner.cancel();
+        {
+            const auto lines = panel.recent(gen1.value());
+            CHECK(!lines[0]);
+        }
+        core::CancellationSource recent_owner_2{session.token()};
+        panel.addRecent(gen1.value(), false, "Codsworth", "Fresh cup of tea, mum?", recent_owner_2.token());
+        {
+            const auto lines = panel.recent(gen1.value());
+            CHECK(lines[0] && lines[0]->speaker == "Codsworth");
+            CHECK(!lines[1]);
+        }
+
+        // Save load / generation change clears Recent Context cleanly.
+        panel.bind(gen2.value());
+        CHECK(!panel.recent(gen2.value())[0]);
+        CHECK(!panel.recent(gen1.value())[0]);
+        panel.bind(0);
+    }
+
+    // 2. AutoPortraits manual refresh surviving stale abort (retry_without_penalty + was_refresh = true).
+    {
+        client::AutoPortraits portraits;
+        const auto t0 = SnapshotClock::now();
+        portraits.enable(true, t0);
+        core::CancellationSource session{RuntimeGeneration::initial()};
+        core::WorldState world{"Sanctuary Hills", "SanctuaryExt", "Commonwealth", "Clear", false, 100};
+        const core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:p8"};
+        const core::ActorSnapshot marcy{
+            0x0001A4DAU, "Marcy Long", {300, 0, 0}, "Fallout4.esm", "save:p8", true, false, false, false, false, 10,
+            "HumanRace", "female", "FemaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "normal", false, 0.0, false, false, false, std::nullopt, 0x00019FDCU, "Fallout4.esm"};
+        const core::RuntimeSnapshot snap{
+            core::Game::fallout4, RuntimeVariant::flat, session.token().generation(), 1, t0,
+            WorldPose{{0, 0, 0}, UnitVector3::from({1, 0, 0}), UnitVector3::from({0, 0, 1})},
+            std::nullopt, std::nullopt, std::nullopt, player, {marcy}, 100, world};
+
+        const auto marcy_key = client::AutoPortraits::actor_key(marcy);
+        portraits.on_managed(marcy_key, "sess-1", "img-old", t0);
+        portraits.request_refresh(marcy_key, t0);
+
+        const auto first = portraits.next_render_candidate(snap, t0 + 2s, session.token(), true);
+        CHECK(first && first->refresh && first->actor.form == 0x0001A4DAU);
+
+        // Stale abort on a refresh candidate must re-queue it after 3s instead of dropping it forever.
+        portraits.finish_render(first->key, false, {}, t0 + 2s, true, true);
+        CHECK(!portraits.next_render_candidate(snap, t0 + 3s, session.token(), true).has_value());
+        const auto retried = portraits.next_render_candidate(snap, t0 + 6s, session.token(), true);
+        CHECK(retried && retried->refresh && retried->actor.form == 0x0001A4DAU);
+        portraits.finish_render(retried->key, true, "img-new", t0 + 6s, false, true);
+        CHECK(portraits.image_for(marcy_key) == "img-new");
+    }
+
+#if defined(_WIN32)
+    // 3. IsolatedPortrait poll failure diagnostics distinguish every stale/failed cause.
+    {
+        using IP = client::IsolatedPortrait;
+        const auto c1 = IP::classify_poll(false, 1, 1, false, IP::Result::pending, true);
+        CHECK(c1.state == IP::State::stale && std::string_view{c1.detail} == "no_ticket");
+        const auto c2 = IP::classify_poll(true, 5, 6, false, IP::Result::pending, true);
+        CHECK(c2.state == IP::State::stale && std::string_view{c2.detail} == "gen_changed");
+        const auto c3 = IP::classify_poll(true, 5, 5, true, IP::Result::pending, true);
+        CHECK(c3.state == IP::State::failed && std::string_view{c3.detail} == "client_timeout");
+        const auto c4 = IP::classify_poll(true, 5, 5, true, IP::Result::pending, false);
+        CHECK(c4.state == IP::State::stale && std::string_view{c4.detail} == "client_timeout_not_current");
+        const auto c5 = IP::classify_poll(true, 5, 5, false, IP::Result::cancelled, true, true);
+        CHECK(c5.state == IP::State::stale && std::string_view{c5.detail} == "api_cancelled_gen");
+        const auto c6 = IP::classify_poll(true, 5, 5, false, IP::Result::cancelled, false, false);
+        CHECK(c6.state == IP::State::stale && std::string_view{c6.detail} == "api_cancelled_not_current");
+        const auto c7 = IP::classify_poll(true, 5, 5, false, IP::Result::cancelled, true, false);
+        CHECK(c7.state == IP::State::stale && std::string_view{c7.detail} == "api_cancelled_other");
+        const auto c8 = IP::classify_poll(true, 5, 5, false, IP::Result::failed, true, false);
+        CHECK(c8.state == IP::State::failed && std::string_view{c8.detail} == "api_failed");
+        const auto c9 = IP::classify_poll(true, 5, 5, false, IP::Result::failed, false, false);
+        CHECK(c9.state == IP::State::stale && std::string_view{c9.detail} == "api_failed_not_current");
+        const auto c10 = IP::classify_poll(true, 5, 5, false, IP::Result::invalid, true, false);
+        CHECK(c10.state == IP::State::stale && std::string_view{c10.detail} == "api_invalid");
+        const auto c11 = IP::classify_poll(true, 5, 5, false, IP::Result::ready, true, false);
+        CHECK(c11.state == IP::State::ready && std::string_view{c11.detail} == "ready");
+    }
+#endif
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -4884,6 +5021,7 @@ int main() {
         test_p5_convo_portraits_and_guards();
         test_p6_client_dialogue_parity();
         test_p7b_menu_pause_and_afterglow();
+        test_p8_recent_context_and_afterglow();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

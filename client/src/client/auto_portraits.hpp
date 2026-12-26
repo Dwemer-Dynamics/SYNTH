@@ -380,7 +380,8 @@ public:
     // When retry_without_penalty is true (e.g. a menu transition invalidated Afterglow's generation
     // mid-render), do not consume one of MAX_ATTEMPTS and retry promptly once gameplay resumes.
     void finish_render(const std::string& key, bool succeeded, std::string image_id = {},
-                       Clock::time_point now = Clock::now(), bool retry_without_penalty = false) {
+                       Clock::time_point now = Clock::now(), bool retry_without_penalty = false,
+                       bool was_refresh = false) {
         std::scoped_lock lock{mutex_};
         if (succeeded) {
             next_automatic_ = now + AUTOMATIC_PAUSE;
@@ -391,6 +392,11 @@ public:
             next_automatic_ = now + STALE_RETRY_DELAY;
             if (auto it = waiting_.find(key); it != waiting_.end()) {
                 it->second.ready_at = now + STALE_RETRY_DELAY;
+            }
+            if (was_refresh && std::none_of(refreshes_.begin(), refreshes_.end(),
+                                            [&](const auto& queued) { return queued.first == key; })) {
+                refreshes_.emplace_back(key, now + REFRESH_TIMEOUT);
+                next_check_ = std::max(next_check_, now + STALE_RETRY_DELAY);
             }
         } else {
             next_automatic_ = now + AUTOMATIC_PAUSE;
