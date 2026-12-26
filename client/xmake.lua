@@ -104,6 +104,7 @@ target_end()
 
 local test_suites = {
     {name = "native", source = "tests/native/native_tests.cpp"},
+    {name = "wait-recovery", source = "tests/native/wait_recovery_tests.cpp"},
     {name = "transport", source = "tests/transport/transport_tests.cpp"},
     {name = "json", source = "tests/json/json_tests.cpp"},
     {name = "fake-server", source = "tests/fake_server/fake_server_tests.cpp"},
