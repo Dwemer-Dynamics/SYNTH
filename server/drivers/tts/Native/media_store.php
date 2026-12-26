@@ -164,9 +164,12 @@ function synth_media_resolve(string $serverRoot, string $id, array $allowedConte
     ];
 }
 
-function synth_media_publish_file(string $target, string $bytes): void
+function synth_media_publish_file(string $target, string $bytes, ?int $mode = null): void
 {
     if (is_file($target)) {
+        if ($mode !== null) {
+            @chmod($target, $mode);
+        }
         return;
     }
     $temporary = tempnam(dirname($target), '.synth-media-');
@@ -188,8 +191,14 @@ function synth_media_publish_file(string $target, string $bytes): void
         } finally {
             fclose($handle);
         }
+        if ($mode !== null) {
+            @chmod($temporary, $mode);
+        }
         if (!@rename($temporary, $target) && !is_file($target)) {
             throw new SynthMediaException(500, 'media_write_failed', 'Unable to publish the media object atomically.');
+        }
+        if ($mode !== null) {
+            @chmod($target, $mode);
         }
     } finally {
         if (is_file($temporary)) {

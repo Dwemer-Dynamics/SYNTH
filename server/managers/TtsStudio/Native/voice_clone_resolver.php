@@ -11,15 +11,32 @@ function synth_voice_clone_snapshot(string $sample, string $root): ?array
     $bytes = @file_get_contents($local, false, null, 0, SYNTH_MEDIA_MAX_BYTES + 1);
     if (!is_string($bytes) || strlen($bytes) > SYNTH_MEDIA_MAX_BYTES || !synth_media_is_wave($bytes)) return null;
     $hash = hash('sha256', $bytes);
-    $directory = $root . '/data/tmp/voice_uploads';
-    if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) return null;
     $rootPath = realpath($root);
+    if ($rootPath === false || !is_dir($rootPath)) return null;
+    $dataDir = $rootPath . DIRECTORY_SEPARATOR . 'data';
+    $tmpDir = $dataDir . DIRECTORY_SEPARATOR . 'tmp';
+    $directory = $tmpDir . DIRECTORY_SEPARATOR . 'voice_uploads';
+    if (!is_dir($directory) && !@mkdir($directory, 0750, true) && !is_dir($directory)) return null;
     $directoryPath = realpath($directory);
-    if ($rootPath === false || $directoryPath === false || !str_starts_with($directoryPath, $rootPath . DIRECTORY_SEPARATOR)) return null;
+    if ($directoryPath === false || !str_starts_with($directoryPath, $rootPath . DIRECTORY_SEPARATOR)) return null;
+    // Explicitly enforce group traversal/read bits so Apache umask 0077 never blocks audiocpp (group www-data).
+    if (!is_link($dataDir) && is_dir($dataDir)) {
+        $dataPerms = @fileperms($dataDir);
+        if ($dataPerms !== false && ($dataPerms & 0050) !== 0050) {
+            @chmod($dataDir, 0750);
+        }
+    }
+    if (!is_link($tmpDir) && is_dir($tmpDir)) {
+        @chmod($tmpDir, 0750);
+    }
+    if (!is_link($directoryPath)) {
+        @chmod($directoryPath, 0750);
+    }
     $snapshot = $directoryPath . DIRECTORY_SEPARATOR . $hash . '.wav';
     if (is_link($snapshot)) return null;
     try {
-        synth_media_publish_file($snapshot, $bytes);
+        synth_media_publish_file($snapshot, $bytes, 0640);
+        @chmod($snapshot, 0640);
         if (!hash_equals($hash, strval(@hash_file('sha256', $snapshot)))) return null;
     } catch (SynthMediaException $error) {
         return null;
@@ -306,13 +323,26 @@ if (!function_exists('synth_voice_clone_materialize_game_sample')) {
             return '';
         }
 
-        $voiceDir = $root . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'voices';
+        $dataDir = $root . DIRECTORY_SEPARATOR . 'data';
+        $voiceDir = $dataDir . DIRECTORY_SEPARATOR . 'voices';
         if (!is_dir($voiceDir)) {
-            @mkdir($voiceDir, 0775, true);
+            @mkdir($voiceDir, 0750, true);
+        }
+        if (!is_link($dataDir) && is_dir($dataDir)) {
+            $dataPerms = @fileperms($dataDir);
+            if ($dataPerms !== false && ($dataPerms & 0050) !== 0050) {
+                @chmod($dataDir, 0750);
+            }
+        }
+        if (!is_link($voiceDir) && is_dir($voiceDir)) {
+            @chmod($voiceDir, 0750);
         }
 
         $target = $voiceDir . DIRECTORY_SEPARATOR . $sampleName . '.wav';
         if (is_file($target) && @filesize($target) > 44) {
+            if (!is_link($target)) {
+                @chmod($target, 0640);
+            }
             return realpath($target) ?: $target;
         }
 
@@ -335,6 +365,9 @@ if (!function_exists('synth_voice_clone_materialize_game_sample')) {
         }
 
         if (is_file($target) && @filesize($target) > 44) {
+            if (!is_link($target)) {
+                @chmod($target, 0640);
+            }
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'SYNTH Voice', "Materialized voice sample {$sampleName}.wav from {$source}");
             return realpath($target) ?: $target;
         }
