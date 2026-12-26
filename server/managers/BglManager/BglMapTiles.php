@@ -24,6 +24,8 @@ final class BglMapTiles
     public const UPLOAD_TILES = 8;
     public const UPLOAD_MAX_BYTES = 3145728;
     public const MAX_CELL = 1024;
+    public const DIR_MODE = 0750;
+    public const FILE_MODE = 0640;
 
     /**
      * Returns the folder where a map's terrain tiles are stored, or throws for an invalid map id.
@@ -39,7 +41,8 @@ final class BglMapTiles
     }
 
     /**
-     * Lists a map's stored terrain tiles as [level, x, y, name], at most MAX_TILES.
+     * Lists a map's stored terrain tiles as [level, x, y, name], sorted coarse-to-fine (32 -> 16 -> 8 -> 4),
+     * at most MAX_TILES.
      *
      * @return list<array{0: int, 1: int, 2: int, 3: string}>
      */
@@ -51,15 +54,28 @@ final class BglMapTiles
         }
         $tiles = [];
         foreach (scandir($directory) ?: [] as $name) {
-            if (count($tiles) >= self::MAX_TILES) {
-                break;
-            }
             if (preg_match(self::NAME, $name, $match) === 1) {
                 $file = $directory . DIRECTORY_SEPARATOR . $name;
                 if (is_file($file) && !is_link($file)) {
                     $tiles[] = [(int) $match[1], (int) $match[2], (int) $match[3], $name];
                 }
             }
+        }
+        usort($tiles, static function (array $left, array $right): int {
+            if ($left[0] !== $right[0]) {
+                return $right[0] <=> $left[0];
+            }
+            if ($left[1] !== $right[1]) {
+                return $left[1] <=> $right[1];
+            }
+            if ($left[2] !== $right[2]) {
+                return $left[2] <=> $right[2];
+            }
+
+            return strcmp($left[3], $right[3]);
+        });
+        if (count($tiles) > self::MAX_TILES) {
+            $tiles = array_slice($tiles, 0, self::MAX_TILES);
         }
 
         return $tiles;
@@ -97,6 +113,7 @@ final class BglMapTiles
 
     /**
      * Stores one terrain tile under its content-addressed name, replacing any older tile of the same place and level.
+     * Enforces 0750 directories and 0640 tile files regardless of process umask, rejecting symlinks.
      * Returns 'stored', 'unchanged', or 'refused'.
      */
     public static function store(
@@ -124,21 +141,35 @@ final class BglMapTiles
             return 'refused';
         }
         $name = "{$level}.{$x}.{$y}.{$sig}.jpg";
+        $dest = $target . DIRECTORY_SEPARATOR . $name;
+        if (is_link($dest)) {
+            return 'refused';
+        }
         $key = "{$level}.{$x}.{$y}";
         $stored = self::storedByPlace($target);
         if (($stored[$key] ?? null) === $name) {
+            self::enforceFileMode($dest);
             return 'unchanged';
         }
         if (!isset($stored[$key]) && count($stored) >= self::MAX_TILES) {
             return 'refused';
         }
         $partial = $target . DIRECTORY_SEPARATOR . $name . '.part.' . bin2hex(random_bytes(4));
-        if (@file_put_contents($partial, $bytes) !== strlen($bytes) || !@rename($partial, $target . DIRECTORY_SEPARATOR . $name)) {
+        if (is_link($partial) || @file_put_contents($partial, $bytes) !== strlen($bytes)) {
             @unlink($partial);
             return 'refused';
         }
+        self::enforceFileMode($partial);
+        if (is_link($dest) || !@rename($partial, $dest)) {
+            @unlink($partial);
+            return 'refused';
+        }
+        self::enforceFileMode($dest);
         if (isset($stored[$key])) {
-            @unlink($target . DIRECTORY_SEPARATOR . $stored[$key]);
+            $old = $target . DIRECTORY_SEPARATOR . $stored[$key];
+            if (!is_link($old)) {
+                @unlink($old);
+            }
         }
 
         return 'stored';
@@ -171,8 +202,14 @@ final class BglMapTiles
                 $counts['skipped']++;
                 continue;
             }
+            $dest = $target . DIRECTORY_SEPARATOR . $name;
+            if (is_link($dest)) {
+                $counts['skipped']++;
+                continue;
+            }
             $key = "{$match[1]}.{$match[2]}.{$match[3]}";
             if (($stored[$key] ?? null) === $name) {
+                self::enforceFileMode($dest);
                 $counts['unchanged']++;
                 continue;
             }
@@ -180,12 +217,24 @@ final class BglMapTiles
                 $counts['skipped']++;
                 continue;
             }
-            if (!copy($file, $target . '/' . $name)) {
+            $partial = $target . DIRECTORY_SEPARATOR . $name . '.part.' . bin2hex(random_bytes(4));
+            if (is_link($partial) || !@copy($file, $partial)) {
+                @unlink($partial);
                 $counts['skipped']++;
                 continue;
             }
+            self::enforceFileMode($partial);
+            if (is_link($dest) || !@rename($partial, $dest)) {
+                @unlink($partial);
+                $counts['skipped']++;
+                continue;
+            }
+            self::enforceFileMode($dest);
             if (isset($stored[$key])) {
-                @unlink($target . '/' . $stored[$key]);
+                $old = $target . DIRECTORY_SEPARATOR . $stored[$key];
+                if (!is_link($old)) {
+                    @unlink($old);
+                }
                 $counts['replaced']++;
             } else {
                 $counts['copied']++;
@@ -198,15 +247,30 @@ final class BglMapTiles
 
     /**
      * Resolves `<baseRoot>/<mapId>/terrain`, rejecting symlinks and paths escaping `<baseRoot>`.
+     * When creating, enforces 0750 on `<mapId>` and `<mapId>/terrain` (and ensures `<baseRoot>` is group-traversable)
+     * so files written under a restrictive Apache umask (e.g. 0077) remain readable by group peers.
      */
     private static function resolvedDirectory(string $mapId, ?string $baseRoot, bool $create): ?string
     {
         $root = $baseRoot !== null ? rtrim($baseRoot, '/\\') : dirname(__DIR__, 2) . '/data/bgl-maps';
-        if ($create && !is_dir($root) && !@mkdir($root, 0775, true) && !is_dir($root)) {
+        if (is_link($root)) {
             return null;
+        }
+        $rootCreated = false;
+        if ($create && !is_dir($root)) {
+            if (!@mkdir($root, self::DIR_MODE, true) && !is_dir($root)) {
+                return null;
+            }
+            $rootCreated = true;
         }
         if (is_link($root) || !is_dir($root)) {
             return null;
+        }
+        if ($create) {
+            $rootPerms = @fileperms($root);
+            if ($rootCreated || ($rootPerms !== false && ($rootPerms & 0050) !== 0050)) {
+                self::enforceDirMode($root);
+            }
         }
         $realRoot = realpath($root);
         if ($realRoot === false) {
@@ -216,11 +280,14 @@ final class BglMapTiles
         if (is_link($mapDir)) {
             return null;
         }
-        if ($create && !is_dir($mapDir) && !@mkdir($mapDir, 0775, true) && !is_dir($mapDir)) {
+        if ($create && !is_dir($mapDir) && !@mkdir($mapDir, self::DIR_MODE, true) && !is_dir($mapDir)) {
             return null;
         }
-        if (!is_dir($mapDir)) {
+        if (is_link($mapDir) || !is_dir($mapDir)) {
             return null;
+        }
+        if ($create) {
+            self::enforceDirMode($mapDir);
         }
         $realMap = realpath($mapDir);
         if ($realMap === false || dirname($realMap) !== $realRoot) {
@@ -230,11 +297,14 @@ final class BglMapTiles
         if (is_link($terrainDir)) {
             return null;
         }
-        if ($create && !is_dir($terrainDir) && !@mkdir($terrainDir, 0775, true) && !is_dir($terrainDir)) {
+        if ($create && !is_dir($terrainDir) && !@mkdir($terrainDir, self::DIR_MODE, true) && !is_dir($terrainDir)) {
             return null;
         }
-        if (!is_dir($terrainDir)) {
+        if (is_link($terrainDir) || !is_dir($terrainDir)) {
             return null;
+        }
+        if ($create) {
+            self::enforceDirMode($terrainDir);
         }
         $realTerrain = realpath($terrainDir);
         if ($realTerrain === false || dirname($realTerrain) !== $realMap) {
@@ -242,6 +312,20 @@ final class BglMapTiles
         }
 
         return $realTerrain;
+    }
+
+    private static function enforceDirMode(string $dir): void
+    {
+        if (!is_link($dir) && is_dir($dir)) {
+            @chmod($dir, self::DIR_MODE);
+        }
+    }
+
+    private static function enforceFileMode(string $file): void
+    {
+        if (!is_link($file) && is_file($file)) {
+            @chmod($file, self::FILE_MODE);
+        }
     }
 
     /**
