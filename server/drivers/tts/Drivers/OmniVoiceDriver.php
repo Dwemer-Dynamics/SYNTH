@@ -115,9 +115,10 @@ if (!function_exists('omnivoice_fallback_candidates')) {
     function omnivoice_fallback_candidates(string $requestedVoice): array {
         // Planned replies retry only their captured NPC fallback through the shared reply executor.
         if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')) return [];
+        $omniCfg = \Synth\Bootstrap::config("TTS")["OMNIVOICE"] ?? [];
         $candidates = [
-            \Synth\Bootstrap::config("TTS")["OMNIVOICE"]["fallback_male"] ?? '',
-            \Synth\Bootstrap::config("TTS")["OMNIVOICE"]["fallback_female"] ?? '',
+            omnivoice_first_non_empty($omniCfg["default_male_voice_id"] ?? '', $omniCfg["fallback_male"] ?? ''),
+            omnivoice_first_non_empty($omniCfg["default_female_voice_id"] ?? '', $omniCfg["fallback_female"] ?? ''),
             omnivoice_fallback_codename(),
         ];
 

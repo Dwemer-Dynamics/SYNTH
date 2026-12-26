@@ -28,9 +28,10 @@ action runs at a time. The receipt is the ordinary action result with the observ
 ## Interact Recipe
 
 `interact_recipe` (`FlatInteractRecipe`) answers a described wheel action. It restores the NPC's Health or crippled limbs
-with `ActorValueOwner::RestoreActorValue` (virtual slot 08) and needs no Papyrus call. It reads each value before and
-after, and its detail lists one outcome per step (protocol/v2/README.md, "Interact Recipe"). A NPC in combat may be
-treated; a hostile, dead or unloaded one is refused. Not run in game yet.
+(`heal`, `restore_limbs`, via `ActorValueOwner::RestoreActorValue`) or lowers Rads (`cure_rads`, via `ModActorValue`
+on `kDamage`) and needs no Papyrus call. It reads each value before and after, and its detail lists one outcome per step
+(protocol/v2/README.md, "Interact Recipe"). An NPC in combat may be treated; a hostile, dead or unloaded one is refused.
+Not run in game yet.
 
 ## Runtimes
 

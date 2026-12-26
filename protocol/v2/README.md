@@ -460,14 +460,15 @@ it only on a described wheel action (`input_text` with `player_action`) while at
 `interact_recipe` with no target: it acts on the action's own actor. Its arguments are exactly:
 
 - `recipe`: the recipe id, such as `synth:mend`; `revision`: the version the server read it at (0 to 2147483647).
-- `steps`: 1 to 5 steps, run in order. `effect` is `heal` (Health points) or `restore_limbs` (condition points for every
-  crippled limb), `value` is 1 to 100, and `requires` lists earlier step numbers (from 0) that must have applied.
+- `steps`: 1 to 5 steps, run in order. `effect` is `heal` (Health points), `restore_limbs` (condition points for every
+  crippled limb), or `cure_rads` (Rads removed), `value` is 1 to 100, and `requires` lists earlier step numbers (from 0)
+  that must have applied.
 
-The game reads each value before and after it restores it. One action result follows. When the steps ran, its `detail` is
+The game reads each value before and after it changes it. One action result follows. When the steps ran, its `detail` is
 `recipe:` and one outcome per step, joined by commas:
 
-- `applied`: a value rose. `failed`: the restore ran and nothing rose.
-- `refused`: there was nothing to restore. `skipped`: a required step did not apply.
+- `applied`: Health or a crippled limb rose, or Rads dropped. `failed`: the treatment ran and the value did not change.
+- `refused`: there was nothing to treat. `skipped`: a required step did not apply.
 
 The status is `succeeded` when any step applied, else `failed` when any step failed, else `rejected`. A hostile, dead or
 absent NPC gets an ordinary refusal with a plain `detail`, and nothing runs.

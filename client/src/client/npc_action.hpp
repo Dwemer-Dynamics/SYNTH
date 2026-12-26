@@ -9,6 +9,7 @@
 #include "client/action_inventory.hpp"
 #include "fallout/fallout_runtime.hpp"
 #include "targeting/targeting.hpp"
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <optional>
@@ -76,7 +77,8 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
     const auto* revision = arguments.find("revision");
     const auto* list = arguments.find("steps");
     const auto whole = [](const json::Value* value, double maximum) {
-        return value && value->is_number() && value->as_double() >= 0.0 && value->as_double() <= maximum &&
+        return value && value->is_number() && std::isfinite(value->as_double()) &&
+            value->as_double() >= 0.0 && value->as_double() <= maximum &&
             value->as_double() == std::floor(value->as_double());
     };
     if (!recipe || !recipe->is_string() || recipe->as_string().empty() || recipe->as_string().size() > 51 ||
@@ -88,14 +90,20 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         const auto* effect = item.find("effect");
         const auto* value = item.find("value");
         const auto* needs = item.find("requires");
-        if (!effect || !effect->is_string() || (effect->as_string() != "heal" && effect->as_string() != "restore_limbs") ||
-            !value || !value->is_number() || !(value->as_double() >= 1.0 && value->as_double() <= 100.0) ||
+        if (!effect || !effect->is_string() ||
+            (effect->as_string() != "heal" && effect->as_string() != "restore_limbs" && effect->as_string() != "cure_rads") ||
+            !value || !value->is_number() || !std::isfinite(value->as_double()) ||
+            !(value->as_double() >= 1.0 && value->as_double() <= 100.0) ||
             !needs || !needs->is_array() || needs->as_array().size() > steps.size()) return std::nullopt;
-        Step step{effect->as_string() == "heal" ? Step::Effect::heal : Step::Effect::restore_limbs,
-            static_cast<float>(value->as_double()), {}};
+        const auto kind = effect->as_string() == "heal" ? Step::Effect::heal
+            : effect->as_string() == "restore_limbs" ? Step::Effect::restore_limbs
+            : Step::Effect::cure_rads;
+        Step step{kind, static_cast<float>(value->as_double()), {}};
         for (const auto& index : needs->as_array()) {
             if (!whole(&index, 3.0) || index.as_double() >= static_cast<double>(steps.size())) return std::nullopt;
-            step.needs.push_back(static_cast<std::size_t>(index.as_double()));
+            const auto dep = static_cast<std::size_t>(index.as_double());
+            if (std::ranges::contains(step.needs, dep)) return std::nullopt;
+            step.needs.push_back(dep);
         }
         steps.push_back(std::move(step));
     }

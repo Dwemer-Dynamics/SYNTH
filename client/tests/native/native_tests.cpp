@@ -5643,6 +5643,140 @@ void test_p10_client_native_p0() {
     }
 }
 
+void test_f4_utilities_stay_open() {
+    using namespace synth;
+    using Codec = client::MenuBridgeCodec;
+    using Utility = Codec::UtilityAction;
+    const auto gen = core::RuntimeGeneration::from_value(84);
+    core::CancellationSource owner{gen};
+    const core::ActorSnapshot player{0x14, "Nate", {0, 0, 0}, "Fallout4.esm", "save:util"};
+    const core::ActorSnapshot npc{0x1A4D7, "Preston", {10, 0, 0}, "Fallout4.esm", "save:util", true};
+    const core::WorldState world{"Sanctuary", "SanctuaryExt", "Commonwealth", "Clear", false, 100,
+                                 core::SceneIdentity{0x100, 0x3C, "Fallout4.esm", "Fallout4.esm"}};
+    const core::WorldPose pose{{0, 0, 0}, core::UnitVector3::from({0, 1, 0}), core::UnitVector3::from({0, 0, 1})};
+    const core::RuntimeSnapshot scene{core::Game::fallout4, core::RuntimeVariant::flat, gen, 1,
+                                      core::SnapshotClock::now(), pose, std::nullopt, std::nullopt, std::nullopt,
+                                      player, {npc}, 100, world};
+
+    constexpr std::string_view kReady = R"({"version":1,"page":"1-2-3-4","action":"ready","nonce":"u1"})";
+    const auto make_cmd = [](std::string_view action, std::uint64_t opening, std::uint64_t req,
+                             std::string_view extra = "") {
+        return std::string{R"({"version":1,"page":"1-2-3-4","token":"tok-util","generation":"84","opening":")"} +
+               std::to_string(opening) + R"(","request":)" + std::to_string(req) + R"(,"action":")" +
+               std::string{action} + "\"" + std::string{extra} + "}";
+    };
+
+    // 1. All long-running Utilities actions keep the opening alive so live progress updates in place.
+    {
+        Codec codec;
+        CHECK(codec.ready(kReady, "u1"));
+        Codec::Permissions perms{};
+        perms.voice_ticket = 19;
+        perms.initialize = true;
+        perms.locations = true;
+        perms.quest_stop = true;
+        perms.map_tiles = true;
+        const auto opened = codec.open(scene, owner.token(), "tok-util", {}, perms, true);
+        CHECK(!opened.empty());
+        const auto op = codec.opening().serial;
+        CHECK(op != 0);
+
+        const auto init_start = codec.command(scene, make_cmd("initializeStart", op, 1));
+        CHECK(!init_start.closed && init_start.receive.empty());
+        CHECK(init_start.utility == Utility::initialize_start);
+        CHECK(codec.opening().serial == op);
+
+        const utilities::InitializeReadback init_running{true, true, false, utilities::InitializeReadback::Step::locations,
+                                                         1, 3, utilities::InitializeReadback::Outcome::none, 2};
+        const auto init_msg = codec.initialize_progress(init_running);
+        CHECK(!init_msg.empty());
+        CHECK(codec.initialize_progress(init_running).empty());
+        codec.initialize_resend();
+        CHECK(!codec.initialize_progress(init_running).empty());
+
+        const auto init_stop = codec.command(scene, make_cmd("initializeStop", op, 2));
+        CHECK(!init_stop.closed && init_stop.receive.empty());
+        CHECK(init_stop.utility == Utility::initialize_stop);
+        CHECK(codec.opening().serial == op);
+
+        const auto voice_start = codec.command(scene, make_cmd("voiceImport", op, 3));
+        CHECK(!voice_start.closed && voice_start.receive.empty());
+        CHECK(voice_start.voice.has_value() && voice_start.voice->ticket == 19 && !voice_start.voice->cancel);
+        CHECK(codec.opening().serial == op);
+
+        const voice::Progress voice_running{voice::Progress::Phase::running, true, false, 12, 0, 40};
+        const auto voice_msg = codec.voice_progress(19, voice_running);
+        CHECK(!voice_msg.empty());
+        CHECK(codec.voice_progress(19, voice_running).empty());
+        codec.voice_resend();
+        CHECK(!codec.voice_progress(19, voice_running).empty());
+
+        const auto voice_stop = codec.command(scene, make_cmd("voiceCancel", op, 4));
+        CHECK(!voice_stop.closed && voice_stop.receive.empty());
+        CHECK(voice_stop.voice.has_value() && voice_stop.voice->ticket == 19 && voice_stop.voice->cancel);
+        CHECK(codec.opening().serial == op);
+
+        const auto loc_start = codec.command(scene, make_cmd("locationsExport", op, 5));
+        CHECK(!loc_start.closed && loc_start.receive.empty());
+        CHECK(loc_start.utility == Utility::locations_start);
+        CHECK(codec.opening().serial == op);
+
+        const utilities::LocationReadback loc_running{utilities::LocationReadback::Phase::sending, 120, 45, 40, 0};
+        const auto loc_msg = codec.location_progress(loc_running);
+        CHECK(!loc_msg.empty());
+        CHECK(codec.location_progress(loc_running).empty());
+        codec.location_resend();
+        CHECK(!codec.location_progress(loc_running).empty());
+
+        const auto loc_stop = codec.command(scene, make_cmd("locationsStop", op, 6));
+        CHECK(!loc_stop.closed && loc_stop.receive.empty());
+        CHECK(loc_stop.utility == Utility::locations_stop);
+        CHECK(codec.opening().serial == op);
+
+        const auto quests_stop = codec.command(scene, make_cmd("questsStopAll", op, 7));
+        CHECK(!quests_stop.closed && quests_stop.receive.empty());
+        CHECK(quests_stop.utility == Utility::quests_stop);
+        CHECK(codec.opening().serial == op);
+
+        const utilities::QuestStopReadback quests_busy{utilities::QuestStopReadback::Phase::busy, 0};
+        const auto quests_msg = codec.quest_stop_state(quests_busy);
+        CHECK(!quests_msg.empty());
+        CHECK(codec.quest_stop_state(quests_busy).empty());
+        codec.quest_stop_resend();
+        CHECK(!codec.quest_stop_state(quests_busy).empty());
+
+        // Extra fields are rejected without closing the opening.
+        const auto bad = codec.command(scene, make_cmd("voiceImport", op, 8, R"(,"extra":true)"));
+        CHECK(!bad.closed && !bad.voice.has_value() && codec.opening().serial == op);
+
+        // Explicit close cleanly revokes the opening.
+        const auto closed = codec.command(scene, make_cmd("close", op, 9));
+        CHECK(closed.closed && codec.opening().serial == 0);
+    }
+
+    // 2. Missing grants refuse utility actions without closing; cancelled session revokes cleanly.
+    {
+        Codec codec;
+        CHECK(codec.ready(kReady, "u1"));
+        Codec::Permissions perms{};
+        perms.voice_ticket = 21;
+        perms.initialize = false;
+        perms.locations = false;
+        perms.quest_stop = false;
+        CHECK(!codec.open(scene, owner.token(), "tok-util", {}, perms, true).empty());
+        const auto op = codec.opening().serial;
+
+        CHECK(codec.command(scene, make_cmd("initializeStart", op, 1)).utility == Utility::none);
+        CHECK(codec.command(scene, make_cmd("locationsExport", op, 2)).utility == Utility::none);
+        CHECK(codec.command(scene, make_cmd("questsStopAll", op, 3)).utility == Utility::none);
+        CHECK(codec.opening().serial == op);
+
+        owner.cancel();
+        const auto stale = codec.command(scene, make_cmd("voiceImport", op, 4));
+        CHECK(stale.closed && !stale.voice.has_value() && codec.opening().serial == 0);
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -5678,6 +5812,7 @@ int main() {
         test_p8_recent_context_and_afterglow();
         test_p9_hotkey_portrait_browser();
         test_p10_client_native_p0();
+        test_f4_utilities_stay_open();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {
