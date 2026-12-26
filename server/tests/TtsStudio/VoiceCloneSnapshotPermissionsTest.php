@@ -236,8 +236,8 @@ final class VoiceCloneSnapshotPermissionsTest extends TestCase
             self::assertSame('fr', $cleaned['language']);
             self::assertSame('custom_logic', $cleaned['voicelogic']);
             self::assertSame('keep-me', $cleaned['custom_scalar']);
-            self::assertSame('maleadult02', $cleaned['fallback_male']);
-            self::assertSame('femaleadult02', $cleaned['fallback_female']);
+            self::assertArrayNotHasKey('fallback_male', $cleaned);
+            self::assertArrayNotHasKey('fallback_female', $cleaned);
 
             // TranscriptGuard reads conf_schema.json defaults when unset while honoring an explicit saved false.
             $prevFiller = \Synth\Bootstrap::config('SPEECH_FILLER_FILTER');

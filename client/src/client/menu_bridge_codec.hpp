@@ -474,9 +474,8 @@ public:
             }
             if (allowed_.voice_ticket && count == 7 && (action == "voiceImport" || action == "voiceCancel")) {
                 if (!bridge_.wheel(now, opening_)) return revoke();
-                const VoiceRequest voice{allowed_.voice_ticket, action == "voiceCancel"};
-                auto event = revoke();
-                event.voice = voice;
+                Event event;
+                event.voice = VoiceRequest{allowed_.voice_ticket, action == "voiceCancel"};
                 return event;
             }
             if (action == "creator" && count == 9 && allowed_.character_creator) {
@@ -491,7 +490,7 @@ public:
                 event.creator = CreatorAction{request, operation, payload->as_string()};
                 return event;
             }
-            // The other Utilities cards close the menu like the voice import; the host runs them on the game thread.
+            // Utilities cards keep the window open so live progress updates in place until the player closes it.
             if (allowed_.voice_ticket && count == 7) {
                 auto utility = UtilityAction::none;
                 if (allowed_.locations && action == "locationsExport") utility = UtilityAction::locations_start;
@@ -501,7 +500,7 @@ public:
                 else if (allowed_.quest_stop && action == "questsStopAll") utility = UtilityAction::quests_stop;
                 if (utility != UtilityAction::none) {
                     if (!bridge_.wheel(now, opening_)) return revoke();
-                    auto event = revoke();
+                    Event event;
                     event.utility = utility;
                     return event;
                 }
@@ -1287,6 +1286,12 @@ public:
             {"message", std::string{problem}}, {"narrators", std::move(rows)}, {"profiles", std::move(profiles)},
             {"shown", std::move(shown)}, {"max", max}});
     }
+
+    // The next Utilities card snapshot is sent even when unchanged, so a press always settles the card.
+    void voice_resend() noexcept { voice_sent_.reset(); }
+    void location_resend() noexcept { location_sent_.reset(); }
+    void initialize_resend() noexcept { initialize_sent_.reset(); }
+    void quest_stop_resend() noexcept { quest_stop_sent_.reset(); }
 
     // The next place_state is sent even when unchanged, so a refused press still settles the page.
     void place_resend() noexcept { place_sent_.reset(); }

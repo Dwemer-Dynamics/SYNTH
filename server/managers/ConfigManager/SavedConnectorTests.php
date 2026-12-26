@@ -164,10 +164,10 @@ final class SavedConnectorTests
                         $voice[] = ['driver' => '11labs', 'metadata' => $metadata];
                     }
                 }
-                // A speaker ID cannot name a voice. Only use an explicitly saved NPC fallback.
+                // A speaker ID cannot name a voice. Only use an explicitly saved NPC default voice.
                 if (!$player) {
-                    $fallback = (new TTSConnector())->decodeMetadata($row['metadata'] ?? null)['fallback_male'] ?? null;
-                    $voice = [is_string($fallback) ? trim($fallback) : '', '', ''];
+                    $fallback = (new TTSConnector())->genderDefaultVoiceId($row, 'male');
+                    $voice = [$fallback, '', ''];
                 }
                 if (!SavedConnectorProbe::supportsVoice($row, $voice)) {
                     $this->slots[] = $slot + ['message' => 'Cannot test this voice in one request without risking a sample upload or a different voice.'];

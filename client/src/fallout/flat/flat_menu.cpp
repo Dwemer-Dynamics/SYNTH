@@ -1489,15 +1489,19 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return diary.start(*owner, *event.diary, previous);
     }
     if (event.voice) {
-        // Use the same session revision and single pending action as Status. Never retry on retirement.
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        // Keep Utilities open so live voice progress updates in place until the player closes it.
         if (owner->connection_ready() && !target.session.is_cancelled())
             (void)ui::detail::voice_import.request(
                 event.voice->cancel ? ui::VoiceAction::cancel : ui::VoiceAction::import_all, event.voice->ticket);
-        close();
-        return true;
+        codec.voice_resend();
+        const auto reply = codec.voice_progress(ui::detail::voice_import.ticket(),
+                                                owner->voice_progress(target.session));
+        return reply.empty() || publish(epoch, reply);
     }
     if (event.utility != Codec::UtilityAction::none) {
-        // Build Map Tiles keeps Utilities open so the player watches live progress updates via mapTilesState.
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        // All Utilities cards keep the window open so live progress updates in place until the player closes it.
         if (event.utility == Codec::UtilityAction::map_tiles_start ||
             event.utility == Codec::UtilityAction::map_tiles_stop) {
             auto& tile_service = features::bgl::BglMapTileService::instance();
@@ -1514,7 +1518,6 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                                                       progress.ready, progress.uploaded, progress.message});
             return reply.empty() || publish(epoch, reply);
         }
-        // Like the voice import: the menu closes and the session runs the card's action on this thread.
         if (owner->connection_ready() && !target.session.is_cancelled()) {
             switch (event.utility) {
             case Codec::UtilityAction::locations_start: (void)owner->start_location_export(); break;
@@ -1527,8 +1530,27 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             case Codec::UtilityAction::none: break;
             }
         }
-        close();
-        return true;
+        std::string reply;
+        switch (event.utility) {
+        case Codec::UtilityAction::locations_start:
+        case Codec::UtilityAction::locations_stop:
+            codec.location_resend();
+            reply = codec.location_progress(owner->location_readback());
+            break;
+        case Codec::UtilityAction::initialize_start:
+        case Codec::UtilityAction::initialize_stop:
+            codec.initialize_resend();
+            reply = codec.initialize_progress(owner->initialize_readback());
+            break;
+        case Codec::UtilityAction::quests_stop:
+            codec.quest_stop_resend();
+            reply = codec.quest_stop_state(owner->quest_stop_readback());
+            break;
+        case Codec::UtilityAction::map_tiles_start:
+        case Codec::UtilityAction::map_tiles_stop:
+        case Codec::UtilityAction::none: break;
+        }
+        return reply.empty() || publish(epoch, reply);
     }
     if (event.place) {
         // The Custom Location card keeps the menu open; the answer reaches the page through the pump as placeState.

@@ -259,12 +259,15 @@ final class OpenRouterSseTrailerTest extends TestCase
             // With HTTP_TIMEOUT=15 and a reasoning model, timeout matches base max(15, 90) = 90.
             self::assertSame(90, $capturedTimeout);
 
-            // Usage-only stream with no reply content must record ERROR|INVALID JSON RESPONSE rather than Ok.
+            // Usage-only stream with no reply content must record ERROR|INVALID JSON RESPONSE while preserving provider usage.
             self::assertNotEmpty($recordedAudit);
             [$table, $row] = end($recordedAudit);
             self::assertSame('core_audit_request', $table);
             self::assertSame('ERROR|INVALID JSON RESPONSE', $row['result'] ?? null);
-            self::assertArrayNotHasKey('usage', $row);
+            self::assertSame(
+                json_encode(['prompt_tokens' => 10, 'completion_tokens' => 0, 'total_tokens' => 10]),
+                $row['usage'] ?? null
+            );
         } finally {
             \Synth\Bootstrap::set('db', $prevDb);
             \Synth\Bootstrap::set('CONNECTOR', $prevConnector);
