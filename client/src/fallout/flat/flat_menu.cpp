@@ -783,7 +783,9 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                                    .write_diary = npc_active, .update_npc = npc_active, .wait_here = npc_active,
                                    .follow_player = npc_active && companion_orders_ready && owner->configuration().behavior.companion_orders};
         allowed.manual_group = npc_active && owner->manual_group_ready();
-        if (auto receipt = owner->menu_receipt(target.session); !rows.empty() && Panels::matches(receipt, *scene)) {
+        const auto menu_pub = owner->menu_receipt(target.session);
+        const bool menu_matched = Panels::matches(menu_pub, *scene);
+        if (!rows.empty() && menu_matched) {
             allowed.read_note = allowed.save_note = allowed.clear_note = npc_active;
             // Menu capabilities apply to the whole group. Never offer a profile
             // for a runtime form or another row outside the acknowledged audience.
@@ -792,17 +794,17 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 const auto it = std::ranges::find(actors, row.form, &core::ActorSnapshot::form_id);
                 const auto original = std::ranges::find(frozen, row.form, &Target::form_id);
                 return it != actors.end() && original != frozen.end() && original->matches(*it) &&
-                    it->alive() && !it->disabled() && Panels::placed(receipt, {row.form, it->base_form_id(),
+                    it->alive() && !it->disabled() && Panels::placed(menu_pub, {row.form, it->base_form_id(),
                     it->origin_plugin(), it->base_origin_plugin(), {}});
             };
-            allowed.suggestions = npc_active && owner->suggestions_ready() && exchangeTarget(receipt, target, *scene);
+            allowed.suggestions = npc_active && owner->suggestions_ready() && exchangeTarget(menu_pub, target, *scene);
             if (eligible(rows.front())) {
                 if (allowed.manual_group) {
                     // Keep real scene actors visible even without a profile grant.
                     for (auto& row : rows) row.profile = eligible(row);
                 } else std::erase_if(rows, [&](const auto& row) { return !eligible(row); });
-                wheelDirectoryOwner = receipt;
-                if (portrait_context(*owner, target.session) == receipt) portrait_receipt = receipt;
+                wheelDirectoryOwner = menu_pub;
+                if (portrait_context(*owner, target.session) == menu_pub) portrait_receipt = menu_pub;
                 if (npc_active) {
                     allowed.read_profile = allowed.assign = allowed.middle_term = allowed.roleplay = allowed.bgl = true;
                 }
@@ -854,6 +856,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 (allowed.narrator || !objectChoices.empty() || untargeted_mode || opening_chat);
             allowed.controls = allowed.chat && owner->connection_ready();
             allowed.advanced = allowed.chat && owner->connection_ready();
+        }
+        // Standing Scene Note belongs to the playthrough: offer it in both targeted and untargeted Chat.
+        if (menu_matched && allowed.chat) {
+            allowed.read_note = allowed.save_note = allowed.clear_note = true;
         }
         allowed.initial_chat = opening_chat && allowed.chat;
         if (owner->connection_ready()) {

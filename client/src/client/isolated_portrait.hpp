@@ -18,10 +18,17 @@ namespace synth::client {
 class IsolatedPortrait final {
     using Id = std::uint64_t;
     using Clock = std::chrono::steady_clock;
+
+public:
+    static constexpr std::uint32_t default_timeout_ms = 20000;
+    static constexpr std::size_t default_max_polls_per_frame = 12;
+    static constexpr auto default_poll_budget = std::chrono::milliseconds{3};
+
+private:
     struct Request {
         std::uint32_t size{sizeof(Request)}, base{}, reference{}, subject{0}; // portrait
         Id generation{};
-        std::uint32_t priority{1}, timeout_ms{10000}; // manual
+        std::uint32_t priority{1}, timeout_ms{default_timeout_ms}; // manual
     };
     enum class Result : std::uint32_t { pending, ready, cancelled, failed, invalid };
     struct Interface {
@@ -179,7 +186,7 @@ public:
         if (!api || api->size < sizeof(Interface) || api->version != 3 || !api->acquire ||
             !api->release || !api->generation || !api->submit || !api->poll || !api->cancel ||
             !api->current) return false;
-        request_ = Request{sizeof(Request), base, reference, 0, api->generation(), priority, 10000};
+        request_ = Request{sizeof(Request), base, reference, 0, api->generation(), priority, default_timeout_ms};
         if (!request_.generation) return false;
         pixels_.bytes.resize(512 * 768 * 4);
         pixels_.width = 512;
@@ -192,6 +199,34 @@ public:
         if (ticket_ && revision_) return true;
         reset();
         return false;
+    }
+
+    template <class PollFn, class NowFn = Clock::time_point (*)()>
+    static State drain_polls(PollFn&& poll_once,
+                             std::size_t max_polls = default_max_polls_per_frame,
+                             std::chrono::milliseconds budget = default_poll_budget,
+                             NowFn now_fn = &Clock::now) {
+        if (max_polls == 0) return State::pending;
+        const auto start = now_fn();
+        State state = State::pending;
+        for (std::size_t i = 0; i < max_polls; ++i) {
+            state = poll_once();
+            if (state != State::pending) break;
+            if (i + 1 < max_polls && now_fn() - start >= budget) break;
+        }
+        return state;
+    }
+
+    // Drain multiple 512 KiB AssetPipe chunks per game frame within a bounded time budget so
+    // multi-texture NPC NIF/DDS renders complete quickly without stalling the game thread.
+    State poll_batch(media_capture::CapturedPixels& out,
+                     std::size_t max_polls = default_max_polls_per_frame,
+                     std::chrono::milliseconds budget = default_poll_budget) {
+        return drain_polls([&] { return poll(out); }, max_polls, budget);
+    }
+
+    void extend_deadline(Clock::duration delta) noexcept {
+        if (ticket_ && delta > Clock::duration::zero()) deadline_ += delta;
     }
 
     State poll(media_capture::CapturedPixels& out) {

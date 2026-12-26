@@ -2644,8 +2644,10 @@ void pump_runtime_impl(bool& dub_checked) {
                                    pip_vision != synth::input::PressGestureEvent::none;
         const bool background_view = !regular_dialogue_blocked && !menu_mode && !player_in_combat && !captured &&
                                      !chat_composing() && desktop_input.current();
+        if (manual_vision) {
+            session->cancel_auto_portrait("manual_vision");
+        }
         if (manual_vision || !background_view) {
-            session->cancel_auto_portrait();
             if (pip_vision_pending && (pip_vision_pending->automatic || pip_vision_pending->mode == "npc_describe" ||
                                        pip_vision_pending->mode == "npc_view"))
                 drop_pip_vision_capture();
@@ -2680,7 +2682,7 @@ void pump_runtime_impl(bool& dub_checked) {
                         }
                     } else {
                         synth::media_capture::CapturedPixels pixels;
-                        state = isolated_portrait.poll(pixels);
+                        state = isolated_portrait.poll_batch(pixels);
                         if (state == IsolatedPortrait::State::ready) {
                             pending.deadline = now + std::chrono::seconds{2};
                             const auto encode_turn = is_player ? session->background_turn() : pending.retained->session;
@@ -2742,7 +2744,7 @@ void pump_runtime_impl(bool& dub_checked) {
                         isolated_portrait.begin(target->form_id, target->base_form_id)) {
                         REX::INFO("SYNTH PipVision: isolated portrait accepted via {}", pip_vision_retained ? "wheel" : "crosshair");
                         pip_vision_pending = PendingPipVision{mode, std::move(target), owner, generation.value(),
-                            0, now + std::chrono::seconds{11}, false, true, false, !pip_vision_retained};
+                            0, now + std::chrono::seconds{25}, false, true, false, !pip_vision_retained};
                     } else {
                         // Admission can fail before a ticket exists. Keep the same recipient through camera settling.
                         camera_retry = true;
@@ -2801,7 +2803,7 @@ void pump_runtime_impl(bool& dub_checked) {
                                   "(ref={:08X} base={:08X} camera={} radius={:.1f})",
                             player_ref, player_base, readiness.camera_state, readiness.state.bound_radius);
                         pip_vision_pending = PendingPipVision{"player_portrait", std::nullopt, session.get(),
-                            runtime->generation().value(), 0, now + std::chrono::seconds{11}, false, true};
+                            runtime->generation().value(), 0, now + std::chrono::seconds{25}, false, true};
                     } else {
                         REX::WARN("SYNTH PipVision: Afterglow begin() rejected player portrait "
                                   "(ref={:08X} base={:08X} camera={} radius={:.1f} reason={})",
@@ -2819,7 +2821,7 @@ void pump_runtime_impl(bool& dub_checked) {
                 pip_vision_pending = PendingPipVision{"npc_portrait", std::nullopt, session.get(),
                     runtime->generation().value(), 2, now + std::chrono::seconds{2}, true};
             } else {
-                session->cancel_auto_portrait();
+                session->cancel_auto_portrait("presentation_failed");
             }
         }
         if (pip_vision_mode) {

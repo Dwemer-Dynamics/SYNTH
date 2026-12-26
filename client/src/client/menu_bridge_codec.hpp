@@ -828,6 +828,33 @@ public:
             else event.toggle_member = static_cast<std::uint32_t>(member);
             return event;
         }
+        // Standing Scene Note belongs to the playthrough: works both with a targeted NPC (rid=1) and untargeted (rid=0 or 1).
+        if (allowed_.read_note && action.starts_with("standingNote")) {
+            const auto* rid_field = data->find("rid");
+            const auto rid = number(*data, "rid");
+            const bool rid_ok = group_.empty()
+                ? (rid_field && std::holds_alternative<Id>(rid_field->storage()) && (rid == 0 || rid == 1))
+                : (rid == 1);
+            if (!rid_ok) return {};
+            Bridge::Command cmd{};
+            cmd.opening = opening_;
+            cmd.request = request;
+            cmd.row = group_.empty() ? 0U : 1U;
+            if (action == "standingNoteRead" && count == 8) cmd.action = Action::read_note;
+            else if (action == "standingNoteSave" && count == 9 && allowed_.save_note && note_ready_) {
+                cmd.action = Action::save_note;
+                cmd.text = field(*data, "text");
+            } else if (action == "standingNoteClear" && count == 8 && allowed_.clear_note && note_ready_)
+                cmd.action = Action::clear_note;
+            else return {};
+            note_ = request;
+            note_ready_ = false;
+            if (!(group_.empty() ? bridge_.refresh(now, opening_) : bridge_.refresh(now, opening_, cmd.row)))
+                return revoke();
+            if (auto ticket = bridge_.begin(now, cmd)) return {std::move(ticket), {}};
+            allowed_.read_note = false;
+            return {{}, {failure(cmd)}};
+        }
         const auto row = number(*data, "rid");
         if (!row || row > group_.size()) return {};
         Bridge::Command cmd{};
@@ -853,16 +880,6 @@ public:
             cmd.text = field(*data, "text");
             send_ = request;
             decision_.clear();
-        } else if (allowed_.read_note && row == 1 && action.starts_with("standingNote")) {
-            if (action == "standingNoteRead" && count == 8) cmd.action = Action::read_note;
-            else if (action == "standingNoteSave" && count == 9 && allowed_.save_note && note_ready_) {
-                cmd.action = Action::save_note;
-                cmd.text = field(*data, "text");
-            } else if (action == "standingNoteClear" && count == 8 && allowed_.clear_note && note_ready_)
-                cmd.action = Action::clear_note;
-            else return {};
-            note_ = request;
-            note_ready_ = false;
         } else if (allowed_.read_profile && std::get<bool>(group_[row - 1].find("profile")->storage())) {
             if (action == "profileRefresh" && count == 8) cmd.action = Action::read_profile;
             else if (editable_) {

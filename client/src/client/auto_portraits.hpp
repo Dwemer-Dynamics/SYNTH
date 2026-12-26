@@ -377,16 +377,27 @@ public:
     }
 
     // Record the outcome of an Afterglow automatic or refresh headshot attempt.
+    // When retry_without_penalty is true (e.g. a menu transition invalidated Afterglow's generation
+    // mid-render), do not consume one of MAX_ATTEMPTS and retry promptly once gameplay resumes.
     void finish_render(const std::string& key, bool succeeded, std::string image_id = {},
-                       Clock::time_point now = Clock::now()) {
+                       Clock::time_point now = Clock::now(), bool retry_without_penalty = false) {
         std::scoped_lock lock{mutex_};
-        next_automatic_ = now + AUTOMATIC_PAUSE;
         if (succeeded) {
+            next_automatic_ = now + AUTOMATIC_PAUSE;
             images_[key] = image_id.empty() ? std::string{"stored"} : std::move(image_id);
             waiting_.erase(key);
-        } else if (auto it = waiting_.find(key); it != waiting_.end()) {
-            ++it->second.attempts;
-            it->second.ready_at = now + AUTOMATIC_PAUSE;
+        } else if (retry_without_penalty) {
+            constexpr auto STALE_RETRY_DELAY = std::chrono::seconds{3};
+            next_automatic_ = now + STALE_RETRY_DELAY;
+            if (auto it = waiting_.find(key); it != waiting_.end()) {
+                it->second.ready_at = now + STALE_RETRY_DELAY;
+            }
+        } else {
+            next_automatic_ = now + AUTOMATIC_PAUSE;
+            if (auto it = waiting_.find(key); it != waiting_.end()) {
+                ++it->second.attempts;
+                it->second.ready_at = now + AUTOMATIC_PAUSE;
+            }
         }
     }
 

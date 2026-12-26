@@ -637,7 +637,6 @@ public:
 
     // Game thread, once per plugin frame: what game.state reports to the server (menu mode and this session's own pause).
     void observe_game_frame(bool menu_open) noexcept {
-        if (menu_open || runtime_paused()) vision_.cancel_isolated_upload();
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
         if (const auto* ui = RE::UI::GetSingleton()) {
             const bool looks_open = ui->GetMenuOpen("LooksMenu");
@@ -667,10 +666,12 @@ public:
     [[nodiscard]] bool initialize(Snapshot snapshot) { return context_.initialize(std::move(snapshot)); }
 
     // Only a qualified direct connection on the session owning the opening may admit panels.
+    // Prisma menus pause dialogue via SYNTHPause while open; retain the acknowledged context during that pause.
     [[nodiscard]] SynthClient::ContextReceipt menu_receipt(const core::CancellationToken& token) const {
-        if (halting_.load() || token.is_cancelled() ||
-            !cancellation_.contains(token) || !transport_.supports_direct_menu() || !client_.paired_menu_routes_ready()) return {};
-        return latest_context();
+        if (terminal_.load() || halting_.load() || token.is_cancelled() ||
+            !cancellation_.contains(token) || !transport_.supports_direct_menu() ||
+            !client_.paired_menu_routes_ready() || client_.runtime_variant() != "flat") return {};
+        return client_.latest_context(token.generation());
     }
 
     // Control pauses dialogue while open. Like chat history, retain the acknowledged context during that pause.
@@ -1387,7 +1388,7 @@ public:
     void request_stop() noexcept {
         trace_->record(diagnostics::ConversationStage::session_retired,cancellation_.token().generation().value());
         terminal_.store(true, std::memory_order_release);
-        cancel_auto_portrait();
+        cancel_auto_portrait("session_stop");
         clear_pre_reply_voice_holds();
         speech_.cancel_filler();
         dialogue_.cancel_microphone();
@@ -1619,7 +1620,7 @@ public:
     }
 
     void hard_halt() noexcept {
-        cancel_auto_portrait();
+        cancel_auto_portrait("hard_halt");
         clear_pre_reply_voice_holds();
         terminal_.store(true, std::memory_order_release);
         attention_.clear();
@@ -1659,7 +1660,6 @@ public:
     // running, and the next player request starts a new conversation. Needs the negotiated dialogue.conversation
     // capability; without it nothing happens, so the released halt and interrupt behaviour is unchanged.
     void cancel_conversation() noexcept {
-        cancel_auto_portrait();
         clear_pre_reply_voice_holds();
         try {
             // The id is retired and captured here, on the game thread at the key press; the network task only names it.
@@ -2243,10 +2243,10 @@ public:
         if (paused && !previous) rechat_.on_pause_started();
         speech_.set_paused(paused || composing_.load(std::memory_order_acquire));
         if (previous == paused) return;
-        // Menu pause drops any in-flight capture; resuming moves the bored clock past the paused span.
+        // Menu pause drops voice capture; offline Afterglow portrait renders wait cleanly across pause.
+        // Resuming moves the bored clock past the paused span.
         const auto now = core::SnapshotClock::now();
         if (paused) {
-            cancel_auto_portrait();
             runtime_paused_since_.store(now.time_since_epoch().count(), std::memory_order_release);
             cancel_voice_capture();
         } else {
@@ -3636,7 +3636,7 @@ public:
     // Pin the manual recipient and turn until the renderer completes on a later frame.
     [[nodiscard]] std::optional<integration::PromptTarget> prepare_manual_portrait(
         const Snapshot& snapshot, const integration::PromptTarget* retained) {
-        cancel_auto_portrait();
+        cancel_auto_portrait("manual_portrait");
         const auto turn = dialogue_.current_turn();
         if (!snapshot || turn.is_cancelled() || snapshot->generation() != turn.generation()) return {};
         const auto target = retained ? dialogue_.selected_target(*snapshot, false, retained)
@@ -3661,7 +3661,7 @@ public:
     [[nodiscard]] bool submit_visual_capture(Snapshot snapshot, std::string interaction_mode,
                                              const integration::PromptTarget* retained = nullptr,
                                              VisualCapture::IsolatedFrame isolated = {}, bool crosshair_portrait = false) {
-        if (interaction_mode != "place_describe") cancel_auto_portrait();
+        if (interaction_mode != "place_describe") cancel_auto_portrait("manual_vision");
         if (interaction_mode == "npc_portrait") portraits_.captured(core::SnapshotClock::now());
         return vision_.submit(std::move(snapshot), std::move(interaction_mode),
             [this, retained, crosshair_portrait](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
@@ -3692,14 +3692,30 @@ public:
 
     // Flat Settings can withdraw consent while an availability check or upload is queued.
     void set_auto_portraits(bool enabled) {
-        if (!enabled) cancel_auto_portrait();
+        if (!enabled) cancel_auto_portrait("disabled");
         portraits_.enable(enabled);
     }
 
-    // Manual PipVision takes priority over any pending automatic framing, Afterglow render, or network check.
-    void cancel_auto_portrait() noexcept {
-        auto_isolated_portrait_.reset();
-        auto_portrait_pending_.reset();
+    // Manual PipVision, teardown, or disabling AutoPortraits cancels any pending automatic Afterglow render.
+    void cancel_auto_portrait(const char* reason = "cancelled") noexcept {
+        if (auto_portrait_pending_) {
+            const auto key = auto_portrait_pending_->key;
+            const auto name = auto_portrait_pending_->actor_name;
+            const auto form = auto_portrait_pending_->actor.form;
+            auto_isolated_portrait_.reset();
+            auto_portrait_pending_.reset();
+            portraits_.finish_render(key, false, {}, core::SnapshotClock::now(), true);
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+            REX::INFO("SYNTH AutoPortraits: cancelled Afterglow headshot for {} (ref={:08X} reason={})",
+                name, form, reason ? reason : "cancelled");
+#else
+            (void)name;
+            (void)form;
+            (void)reason;
+#endif
+        } else {
+            auto_isolated_portrait_.reset();
+        }
         portraits_.cancel();
     }
 
@@ -3810,7 +3826,7 @@ public:
 #endif
                 auto_portrait_pending_ = PendingAutoPortrait{
                     candidate->key, label, candidate->actor, snapshot,
-                    cancellation_.token().generation().value(), now + std::chrono::seconds{11}, {}};
+                    cancellation_.token().generation().value(), now + std::chrono::seconds{25}, {}, {}};
             } else {
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
                 REX::WARN("SYNTH AutoPortraits: Afterglow begin() rejected for {} (ref={:08X} base={:08X})",
@@ -4652,13 +4668,13 @@ private:
     void pump_auto_portrait(std::uint64_t generation, runtime::IFalloutRuntime& runtime) noexcept {
         if (!auto_portrait_pending_) return;
         const auto now = core::SnapshotClock::now();
-        const auto abort = [&](bool succeeded = false, const char* reason = "") {
+        const auto abort = [&](bool succeeded = false, const char* reason = "", bool retry_without_penalty = false) {
             const auto key = auto_portrait_pending_->key;
             const auto name = auto_portrait_pending_->actor_name;
             const auto form = auto_portrait_pending_->actor.form;
             auto_isolated_portrait_.reset();
             auto_portrait_pending_.reset();
-            portraits_.finish_render(key, succeeded, {}, now);
+            portraits_.finish_render(key, succeeded, {}, now, retry_without_penalty);
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
             if (succeeded) {
                 REX::INFO("SYNTH AutoPortraits: uploaded isolated headshot for {} (ref={:08X})", name, form);
@@ -4672,30 +4688,65 @@ private:
             (void)reason;
 #endif
         };
-        if (terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire) ||
-            halting_.load(std::memory_order_acquire) || menu_open_.load(std::memory_order_acquire) ||
-            auto_portrait_pending_->generation != generation || now >= auto_portrait_pending_->deadline) {
-            abort(false, now >= auto_portrait_pending_->deadline ? "timeout" : "interrupted");
+        if (terminal_.load(std::memory_order_acquire) || halting_.load(std::memory_order_acquire) ||
+            auto_portrait_pending_->generation != generation) {
+            abort(false, "interrupted", false);
+            return;
+        }
+        // Wait cleanly while a menu or runtime pause is active (do not abort or advance deadline);
+        // Afterglow's MenuOpenCloseEvent sink may invalidate its generation if an engine menu opened,
+        // in which case resuming yields afterglow_stale and retries promptly without penalty.
+        if (menu_open_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire)) {
+            if (!auto_portrait_pending_->paused_since) {
+                auto_portrait_pending_->paused_since = now;
+            }
+            return;
+        }
+        if (auto_portrait_pending_->paused_since) {
+            const auto paused_span = now - *auto_portrait_pending_->paused_since;
+            if (paused_span > core::SnapshotClock::duration::zero()) {
+                auto_portrait_pending_->deadline += paused_span;
+                auto_isolated_portrait_.extend_deadline(paused_span);
+            }
+            auto_portrait_pending_->paused_since.reset();
+        }
+        if (now >= auto_portrait_pending_->deadline) {
+            abort(false, "timeout", false);
             return;
         }
         try {
             if (!auto_portrait_pending_->encoded.valid()) {
                 media_capture::CapturedPixels pixels;
-                const auto state = auto_isolated_portrait_.poll(pixels);
+                const auto state = auto_isolated_portrait_.poll_batch(pixels);
                 if (state == IsolatedPortrait::State::pending) return;
                 if (state != IsolatedPortrait::State::ready) {
-                    abort(false, state == IsolatedPortrait::State::failed ? "afterglow_failed" : "afterglow_stale");
+                    const bool stale = state == IsolatedPortrait::State::stale;
+                    abort(false, stale ? "afterglow_stale" : "afterglow_failed", stale);
                     return;
                 }
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                REX::INFO("SYNTH AutoPortraits: Afterglow render ready for {} (ref={:08X}), encoding...",
+                    auto_portrait_pending_->actor_name, auto_portrait_pending_->actor.form);
+#endif
                 auto_portrait_pending_->encoded = encode_isolated_portrait(
                     std::move(pixels), dialogue_.background_turn(), auto_portrait_pending_->deadline);
-                if (!auto_portrait_pending_->encoded.valid()) abort(false, "encode_queue_rejected");
+                if (!auto_portrait_pending_->encoded.valid()) abort(false, "encode_queue_rejected", false);
                 return;
             }
             if (auto_portrait_pending_->encoded.wait_for(std::chrono::seconds{0}) != std::future_status::ready) return;
+            if (vision_.active()) return;
             auto image = auto_portrait_pending_->encoded.get();
-            if (!image || !auto_isolated_portrait_.current() || !isolated_portrait_ready()) {
-                abort(false, !image ? "encode_empty" : "stale_after_encode");
+            if (!image) {
+                abort(false, "encode_empty", false);
+                return;
+            }
+            if (!auto_isolated_portrait_.current()) {
+                abort(false, "stale_after_encode", true);
+                return;
+            }
+            if (terminal_.load(std::memory_order_acquire) || halting_.load(std::memory_order_acquire) ||
+                cancellation_.is_cancelled() || !client_.isolated_portrait_ready()) {
+                abort(false, "isolated_render_not_ready", false);
                 return;
             }
             auto snapshot = runtime.capture_snapshot(now);
@@ -4720,9 +4771,9 @@ private:
                     [](std::string) { return core::CancellationToken{}; },
                     dialogue_.background_turn(), nullptr, std::move(frame));
             }
-            abort(submitted, submitted ? "" : (subject ? "upload_submit_rejected" : "subject_left_snapshot"));
+            abort(submitted, submitted ? "" : (subject ? "upload_submit_rejected" : "subject_left_snapshot"), false);
         } catch (...) {
-            abort(false, "exception");
+            abort(false, "exception", false);
         }
     }
 
@@ -4775,6 +4826,7 @@ private:
         Snapshot snapshot;
         std::uint64_t generation{};
         core::SnapshotClock::time_point deadline{};
+        std::optional<core::SnapshotClock::time_point> paused_since{};
         std::future<std::shared_ptr<const media_capture::CapturedImage>> encoded;
     };
     IsolatedPortrait auto_isolated_portrait_;
