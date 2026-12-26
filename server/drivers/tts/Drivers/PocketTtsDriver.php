@@ -330,6 +330,7 @@ function pockettts_prepare_voice(string $endpoint, string $voice, ?string $root 
 // Builds a PocketTTS request for either the Python or audio.cpp API.
 function pockettts_build_request($endpoint, $text, $voice, $language, ?string $apiFormat = null) {
 	$endpoint = pockettts_effective_endpoint($endpoint);
+	$baseUrl = preg_replace('#(?:/v1/audio/speech|/tts_to_audio)$#', '', rtrim($endpoint, '/'));
 	if (pockettts_is_audio_cpp($endpoint, $apiFormat)) {
 		$data = [
 			'model' => pockettts_scalar_setting('model', 'pocket-tts'),
@@ -338,32 +339,46 @@ function pockettts_build_request($endpoint, $text, $voice, $language, ?string $a
 			'response_format' => 'wav',
 		];
 		$data = array_merge($data, pockettts_backend_voice_payload($voice, $endpoint, $data));
-		$url = substr($endpoint, -16) === '/v1/audio/speech'
-			? $endpoint
-			: $endpoint . '/v1/audio/speech';
-		return ['url' => $url, 'data' => $data];
+		$encodedBody = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		if (!is_string($encodedBody)) {
+			throw new RuntimeException('Failed to encode PocketTTS request body.');
+		}
+		if (is_array($data['voice_ref'] ?? null) && strlen($encodedBody) > POCKETTTS_MAX_INLINE_REQUEST_BYTES) {
+			$label = preg_replace('/\.wav$/i', '', (string) $voice);
+			throw new RuntimeException("The voice sample {$label}.wav is too long for the remote audio.cpp request limit.");
+		}
+		return ['url' => $baseUrl . '/v1/audio/speech', 'data' => $data, 'body' => $encodedBody];
 	}
 
 	$pocketSpeaker = $voice;
 	if (is_string($pocketSpeaker) && preg_match('/\.wav$/i', $pocketSpeaker) && is_file($pocketSpeaker)) {
 		$pocketSpeaker = pathinfo($pocketSpeaker, PATHINFO_FILENAME);
 	}
+	$data = [
+		'text' => $text,
+		'speaker_wav' => $pocketSpeaker,
+		'language' => $language ?: 'en',
+	];
+	$encodedBody = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+	if (!is_string($encodedBody)) {
+		throw new RuntimeException('Failed to encode PocketTTS request body.');
+	}
 	return [
-		'url' => $endpoint . '/tts_to_audio',
-		'data' => [
-			'text' => $text,
-			'speaker_wav' => $pocketSpeaker,
-			'language' => $language ?: 'en',
-		],
+		'url' => $baseUrl . '/tts_to_audio',
+		'data' => $data,
+		'body' => $encodedBody,
 	];
 }
 
 function pockettts_post_request(array $request) {
+	$content = isset($request['body']) && is_string($request['body'])
+		? $request['body']
+		: json_encode($request['data'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 	$options = [
 		'http' => [
 			'header' => "Content-type: application/json\r\nAccept: audio/wav\r\n",
 			'method' => 'POST',
-			'content' => json_encode($request['data']),
+			'content' => $content,
 		],
 	];
 	$context = stream_context_create($options);

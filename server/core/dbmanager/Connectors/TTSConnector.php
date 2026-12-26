@@ -379,6 +379,27 @@ class TTSConnector
         return $metadata;
     }
 
+    /**
+     * Repairs only schema-shaped entries in stored connector metadata while preserving every valid scalar value
+     * (including stored voicelogic and non-blank strings), filling defaults only for missing or removed fields.
+     */
+    public function repairSchemaSeedMetadata($driver, array $metadata): array
+    {
+        $driver = $this->normalizeDriver($driver);
+        foreach ($metadata as $key => $value) {
+            if (is_array($value) && (isset($value['type']) || isset($value['values']) || isset($value['description']))) {
+                unset($metadata[$key]);
+            }
+        }
+        $metadata = $this->mergeMissingMetadataDefaults($metadata, self::$sharedMetadataDefaultMap);
+        $metadata = $this->mergeMissingMetadataDefaults($metadata, self::$metadataDefaultMap[$driver] ?? []);
+        if (in_array($driver, ['xtts-fastapi', 'chatterbox', 'pockettts', 'omnivoice'], true)) {
+            $metadata = $this->mergeMissingMetadataDefaults($metadata, ['voicelogic' => 'voicetype']);
+        }
+
+        return $metadata;
+    }
+
     public function applyForcedMetadataDefaults($driver, array $metadata): array
     {
         $driver = $this->normalizeDriver($driver);

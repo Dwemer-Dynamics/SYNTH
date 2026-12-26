@@ -221,7 +221,7 @@ try {
             continue;
         }
         $rawMeta = $ttsConnector->decodeMetadata($ttsRow['metadata'] ?? '{}');
-        $cleanMeta = $ttsConnector->applyForcedMetadataDefaults(strval($ttsRow['driver'] ?? ''), $rawMeta);
+        $cleanMeta = $ttsConnector->repairSchemaSeedMetadata(strval($ttsRow['driver'] ?? ''), $rawMeta);
         $encodedMeta = json_encode($cleanMeta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         if ($db->execQuery("UPDATE public.core_tts_connector SET metadata = \$1 WHERE id = \$2", [$encodedMeta, $ttsId]) === false) {
             throw new \RuntimeException("Failed to update core_tts_connector row #{$ttsId}.");

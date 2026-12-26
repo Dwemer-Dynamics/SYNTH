@@ -124,26 +124,7 @@ class GoogleOpenAiJsonDriver
         ];
 
         if (\Synth\Bootstrap::has('FUNCTIONS_ARE_ENABLED') && \Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
-            $commandPrompt = (string) (\Synth\Bootstrap::config("COMMAND_PROMPT") ?? '');
-            $trimmedCommand = trim($commandPrompt);
-            if ($trimmedCommand !== '') {
-                $targetIdx = 0;
-                $alreadyRendered = false;
-                foreach ($contextData as $idx => $entry) {
-                    if (is_array($entry) && ($entry["role"] ?? "") === "system") {
-                        $targetIdx = $idx;
-                        $systemContent = strval($entry["content"] ?? '');
-                        if (str_contains($systemContent, $trimmedCommand)
-                            || str_contains($systemContent, '<general_instructions>')
-                            || str_contains($systemContent, '## General Instructions')) {
-                            $alreadyRendered = true;
-                        }
-                    }
-                }
-                if (!$alreadyRendered && isset($contextData[$targetIdx]) && is_array($contextData[$targetIdx])) {
-                    $contextData[$targetIdx]["content"] = strval($contextData[$targetIdx]["content"] ?? '') . $commandPrompt;
-                }
-            }
+            $contextData[0]["content"].=\Synth\Bootstrap::config("COMMAND_PROMPT");
         }
 
         $pb=[];

@@ -28,7 +28,7 @@ final class TurnRechatPreparation
                 \Synth\Bootstrap::set('RECHAT_RESOLVED_TARGET', ['selected'=>\Synth\Bootstrap::config('SYNTH_NAME'),'mode'=>$ownedRound['policy']['mode'],
                     'chain_id'=>strval($ownedRound['chain_id']),'people_pipe'=>strval($gameRequest[4] ?? '')]);
                 if (intval($ownedRound['round_number'])>=intval($ownedRound['budget'])) {
-                    self::appendVolatileRechatNote("[This is your final response in this exchange. Conclude your current thought naturally - you are not leaving, just finishing what you were saying for now.]");
+                    self::appendVolatileRechatNote("Bring the exchange to a natural end.");
                 }
                 self::injectSealedGroupOrders(
                     strval($ownedRound['root_request_id'] ?? $ownedRound['origin_request_id'] ?? $ownedRound['chain_id'] ?? ''),

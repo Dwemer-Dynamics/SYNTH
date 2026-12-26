@@ -154,15 +154,15 @@ final class OpenRouterSseTrailerTest extends TestCase
         rewind($fp);
 
         $prevTimeout = \Synth\Bootstrap::config('HTTP_TIMEOUT');
-        \Synth\Bootstrap::set('HTTP_TIMEOUT', 18);
+        \Synth\Bootstrap::set('HTTP_TIMEOUT', 12);
         try {
             $timeoutProp = $ref->getProperty('_timeout');
-            $timeoutProp->setValue($driver, 18);
+            $timeoutProp->setValue($driver, 90);
             $reset = $ref->getMethod('resetReply');
             $reset->invoke($driver);
 
-            // Effective timeout uses request deadline rather than clamping to a 60s minimum.
-            self::assertSame(18, $ref->getProperty('_effectiveTimeout')->getValue($driver));
+            // Configured HTTP_TIMEOUT is honoured as an explicit total rather than raised to 30/90s.
+            self::assertSame(12, $ref->getProperty('_effectiveTimeout')->getValue($driver));
             self::assertNull($ref->getProperty('_lastStreamedObject')->getValue($driver));
             self::assertNull($ref->getProperty('_streamUsage')->getValue($driver));
 
@@ -191,10 +191,9 @@ final class OpenRouterSseTrailerTest extends TestCase
         }
     }
 
-    public function testOpenRouterDriverDoesNotDuplicateRenderedCommandPromptOrInsertEmptyUsage(): void
+    public function testOpenRouterDriverDoesNotRecordOkForUsageOnlyOrEmptyStream(): void
     {
         $driver = new \Synth\Drivers\Llm\Drivers\OpenRouterJsonDriver();
-        $capturedRequest = null;
         $recordedAudit = [];
 
         $fakeDb = new class($recordedAudit) {
@@ -212,7 +211,6 @@ final class OpenRouterSseTrailerTest extends TestCase
         $prevDb = \Synth\Bootstrap::config('db');
         $prevConnector = \Synth\Bootstrap::config('CONNECTOR');
         $prevFuncs = \Synth\Bootstrap::config('FUNCTIONS_ARE_ENABLED');
-        $prevCmd = \Synth\Bootstrap::config('COMMAND_PROMPT');
         $prevResp = \Synth\Bootstrap::config('responseTemplate');
         $prevPlayer = \Synth\Bootstrap::config('PLAYER_NAME');
         $prevSynthName = \Synth\Bootstrap::config('SYNTH_NAME');
@@ -240,14 +238,16 @@ final class OpenRouterSseTrailerTest extends TestCase
                     'ENFORCE_JSON' => false,
                 ],
             ]);
-            \Synth\Bootstrap::set('FUNCTIONS_ARE_ENABLED', true);
-            \Synth\Bootstrap::set('COMMAND_PROMPT', 'Use the Talk action.');
+            \Synth\Bootstrap::set('FUNCTIONS_ARE_ENABLED', false);
             \Synth\Bootstrap::set('responseTemplate', ['character' => '', 'message' => '']);
-            \Synth\Bootstrap::set('mockConnectorSend', static function (string $url, $context) use (&$capturedRequest) {
-                $opts = stream_context_get_options($context);
-                $capturedRequest = json_decode((string) ($opts['http']['content'] ?? ''), true);
+            \Synth\Bootstrap::set('mockConnectorSend', static function (string $url, $context) {
                 $stream = fopen('php://memory', 'r+');
-                fwrite($stream, "data: [DONE]\n\n");
+                fwrite($stream, implode("\n", [
+                    'data: {"id":"gen-empty","choices":[{"index":0,"delta":{"content":"","role":"assistant"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":0,"total_tokens":10}}',
+                    '',
+                    'data: [DONE]',
+                    '',
+                ]));
                 rewind($stream);
                 return $stream;
             });
@@ -258,17 +258,14 @@ final class OpenRouterSseTrailerTest extends TestCase
             $contextData = [
                 ['role' => 'system', 'content' => '<roleplay_instructions>Stay in character.</roleplay_instructions>'],
                 ['role' => 'user', 'content' => 'Hello.'],
-                ['role' => 'system', 'content' => "<general_instructions>\nUse the Talk action.\n</general_instructions>"],
             ];
             $driver->open($contextData, []);
-            $driver->close('empty_stream_test');
+            while ($driver->primary_handler && !feof($driver->primary_handler)) {
+                $driver->process();
+            }
+            $driver->close('usage_only_stream_test');
 
-            self::assertIsArray($capturedRequest);
-            $joined = json_encode($capturedRequest['messages'] ?? []);
-            self::assertIsString($joined);
-            self::assertSame(1, substr_count($joined, 'Use the Talk action.'), 'COMMAND_PROMPT must not be appended twice when TurnPromptBuilder already rendered it.');
-
-            // Empty stream with no content and no usage must record ERROR|INVALID JSON RESPONSE rather than Ok with empty usage.
+            // Usage-only stream with no reply content must record ERROR|INVALID JSON RESPONSE rather than Ok.
             self::assertNotEmpty($recordedAudit);
             [$table, $row] = end($recordedAudit);
             self::assertSame('core_audit_request', $table);
@@ -278,7 +275,6 @@ final class OpenRouterSseTrailerTest extends TestCase
             \Synth\Bootstrap::set('db', $prevDb);
             \Synth\Bootstrap::set('CONNECTOR', $prevConnector);
             \Synth\Bootstrap::set('FUNCTIONS_ARE_ENABLED', $prevFuncs);
-            \Synth\Bootstrap::set('COMMAND_PROMPT', $prevCmd);
             \Synth\Bootstrap::set('responseTemplate', $prevResp);
             if ($prevPlayer === null) {
                 \Synth\Bootstrap::forget('PLAYER_NAME');

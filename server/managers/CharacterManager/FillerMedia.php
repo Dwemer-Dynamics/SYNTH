@@ -44,6 +44,7 @@ final class FillerMedia
             return null;
         }
         try {
+            require_once dirname(__DIR__, 2) . '/core/entities/dialogue.php';
             $event = $owner->event;
             if (($event['protocol_version'] ?? 0) !== 2
                 || !in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
@@ -118,7 +119,9 @@ final class FillerMedia
                 if (!$published) @unlink($path);
                 fclose($file);
             }
-        } catch (\Throwable) {}
+        } catch (\Throwable $failure) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'FillerMedia', 'Filler offer failed: ' . $failure::class);
+        }
         return null;
     }
 

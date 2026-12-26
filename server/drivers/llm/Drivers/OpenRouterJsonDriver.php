@@ -488,6 +488,15 @@ class OpenRouterJsonDriver
         $this->_timeout = intval(($this->_is_reasoning) ? 90 : 30); // reasoning models could think more than 2 minutes
     }   
     
+    private function resolveRequestTimeout(): int
+    {
+        $configured = \Synth\Bootstrap::config("HTTP_TIMEOUT");
+        if (is_numeric($configured) && intval($configured) > 0) {
+            return intval($configured);
+        }
+        return max(1, intval($this->_timeout ?? 30));
+    }
+
     private function resetReply(): void
     {
         $this->_privateFinishReason=null;
@@ -500,7 +509,7 @@ class OpenRouterJsonDriver
         $this->_streamUsage = null;
         // Timeout state belongs to this stream instance, never a stale process-global timestamp.
         $this->_streamStartedAt = time();
-        $this->_effectiveTimeout = max(1, intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 30), intval($this->_timeout ?? 30));
+        $this->_effectiveTimeout = $this->resolveRequestTimeout();
     }
 
     public function open($contextData, $customParms)
@@ -543,26 +552,7 @@ class OpenRouterJsonDriver
         }
 
         if (\Synth\Bootstrap::has('FUNCTIONS_ARE_ENABLED') && \Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
-            $commandPrompt = (string) (\Synth\Bootstrap::config("COMMAND_PROMPT") ?? '');
-            $trimmedCommand = trim($commandPrompt);
-            if ($trimmedCommand !== '') {
-                $targetIdx = 0;
-                $alreadyRendered = false;
-                foreach ($contextData as $idx => $entry) {
-                    if (is_array($entry) && ($entry["role"] ?? "") === "system") {
-                        $targetIdx = $idx;
-                        $systemContent = strval($entry["content"] ?? '');
-                        if (str_contains($systemContent, $trimmedCommand)
-                            || str_contains($systemContent, '<general_instructions>')
-                            || str_contains($systemContent, '## General Instructions')) {
-                            $alreadyRendered = true;
-                        }
-                    }
-                }
-                if (!$alreadyRendered && isset($contextData[$targetIdx]) && is_array($contextData[$targetIdx])) {
-                    $contextData[$targetIdx]["content"] = strval($contextData[$targetIdx]["content"] ?? '') . $commandPrompt;
-                }
-            }
+            $contextData[0]["content"].=\Synth\Bootstrap::config("COMMAND_PROMPT");
         }
         
         if (\Synth\Bootstrap::has('PATCH_PROMPT_ENFORCE_ACTIONS') && \Synth\Bootstrap::config("PATCH_PROMPT_ENFORCE_ACTIONS")) {
@@ -1086,7 +1076,7 @@ class OpenRouterJsonDriver
 
         $data["usage"]=["include"=>true];
 
-        $timeout = max(1, intval((\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?? 30), intval($this->_timeout ?? 30));
+        $timeout = $this->resolveRequestTimeout();
         $this->_effectiveTimeout = $timeout;
         $this->_streamStartedAt = time();
         $options = array(
@@ -1205,7 +1195,7 @@ class OpenRouterJsonDriver
         }
         $streamTimeout = $this->_effectiveTimeout > 0
             ? $this->_effectiveTimeout
-            : max(1, intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 30), intval($this->_timeout ?? 30));
+            : $this->resolveRequestTimeout();
         if ((time() - $this->_streamStartedAt) > $streamTimeout) {
             $this->_forcedClose = true;
             return -1;
@@ -1302,7 +1292,7 @@ class OpenRouterJsonDriver
                 ? $json_response["usage"]
                 : null);
 
-        if (is_array($json_response) || $usage !== null) {
+        if (is_array($json_response) && trim((string) $this->_buffer) !== '') {
                 if (\Synth\Bootstrap::db()) {
                     $auditRecord = array(
                         'request' => json_encode($this->_dataSent),

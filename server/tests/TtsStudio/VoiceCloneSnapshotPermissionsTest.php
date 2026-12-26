@@ -215,18 +215,53 @@ final class VoiceCloneSnapshotPermissionsTest extends TestCase
                 self::assertStringContainsString('too long for the remote audio.cpp request limit', $error->getMessage());
             }
 
-            // Schema-shaped entries are stripped while existing scalar connector metadata values stay intact.
+            // Route suffix stripping works regardless of which known suffix is present on the configured endpoint.
+            $audioCppReq = pockettts_build_request('http://127.0.0.1:8086/tts_to_audio', 'Hello.', 'alba', 'en', 'audio_cpp');
+            self::assertSame('http://127.0.0.1:8086/v1/audio/speech', $audioCppReq['url']);
+            self::assertIsString($audioCppReq['body'] ?? null);
+
+            $legacyReq = pockettts_build_request('http://127.0.0.1:8086/v1/audio/speech', 'Hello.', 'alba', 'en', 'legacy');
+            self::assertSame('http://127.0.0.1:8086/tts_to_audio', $legacyReq['url']);
+            self::assertIsString($legacyReq['body'] ?? null);
+
+            // Schema-shaped entries are stripped while existing scalar connector metadata values (including voicelogic) stay intact.
             $connector = new \Synth\Core\DbManager\Connectors\TTSConnector();
-            $cleaned = $connector->applyForcedMetadataDefaults('pockettts', [
+            $cleaned = $connector->repairSchemaSeedMetadata('pockettts', [
                 'endpoint' => ['type' => 'url', 'description' => 'schema'],
                 'language' => 'fr',
+                'voicelogic' => 'custom_logic',
                 'custom_scalar' => 'keep-me',
             ]);
             self::assertArrayNotHasKey('endpoint', $cleaned);
             self::assertSame('fr', $cleaned['language']);
+            self::assertSame('custom_logic', $cleaned['voicelogic']);
             self::assertSame('keep-me', $cleaned['custom_scalar']);
             self::assertSame('maleadult02', $cleaned['fallback_male']);
             self::assertSame('femaleadult02', $cleaned['fallback_female']);
+
+            // TranscriptGuard reads conf_schema.json defaults when unset while honoring an explicit saved false.
+            $prevFiller = \Synth\Bootstrap::config('SPEECH_FILLER_FILTER');
+            $prevEcho = \Synth\Bootstrap::config('SPEECH_ECHO_GUARD');
+            try {
+                \Synth\Bootstrap::forget('SPEECH_FILLER_FILTER');
+                \Synth\Bootstrap::forget('SPEECH_ECHO_GUARD');
+                self::assertTrue(\Synth\Drivers\Stt\TranscriptGuard::drops('...', null, ''));
+
+                \Synth\Bootstrap::set('SPEECH_FILLER_FILTER', false);
+                \Synth\Bootstrap::set('SPEECH_ECHO_GUARD', false);
+                self::assertFalse(\Synth\Drivers\Stt\TranscriptGuard::drops('...', null, ''));
+            } finally {
+                if ($prevFiller === null) {
+                    \Synth\Bootstrap::forget('SPEECH_FILLER_FILTER');
+                } else {
+                    \Synth\Bootstrap::set('SPEECH_FILLER_FILTER', $prevFiller);
+                }
+                if ($prevEcho === null) {
+                    \Synth\Bootstrap::forget('SPEECH_ECHO_GUARD');
+                } else {
+                    \Synth\Bootstrap::set('SPEECH_ECHO_GUARD', $prevEcho);
+                }
+            }
         } finally {
             if ($prevTts === null) {
                 \Synth\Bootstrap::forget('TTS');
