@@ -34,9 +34,23 @@ final class VoiceSampleUpload
      */
     public function store(array $files): array
     {
-        if (!is_dir($this->voiceDir) && !@mkdir($this->voiceDir, 0775, true) && !is_dir($this->voiceDir)) {
+        $trimmedDir = rtrim($this->voiceDir, '/\\');
+        $dataDir = dirname($trimmedDir);
+        if (!is_dir($trimmedDir) && !@mkdir($trimmedDir, 02770, true) && !is_dir($trimmedDir)) {
             $this->result['errors'][] = 'The voice folder data/voices could not be created.';
             return $this->result;
+        }
+        if (!is_link($dataDir) && is_dir($dataDir)) {
+            $dataPerms = @fileperms($dataDir);
+            if ($dataPerms !== false && ($dataPerms & 0050) !== 0050) {
+                @chmod($dataDir, 0750);
+            }
+        }
+        if (!is_link($trimmedDir) && is_dir($trimmedDir)) {
+            $voicePerms = @fileperms($trimmedDir);
+            if ($voicePerms === false || ($voicePerms & 02777) !== 02770) {
+                @chmod($trimmedDir, 02770);
+            }
         }
         foreach ($files as $file) {
             $name = basename(str_replace('\\', '/', (string) $file['name']));
@@ -123,6 +137,9 @@ final class VoiceSampleUpload
         if ($reason === '') {
             $path = $this->voiceDir . '.' . strtolower($voice) . '.lock';
             $lock = is_link($path) ? false : @fopen($path, 'c');
+            if ($lock && !is_link($path) && is_file($path)) {
+                @chmod($path, 0660);
+            }
             if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
                 $reason = 'the voice could not be locked. Retry shortly.';
             }
@@ -142,7 +159,7 @@ final class VoiceSampleUpload
                 $this->result['errors'][] = $name . ': ' . ($reason !== '' ? $reason : 'the sample could not be stored.');
                 return;
             }
-            @chmod($target, 0664);
+            @chmod($target, 0660);
             if ($exists) {
                 @unlink($this->voiceDir . $voice . '.json');
                 $this->result['replaced'][] = $voice;

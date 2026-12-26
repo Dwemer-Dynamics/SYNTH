@@ -98,6 +98,7 @@ $synthApiBodyLimits = [
     'bgl/action' => 1024,
     'bgl/map' => 1024,
     'bgl/map-tiles' => 3145728,              // at most 8 JPEG terrain tiles (3 MiB)
+    'bgl/nav-graph' => 8388608,              // live game navmesh graph upload (CHIM 4 parity, 8 MiB)
     'health/llm' => 64,                      // Home's reply-model batch test ({})
     'narrator/native' => 49152,              // a narrator save: four text fields of at most 4000 characters
     'settings/favorites' => 512,
@@ -163,7 +164,7 @@ if (in_array($route, ['settings/star', 'player/portrait', 'player/portrait/thumb
     require __DIR__ . '/routes.php';
     return;
 }
-if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'diary/audio', 'narrator-diary/book', 'narrator-diary/settings', 'narrator-diary/preview', 'narrator-diary/request', 'character/creator', 'bgl/page', 'bgl/action', 'bgl/map', 'narrator/native', 'settings/globals', 'settings/catalog', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
+if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'diary/audio', 'narrator-diary/book', 'narrator-diary/settings', 'narrator-diary/preview', 'narrator-diary/request', 'character/creator', 'bgl/page', 'bgl/action', 'bgl/map', 'bgl/nav-graph', 'narrator/native', 'settings/globals', 'settings/catalog', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

@@ -281,8 +281,21 @@ final class VoiceTypeManifest
         }
         $hash = self::normalizeLoadOrderHash($loadOrderHash);
 
-        if (!is_dir($this->voiceDir) && !@mkdir($this->voiceDir, 0775, true) && !is_dir($this->voiceDir)) {
+        $dataDir = dirname($this->voiceDir);
+        if (!is_dir($this->voiceDir) && !@mkdir($this->voiceDir, 02770, true) && !is_dir($this->voiceDir)) {
             throw new RuntimeException('Voice sample directory is unavailable.');
+        }
+        if (!is_link($dataDir) && is_dir($dataDir)) {
+            $dataPerms = @fileperms($dataDir);
+            if ($dataPerms !== false && ($dataPerms & 0050) !== 0050) {
+                @chmod($dataDir, 0750);
+            }
+        }
+        if (!is_link($this->voiceDir) && is_dir($this->voiceDir)) {
+            $voicePerms = @fileperms($this->voiceDir);
+            if ($voicePerms === false || ($voicePerms & 02777) !== 02770) {
+                @chmod($this->voiceDir, 02770);
+            }
         }
 
         $record = [
@@ -297,6 +310,9 @@ final class VoiceTypeManifest
         $lock = @fopen($lockPath, 'c');
         if (!is_resource($lock)) {
             throw new RuntimeException('Unable to open voice type manifest lock.');
+        }
+        if (!is_link($lockPath) && is_file($lockPath)) {
+            @chmod($lockPath, 0660);
         }
         $tmpPath = null;
         try {
@@ -316,9 +332,13 @@ final class VoiceTypeManifest
             } finally {
                 fclose($tmp);
             }
+            @chmod($tmpPath, 0660);
             $target = $this->manifestPath();
             if (!@rename($tmpPath, $target)) {
                 throw new RuntimeException('Unable to publish voice type manifest.');
+            }
+            if (!is_link($target) && is_file($target)) {
+                @chmod($target, 0660);
             }
             $tmpPath = null;
         } finally {

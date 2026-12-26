@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Synth\Managers\CharacterManager;
 
+use Synth\Bootstrap;
 use Synth\Core\AdmittedTurn;
+use Synth\Core\CharacterKey;
 use Synth\Core\Entities\System\TtsFiller;
+use Synth\Core\PlacedCharacter;
+use Synth\Core\TurnRequest;
+use Synth\Drivers\Tts\ProfileSpeechDriver;
 use Synth\Lib\RequestBody;
 
 // One local, consumable admission per exact wire request. No bytes in the public media store.
@@ -16,11 +21,60 @@ final class FillerMedia
     // The lookup key itself is never stored. Separate hosts or isolated temp directories simply miss.
     private static function path(string $key): string
     {
-        $dir = sys_get_temp_dir().'/synth-filler-'.hash('sha256', __DIR__);
+        $euidSuffix = function_exists('posix_geteuid') ? '-' . posix_geteuid() : '';
+        $dir = sys_get_temp_dir().'/synth-filler-'.hash('sha256', __DIR__).$euidSuffix;
         if (!is_dir($dir)) @mkdir($dir, 0700);
-        if (is_link($dir) || !is_dir($dir) || fileowner($dir) !== posix_geteuid()
-            || (fileperms($dir) & 0777) !== 0700) throw new \RuntimeException();
+        if (is_link($dir) || !is_dir($dir) || (function_exists('posix_geteuid') && fileowner($dir) !== posix_geteuid())
+            || (PHP_OS_FAMILY !== 'Windows' && (fileperms($dir) & 0777) !== 0700)) throw new \RuntimeException();
         return $dir.'/'.hash('sha256', $key);
+    }
+
+    /**
+     * Publishes a filler ticket for an ordinary unmarked input_text / input_audio turn on the v2 pipeline,
+     * mirroring DialogueManager::converse() so cached fillers cover pre-first-line latency in normal gameplay.
+     */
+    public static function offerForTurn(
+        object $db,
+        ?\SYNTHClaimedRequest $owner,
+        array $npcRow,
+        array $profileRow,
+        array $connectorRow
+    ): ?self {
+        if ($owner === null) {
+            return null;
+        }
+        try {
+            $event = $owner->event;
+            if (($event['protocol_version'] ?? 0) !== 2
+                || !in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
+                || !in_array('dialogue.filler.v1', $event['capabilities'] ?? [], true)) {
+                return null;
+            }
+            $context = \synth_protocol_original_context($db, $event);
+            $target = is_array($context['target'] ?? null) ? $context['target'] : null;
+            if (!is_array($context) || $target === null) {
+                return null;
+            }
+            $key = CharacterKey::of($target);
+            $npcId = (int) ($npcRow['id'] ?? 0);
+            $actorIdentityId = (int) ($npcRow['actor_identity_id'] ?? 0);
+            $profileId = (int) ($profileRow['id'] ?? 0);
+            if ($key === null || $npcId <= 0 || $actorIdentityId <= 0 || $profileId <= 0) {
+                return null;
+            }
+            $speech = ProfileSpeechDriver::profileSettings($npcRow, $profileRow, [
+                'LANG_LLM_XTTS' => Bootstrap::config('LANG_LLM_XTTS') ?? false,
+                'TTS_FFMPEG_FILTERS' => Bootstrap::config('TTS_FFMPEG_FILTERS') ?? [],
+            ]);
+            if ($speech === null) {
+                return null;
+            }
+            $character = new PlacedCharacter($key, $target, $actorIdentityId, $npcRow, $profileRow, $connectorRow);
+            $turn = new AdmittedTurn(new TurnRequest($event, $context), $character, $speech);
+            return self::offer($owner, $turn);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     // Publish only a complete ticket. An interrupted write must not block later offers.

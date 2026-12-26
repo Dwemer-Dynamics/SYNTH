@@ -202,7 +202,8 @@ final class HomeParityTest extends TestCase
 
         $mapTileSource = file_get_contents($root . '/api/v1/bgl/map-tile.php');
         self::assertIsString($mapTileSource);
-        self::assertStringContainsString("synthManagementRequestRefusal(\$_SERVER, 'browser')", $mapTileSource);
+        self::assertStringContainsString('LocalAccess::allows(', $mapTileSource);
+        self::assertStringNotContainsString("synthManagementRequestRefusal(\$_SERVER, 'browser')", $mapTileSource);
 
         $summarySource = file_get_contents($root . '/api/v1/home/summary.php');
         self::assertIsString($summarySource);

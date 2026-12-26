@@ -395,15 +395,18 @@ $renderPage = static function (ServerRequestInterface $request, ResponseInterfac
         $vars['setting_search_labels'] = FavoriteSettings::searchLabels();
     }
 
-    $scopePlaythrough = $request->getQueryParams()['playthrough'] ?? null;
+    $queryParams = $request->getQueryParams();
+    $scopePlaythrough = $queryParams['playthrough'] ?? null;
     $scopeQuery = is_string($scopePlaythrough) && preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $scopePlaythrough) === 1
         ? '&playthrough=' . rawurlencode($scopePlaythrough)
         : '';
+    $embedded = ($queryParams['ingame'] ?? null) === '1';
 
     return Twig::fromRequest($request)->render($response, $page['template'], ($loaded['vars'] ?? []) + ($page['vars'] ?? []) + $vars + [
         'nav_menu' => $page['menu'] ?? null,
         'nav_current' => $page['tab'] ?? null,
         'scope_query' => $scopeQuery,
+        'embedded' => $embedded,
     ]);
 };
 $tabOf = static function (array $query): ?string {

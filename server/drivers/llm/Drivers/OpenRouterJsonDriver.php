@@ -64,6 +64,8 @@ class OpenRouterJsonDriver
     protected $_cot_tag_base;
     protected $_output_buffer; 
     protected $_timeout;
+    protected int $_streamStartedAt = 0;
+    protected int $_effectiveTimeout = 60;
     protected $_is_grok;
     protected $_lastStreamedObject;
     protected $_lastStreamErrorCode;
@@ -493,8 +495,9 @@ class OpenRouterJsonDriver
         $this->_commandBuffer = [];
         $this->_forcedClose = false;
         $this->_pendingContextLog = null;
-        // Timeout state belongs to this stream, including reused PHP workers.
-        \Synth\Bootstrap::set('patch_openrouter_timeout', time());
+        // Timeout state belongs to this stream instance, never a stale process-global timestamp.
+        $this->_streamStartedAt = time();
+        $this->_effectiveTimeout = max(60, intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 30), intval($this->_timeout ?? 30));
     }
 
     public function open($contextData, $customParms)
@@ -537,7 +540,18 @@ class OpenRouterJsonDriver
         }
 
         if (\Synth\Bootstrap::has('FUNCTIONS_ARE_ENABLED') && \Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
-            $contextData[0]["content"].=\Synth\Bootstrap::config("COMMAND_PROMPT");
+            $commandPrompt = (string) (\Synth\Bootstrap::config("COMMAND_PROMPT") ?? '');
+            if ($commandPrompt !== '') {
+                $targetIdx = 0;
+                foreach ($contextData as $idx => $entry) {
+                    if (is_array($entry) && ($entry["role"] ?? "") === "system") {
+                        $targetIdx = $idx;
+                    }
+                }
+                if (isset($contextData[$targetIdx]) && is_array($contextData[$targetIdx])) {
+                    $contextData[$targetIdx]["content"] = strval($contextData[$targetIdx]["content"] ?? '') . $commandPrompt;
+                }
+            }
         }
         
         if (\Synth\Bootstrap::has('PATCH_PROMPT_ENFORCE_ACTIONS') && \Synth\Bootstrap::config("PATCH_PROMPT_ENFORCE_ACTIONS")) {
@@ -1013,7 +1027,7 @@ class OpenRouterJsonDriver
                 ['role' => 'system', 
                  'content' => "" // "Role-play in Fallout universe. "
                  ."You are an expert with extensive knowledge about Fallout lore focusing on puzzle solutions, quests, places and people." 
-                 ." Use web sources like gamerant.com, en.uesp.net, elderscrolls.fandom.com, gaming.stackexchange.com and avoid video sources like youtube.com "
+                 ." Use web sources like gamerant.com, fallout.wiki, fallout.fandom.com, gaming.stackexchange.com and avoid video sources like youtube.com "
                 ],
                 ['role' => 'user',
                  'content' => $s_prefix . trim($search_text)
@@ -1062,6 +1076,8 @@ class OpenRouterJsonDriver
         $data["usage"]=["include"=>true];
 
         $timeout = max(intval((\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?? 30), $this->_timeout);
+        $this->_effectiveTimeout = max(60, $timeout);
+        $this->_streamStartedAt = time();
         $options = array(
             'http' => array(
                 'follow_location' => 0,
@@ -1173,10 +1189,13 @@ class OpenRouterJsonDriver
             \Synth\Bootstrap::unsetPath('PATCH', ["PREAPPEND"]);
         }
 
-        if (!\Synth\Bootstrap::has('patch_openrouter_timeout'))
-            \Synth\Bootstrap::set('patch_openrouter_timeout', time());
-
-        if ((time()-\Synth\Bootstrap::config("patch_openrouter_timeout"))>60) {
+        if ($this->_streamStartedAt <= 0) {
+            $this->_streamStartedAt = time();
+        }
+        $streamTimeout = $this->_effectiveTimeout > 0
+            ? $this->_effectiveTimeout
+            : max(60, intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 60));
+        if ((time() - $this->_streamStartedAt) > $streamTimeout) {
             $this->_forcedClose = true;
             return -1;
         }
@@ -1202,6 +1221,9 @@ class OpenRouterJsonDriver
         }
         if ($content !== "") {
             $this->_buffer .= $content;
+            $this->_lastStreamedObject = $data;
+        }
+        if (isset($data["usage"])) {
             $this->_lastStreamedObject = $data;
         }
 

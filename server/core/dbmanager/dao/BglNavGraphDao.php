@@ -36,6 +36,15 @@ final class BglNavGraphDao
         });
     }
 
+    /** Marks an existing graph as newest; returns false when no graph with this signature is stored. */
+    public function touch(string $signature): bool
+    {
+        return $this->connection()->executeStatement(
+            'UPDATE public.core_bgl_nav_graph SET last_seen_at = clock_timestamp() WHERE signature = ?',
+            [$signature]
+        ) > 0;
+    }
+
     /**
      * The graph stored last, or null when there is none.
      *

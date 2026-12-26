@@ -382,7 +382,16 @@ class TTSConnector
     public function applyForcedMetadataDefaults($driver, array $metadata): array
     {
         $driver = $this->normalizeDriver($driver);
-        $metadata = $this->mergeMissingMetadataDefaults($metadata, self::$sharedMetadataDefaultMap);
+        // Never seed or persist schema-object definitions ({type, values, description}) inside connector metadata.
+        foreach ($metadata as $key => $value) {
+            if (is_array($value) && (isset($value['type']) || isset($value['values']) || isset($value['description']))) {
+                unset($metadata[$key]);
+            }
+        }
+        $sharedDefaults = $driver === 'pockettts'
+            ? ['fallback_male' => 'marius', 'fallback_female' => 'alba']
+            : self::$sharedMetadataDefaultMap;
+        $metadata = $this->mergeMissingMetadataDefaults($metadata, $sharedDefaults);
         $metadata = $this->mergeMissingMetadataDefaults($metadata, self::$metadataDefaultMap[$driver] ?? []);
         if (in_array($driver, ['xtts-fastapi', 'chatterbox', 'pockettts', 'omnivoice'], true)) {
             $metadata['voicelogic'] = 'voicetype';
@@ -407,12 +416,33 @@ class TTSConnector
 
     public function getFallbackVoiceForGender($connectorData, $gender): string
     {
+        $driver = $this->normalizeDriver(is_array($connectorData) ? ($connectorData['driver'] ?? '') : '');
         $metadata = $this->applyForcedMetadataDefaults(
-            is_array($connectorData) ? ($connectorData['driver'] ?? '') : '',
+            $driver,
             $this->decodeMetadata(is_array($connectorData) ? ($connectorData['metadata'] ?? '{}') : '{}')
         );
+        $isFemale = $this->isFemaleGender($gender);
 
-        if ($this->isFemaleGender($gender)) {
+        if ($driver === 'pockettts' && $this->isAudioCppConnector($connectorData, $metadata)) {
+            $builtinDefault = $isFemale ? 'alba' : 'marius';
+            $configured = $this->resolveFallbackVoiceMetadata(
+                $metadata[$isFemale ? 'fallback_female' : 'fallback_male'] ?? null,
+                $builtinDefault
+            );
+            // Seeded maleadult02/femaleadult02 fail on fresh installs without local WAVs; map to audiocpp built-ins.
+            if ($configured === '' || in_array(strtolower($configured), ['maleadult02', 'femaleadult02'], true)) {
+                require_once dirname(__DIR__, 3) . '/managers/TtsStudio/Native/voice_clone_resolver.php';
+                $localWav = $configured !== ''
+                    ? synth_resolve_voice_clone_wav($configured, ['sync_sample' => false, 'allow_game_scan' => false])
+                    : '';
+                if ($localWav === '') {
+                    return $builtinDefault;
+                }
+            }
+            return $configured;
+        }
+
+        if ($isFemale) {
             return $this->resolveFallbackVoiceMetadata(
                 $metadata['fallback_female'] ?? null,
                 self::$sharedMetadataDefaultMap['fallback_female']
@@ -423,6 +453,20 @@ class TTSConnector
             $metadata['fallback_male'] ?? null,
             self::$sharedMetadataDefaultMap['fallback_male']
         );
+    }
+
+    private function isAudioCppConnector($connectorData, array $metadata = []): bool
+    {
+        $url = is_array($connectorData)
+            ? $this->resolveRuntimeUrlForDriver('pockettts', $connectorData['url'] ?? null, $metadata)
+            : '';
+        $url = trim(strval($url ?? ''));
+        require_once dirname(__DIR__, 3) . '/drivers/tts/TtsProviderRegistry.php';
+        \Synth\Drivers\Tts\TtsProviderRegistry::load('pockettts');
+        if (function_exists('pockettts_is_audio_cpp')) {
+            return pockettts_is_audio_cpp($url);
+        }
+        return preg_match('/\:8086(?:\/|$)/', $url) === 1 || str_contains($url, '/v1/audio/speech');
     }
 
     private function resolveFallbackVoiceMetadata($value, string $default): string
@@ -728,9 +772,13 @@ class TTSConnector
             $metadata['endpoint'] = $resolvedUrl;
             $metadata['url'] = $resolvedUrl;
             $metadata['URL'] = $resolvedUrl;
-            if ($driver === 'pockettts' && preg_match('/\:8086(?:\/|$)/', $resolvedUrl)) {
-                if (!is_scalar($metadata['model'] ?? null) || trim(strval($metadata['model'] ?? '')) === '') {
-                    $metadata['model'] = 'pocket-tts';
+            if ($driver === 'pockettts') {
+                require_once dirname(__DIR__, 3) . '/drivers/tts/TtsProviderRegistry.php';
+                \Synth\Drivers\Tts\TtsProviderRegistry::load('pockettts');
+                if (function_exists('pockettts_is_audio_cpp') && pockettts_is_audio_cpp($resolvedUrl)) {
+                    if (!is_scalar($metadata['model'] ?? null) || trim(strval($metadata['model'] ?? '')) === '') {
+                        $metadata['model'] = 'pocket-tts';
+                    }
                 }
             }
         }

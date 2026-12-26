@@ -9,7 +9,8 @@ function synth_tts_job_input_path(string $root, string $id, bool $create = false
 {
     $server=realpath($root);
     if ($server===false || !preg_match('/^[a-f0-9]{32}$/D',$id)) throw new LogicException('Invalid speech input identity');
-    $directory=rtrim(sys_get_temp_dir(),DIRECTORY_SEPARATOR).'/synth-tts-'.substr(hash('sha256',$server),0,24);
+    $euidSuffix = function_exists('posix_geteuid') ? ('-' . posix_geteuid()) : '';
+    $directory=rtrim(sys_get_temp_dir(),DIRECTORY_SEPARATOR).'/synth-tts-'.substr(hash('sha256',$server),0,24).$euidSuffix;
     if ($create && !is_dir($directory) && !@mkdir($directory,0700) && !is_dir($directory)) {
         throw new RuntimeException('Private speech storage unavailable');
     }

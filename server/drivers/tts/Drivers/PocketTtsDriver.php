@@ -189,6 +189,13 @@ function pockettts_effective_endpoint($endpoint = null, bool $forceRefresh = fal
 
 function pockettts_is_audio_cpp($endpoint = null) {
 	$endpoint = pockettts_effective_endpoint($endpoint);
+	$apiFormat = strtolower(pockettts_scalar_setting('api_format', ''));
+	if ($apiFormat === 'audio_cpp') {
+		return true;
+	}
+	if ($apiFormat === 'legacy') {
+		return false;
+	}
 	if (preg_match('/\:8086(?:\/|$)/', $endpoint) || strpos($endpoint, '/v1/audio/speech') !== false) {
 		return true;
 	}
@@ -196,31 +203,109 @@ function pockettts_is_audio_cpp($endpoint = null) {
 	return false;
 }
 
-function pockettts_backend_voice_payload($voice) {
+function pockettts_is_local_endpoint($endpoint = null): bool {
+	$endpoint = pockettts_effective_endpoint($endpoint);
+	$host = strtolower(strval(parse_url($endpoint, PHP_URL_HOST) ?? ''));
+	return in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true);
+}
+
+function pockettts_audiocpp_builtin_voices(): array {
+	return ['alba', 'marius', 'javert', 'jean', 'fantine', 'cosette', 'eponine', 'azelma'];
+}
+
+function pockettts_default_voice($voice = '', ?string $gender = null): string {
+	$configuredDefault = pockettts_scalar_setting('default_voice', '');
+	if ($configuredDefault !== '') {
+		return $configuredDefault;
+	}
+	$resolvedGender = $gender;
+	if ($resolvedGender === null || trim($resolvedGender) === '') {
+		$npc = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA');
+		if (is_array($npc) && is_scalar($npc['gender'] ?? null)) {
+			$resolvedGender = strval($npc['gender']);
+		}
+	}
+	$g = strtolower(trim(strval($resolvedGender ?? '')));
+	if (in_array($g, ['m', 'male', 'man', 'boy'], true)) {
+		return 'marius';
+	}
+	if (in_array($g, ['f', 'female', 'woman', 'girl'], true)) {
+		return 'alba';
+	}
+	$v = strtolower(trim(basename((string) $voice, '.wav')));
+	if ($v !== '' && (str_starts_with($v, 'male') || str_starts_with($v, 'npcm'))) {
+		return 'marius';
+	}
+	return 'alba';
+}
+
+function pockettts_valid_pcm16_wav(string $path): bool {
+	if (!is_file($path) || !is_readable($path) || is_link($path)) {
+		return false;
+	}
+	$info = \Synth\Managers\TtsStudio\VoiceSampleStore::wavInfo($path);
+	return is_array($info) && ($info['format'] ?? 0) === 1 && ($info['bits'] ?? 0) === 16 && ($info['data_bytes'] ?? 0) > 0;
+}
+
+function pockettts_sample_voice_ref(string $samplePath, $endpoint = null): ?array {
+	if (!pockettts_valid_pcm16_wav($samplePath)) {
+		return null;
+	}
+	$endpoint = pockettts_effective_endpoint($endpoint);
+	if ($endpoint === '' || pockettts_is_local_endpoint($endpoint)) {
+		return ['voice_ref' => $samplePath];
+	}
+	// Remote audio.cpp accepts inline base64 WAV up to 1 MiB JSON (~768 KiB raw WAV).
+	$size = @filesize($samplePath);
+	if (!is_int($size) || $size <= 44 || $size > 786432) {
+		return null;
+	}
+	$bytes = @file_get_contents($samplePath);
+	if (!is_string($bytes) || strlen($bytes) <= 44) {
+		return null;
+	}
+	return ['voice_ref' => ['type' => 'base64', 'data' => base64_encode($bytes)]];
+}
+
+function pockettts_backend_voice_payload($voice, $endpoint = null) {
+	$defaultVoice = pockettts_default_voice($voice);
 	// Frozen plans carry an exact immutable sample, including for the local audio.cpp API.
 	if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')
 		&& !array_key_exists((string)$voice, \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'])) {
 		throw new RuntimeException('Speech voice was not captured in the queued plan');
 	}
 	$plannedSample = \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'][(string)$voice] ?? null;
-	if (is_array($plannedSample)) return ['voice_ref' => $plannedSample['path']];
-	if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')
-		&& array_key_exists((string)$voice, \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'])) return ['voice' => 'alba'];
+	if (is_array($plannedSample)) {
+		$ref = pockettts_sample_voice_ref(strval($plannedSample['path'] ?? ''), $endpoint);
+		return $ref ?? ['voice' => $defaultVoice];
+	}
 	$cleanName = basename((string)$voice, '.wav');
+	$cleanLower = strtolower($cleanName);
+	if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')
+		&& array_key_exists((string)$voice, \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'])) {
+		if (in_array($cleanLower, pockettts_audiocpp_builtin_voices(), true)) {
+			return ['voice' => $cleanLower];
+		}
+		return ['voice' => $defaultVoice];
+	}
 	if ($cleanName !== '') {
+		if (in_array($cleanLower, pockettts_audiocpp_builtin_voices(), true)) {
+			return ['voice' => $cleanLower];
+		}
 		$paths = [
 			SYNTH_TTS_SCRIPT_DIR . '/../data/voices/' . $cleanName . '.wav',
 			'/home/dwemer/pocket-tts/speakers/' . $cleanName . '.wav',
 			'/home/dwemer/audio.cpp/speakers/' . $cleanName . '.wav',
 		];
 		foreach ($paths as $path) {
-			if (is_readable($path)) {
-				return ['voice_ref' => $path];
+			$ref = pockettts_sample_voice_ref($path, $endpoint);
+			if ($ref !== null) {
+				return $ref;
 			}
 		}
 	}
 
-	return ['voice' => 'alba'];
+	return ['voice' => $defaultVoice];
 }
 
 // Provision a local clone at the selected Python backend; built-in voices and audio.cpp keep their existing paths.
@@ -256,7 +341,7 @@ function pockettts_build_request($endpoint, $text, $voice, $language) {
 			'language' => $language ?: 'en',
 			'response_format' => 'wav',
 		];
-		$data = array_merge($data, pockettts_backend_voice_payload($voice));
+		$data = array_merge($data, pockettts_backend_voice_payload($voice, $endpoint));
 		$url = substr($endpoint, -16) === '/v1/audio/speech'
 			? $endpoint
 			: $endpoint . '/v1/audio/speech';

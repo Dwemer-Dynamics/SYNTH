@@ -42,6 +42,7 @@ class Player2JsonDriver
     protected $_output_buffer; 
     protected $_timeout;
     public $_extractedbuffer;
+    protected ?array $_pendingContextLog = null;
 
     public function __construct()
     {
@@ -310,7 +311,18 @@ class Player2JsonDriver
         }
     
         if (\Synth\Bootstrap::has('FUNCTIONS_ARE_ENABLED') && \Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
-            $contextData[0]["content"].=\Synth\Bootstrap::config("COMMAND_PROMPT");
+            $commandPrompt = (string) (\Synth\Bootstrap::config("COMMAND_PROMPT") ?? '');
+            if ($commandPrompt !== '') {
+                $targetIdx = 0;
+                foreach ($contextData as $idx => $entry) {
+                    if (is_array($entry) && ($entry["role"] ?? "") === "system") {
+                        $targetIdx = $idx;
+                    }
+                }
+                if (isset($contextData[$targetIdx]) && is_array($contextData[$targetIdx])) {
+                    $contextData[$targetIdx]["content"] = strval($contextData[$targetIdx]["content"] ?? '') . $commandPrompt;
+                }
+            }
         }
 
         $pb=[];
@@ -489,7 +501,7 @@ class Player2JsonDriver
 
         \Synth\Bootstrap::setAt('DEBUG_DATA', "full", ($data));
 
-        file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+        $this->_pendingContextLog = $data;
 
         $headers = $this->buildHeaders();
         
@@ -510,6 +522,7 @@ class Player2JsonDriver
         
         $this->primary_handler = synth_provider_open($this->_url, $context);
         if (!$this->primary_handler) {
+            $this->flushContextSentLog();
             $error=error_get_last();
             Logger::error(trim(print_r($error,true)));
 
@@ -699,12 +712,31 @@ class Player2JsonDriver
             synth_provider_close($this->primary_handler);
         }
         
+        $this->flushContextSentLog();
         // Write the buffer to the log file without timestamp separators
         file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm.log", \Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$this->_buffer) . "\n", FILE_APPEND);
         file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm.log","\n== ".date(DATE_ATOM)." END\n\n", FILE_APPEND);
 
         return $this->_buffer;
         
+    }
+
+    protected function flushContextSentLog(): void
+    {
+        if ($this->_pendingContextLog === null) {
+            return;
+        }
+        $payload = $this->_pendingContextLog;
+        $this->_pendingContextLog = null;
+        $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if (!is_string($encoded)) {
+            $encoded = var_export($payload, true);
+        }
+        file_put_contents(
+            dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",
+            date(DATE_ATOM) . "\n=\n" . \Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile($encoded) . "\n=\n",
+            FILE_APPEND
+        );
     }
 
     // Method to close the data processing operation

@@ -602,7 +602,7 @@ class NpcDao
     public function setPortrait(int $id, string $portrait): bool
     {
         return $this->connection()->executeStatement("UPDATE public.core_npc SET metadata = jsonb_set(
-                CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'portrait_media_id' ELSE '{}'::jsonb END,
+                CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'portrait_media_id' - 'portrait_refresh_requested' ELSE '{}'::jsonb END,
                 '{portrait}', to_jsonb(?::text))
             WHERE id = ?", [$portrait, $id]) > 0;
     }
@@ -611,7 +611,7 @@ class NpcDao
     public function setPortraitMedia(int $id, string $mediaId): bool
     {
         return $this->connection()->executeStatement("UPDATE public.core_npc SET metadata = jsonb_set(
-                CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'portrait' ELSE '{}'::jsonb END,
+                CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'portrait' - 'portrait_refresh_requested' ELSE '{}'::jsonb END,
                 '{portrait_media_id}', to_jsonb(?::text))
             WHERE id = ?", [$mediaId, $id]) > 0;
     }

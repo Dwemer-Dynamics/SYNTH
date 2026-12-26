@@ -135,6 +135,22 @@ final class TurnCallBuilder
             $contextData = synthApplyNarratorRoleplayNameToContext($contextData);
         }
 
+        // Extension dialogue prompt hooks (no-op fast path without enabled extensions; never throws).
+        if (isset($contextData) && is_array($contextData)) {
+            $characterKey = is_array($targetIdentity)
+                ? (\Synth\Core\CharacterKey::of($targetIdentity) ?? '')
+                : '';
+            $wireWorld = is_array(\Synth\Bootstrap::requestEvent()['json']['payload']['world'] ?? null)
+                ? \Synth\Bootstrap::requestEvent()['json']['payload']['world']
+                : [];
+            $contextData = \Synth\Managers\ExtensionManager\ExtensionManager::dialoguePrompt($contextData, [
+                'character_key' => $characterKey,
+                'npc_name' => strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''),
+                'player_name' => strval(\Synth\Bootstrap::config('PLAYER_NAME') ?? ''),
+                'world' => $wireWorld,
+            ]);
+        }
+
 
         if (microtime(true) - $startTime > 0.25) {
             $dbExecutionTime = \Synth\Bootstrap::config("DB_EXECUTION_TIME") ?? 0;

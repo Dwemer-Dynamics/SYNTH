@@ -108,8 +108,14 @@ function synth_media_storage(string $serverRoot, string $id, bool $create = fals
     synth_media_validate_id($id);
     $root = rtrim($serverRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'soundcache';
     $directory = $root . DIRECTORY_SEPARATOR . 'media';
-    if ($create && !is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+    if ($create && !is_dir($directory) && !mkdir($directory, 0750, true) && !is_dir($directory)) {
         throw new SynthMediaException(500, 'media_storage_unavailable', 'Media storage is unavailable.');
+    }
+    if ($create && is_dir($directory) && !is_link($directory)) {
+        $perms = @fileperms($directory);
+        if ($perms !== false && ($perms & 0777) !== 0750) {
+            @chmod($directory, 0750);
+        }
     }
     if (!is_dir($directory) || is_link($directory)) {
         throw new SynthMediaException(500, 'media_storage_invalid', 'Media storage is invalid.');
@@ -221,6 +227,9 @@ function synth_media_publish_metadata(string $target, array $metadata): void
     $metadataPath = $target . '.json';
     $encoded = json_encode($metadata, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . PHP_EOL;
     if (is_file($metadataPath)) {
+        if (!is_link($metadataPath)) {
+            @chmod($metadataPath, 0640);
+        }
         return;
     }
     $temporary = tempnam(dirname($target), '.synth-meta-');
@@ -230,9 +239,13 @@ function synth_media_publish_metadata(string $target, array $metadata): void
         }
         throw new SynthMediaException(500, 'media_write_failed', 'Unable to persist media metadata.');
     }
+    @chmod($temporary, 0640);
     if (!@rename($temporary, $metadataPath) && !is_file($metadataPath)) {
         @unlink($temporary);
         throw new SynthMediaException(500, 'media_write_failed', 'Unable to publish media metadata atomically.');
+    }
+    if (!is_link($metadataPath) && is_file($metadataPath)) {
+        @chmod($metadataPath, 0640);
     }
     @unlink($temporary);
 }
@@ -250,7 +263,7 @@ function synth_media_publish_bytes(string $serverRoot, string $bytes, string $co
     $sha256 = hash('sha256', $bytes);
     $id = 'media/' . $sha256;
     [$target] = synth_media_storage($serverRoot, $id, true);
-    synth_media_publish_file($target, $bytes);
+    synth_media_publish_file($target, $bytes, 0640);
     if (filesize($target) !== strlen($bytes) || !hash_equals($sha256, strval(hash_file('sha256', $target)))) {
         throw new SynthMediaException(500, 'media_integrity_error', 'Published media failed verification.');
     }

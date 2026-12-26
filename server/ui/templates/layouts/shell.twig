@@ -34,7 +34,7 @@
 {# Keep the router's keys while showing all three Roleplay sections together. #}
 {% if nav_menu|default(null) == 'home' %}{% set nav_current = 'home' %}{% endif %}
 {% if nav_menu|default(null) in ['home', 'playthrough'] %}{% set nav_menu = 'world' %}{% endif %}
-{% include 'components/top-nav.twig' %}
+{% if not embedded|default(false) %}{% include 'components/top-nav.twig' %}{% endif %}
 {% block navigation %}{% include 'components/synth-nav.twig' %}{% endblock %}
 <main class="synth-page-frame" id="main-content" tabindex="-1">
 {% block content %}{% endblock %}

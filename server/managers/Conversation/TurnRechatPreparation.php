@@ -28,7 +28,7 @@ final class TurnRechatPreparation
                 \Synth\Bootstrap::set('RECHAT_RESOLVED_TARGET', ['selected'=>\Synth\Bootstrap::config('SYNTH_NAME'),'mode'=>$ownedRound['policy']['mode'],
                     'chain_id'=>strval($ownedRound['chain_id']),'people_pipe'=>strval($gameRequest[4] ?? '')]);
                 if (intval($ownedRound['round_number'])>=intval($ownedRound['budget'])) {
-                    \Synth\Bootstrap::set('PROMPT_HEAD', \Synth\Bootstrap::config('PROMPT_HEAD') . ("\n[This is your final response in this exchange. Conclude your current thought naturally - you are not leaving, just finishing what you were saying for now.]"));
+                    self::appendVolatileRechatNote("[This is your final response in this exchange. Conclude your current thought naturally - you are not leaving, just finishing what you were saying for now.]");
                 }
                 self::injectSealedGroupOrders(
                     strval($ownedRound['root_request_id'] ?? $ownedRound['origin_request_id'] ?? $ownedRound['chain_id'] ?? ''),
@@ -185,7 +185,7 @@ final class TurnRechatPreparation
 
             // All gates passed - detect final round and inject closing prompt
             if ($currentRound + 1 >= $budget) {
-                \Synth\Bootstrap::set('PROMPT_HEAD', \Synth\Bootstrap::config('PROMPT_HEAD') . ("\n[This is your final response in this exchange. Conclude your current thought naturally - you are not leaving, just finishing what you were saying for now.]"));
+                self::appendVolatileRechatNote("[This is your final response in this exchange. Conclude your current thought naturally - you are not leaving, just finishing what you were saying for now.]");
                 \Logger::info("Rechat: final round ({$currentRound}/{$budget}) - closing prompt injected");
             }
 
@@ -344,9 +344,26 @@ final class TurnRechatPreparation
         $declined = !empty($sealed['refusals'][$actorKey]);
         $note = \Synth\Managers\ActionsManager\CompanionOrders::rechatOrderInstructions($sealed['accepted'], $actorKey, $declined);
         if ($note !== '') {
-            \Synth\Bootstrap::set('PROMPT_HEAD', rtrim(strval(\Synth\Bootstrap::config('PROMPT_HEAD') ?? '')) . "\n" . $note);
+            self::appendVolatileRechatNote($note);
         }
 
         return $note;
+    }
+
+    /**
+     * Appends a per-turn Rechat directive to the volatile prompt buffer rather than mutating PROMPT_HEAD,
+     * keeping messages[0] invariant for LLM prompt-prefix caching (CHIM 4 parity).
+     */
+    private static function appendVolatileRechatNote(string $note): void
+    {
+        $note = trim($note);
+        if ($note === '') {
+            return;
+        }
+        $existing = trim(strval(\Synth\Bootstrap::config('SYNTH_RECHAT_VOLATILE_NOTES') ?? ''));
+        \Synth\Bootstrap::set(
+            'SYNTH_RECHAT_VOLATILE_NOTES',
+            $existing === '' ? $note : ($existing . "\n" . $note)
+        );
     }
 }
