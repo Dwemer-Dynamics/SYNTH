@@ -49,11 +49,14 @@ normal action allowlist; this class never moves an item or runs an effect.
 A recipe is a named list of 1 to 5 steps an NPC may accept through the Interact Recipe action
 (`ActionsManager/InteractRecipe`, off by default). The Actions page edits them.
 
-- `InteractCompositions`: the two stock recipes (`synth:mend`, `synth:splint`) with their saved changes, and the ones
-  that may be offered now. A row in `core_interact_composition` holds only what the owner changed.
+- `InteractCompositions`: the stock Fallout 4 recipes (`synth:mend`, `synth:splint`, `synth:radaway`) with their saved
+  changes, and the ones that may be offered now. A row in `core_interact_composition` holds only what the owner changed.
 - `InteractCompositionEditor`: the reads and writes behind `/api/v1/edit/interact-compositions`. Every write names the
   revision it was made from; an older one is refused with the current recipe.
-- `InteractEffects`: the two effects the game runs, `heal` (Health) and `restore_limbs` (crippled limbs), 1 to 100 each.
-
-CHIM's stock "Revive focus" recipe is not ported: Fallout 4 has no Magicka, and Action Points do nothing visible for an
-NPC. chevo's planner and its `plan`, `runs` and `receipt` reads are not ported.
+- `InteractEffects`: the 35 Fallout 4-applicable effects ported from CHIM 4 across restorative/survival (`heal`,
+  `restore_limbs`, `restore_ap`, `cure_rads`, `add_rads`, `neutralize_poison`, `extinguish`), damage/elemental/combat
+  (`injure`, `poison`, `burning`, `shock`, `frost`, `drain_ap`, `absorb_health`, `absorb_ap`, `stagger`, `knockdown`,
+  `paralysis`, `release_paralysis`, `kill`), buffs/debuffs (`slow`, `haste`, `fortify_armor`, `weaken_armor`,
+  `fortify_weapon`, `weaken_weapon`), AI/behavioral/social (`calm`, `fear`, `frenzy`), and equipment/physical (`disarm`,
+  `unequip`, `push`, `rotate`, `move`, `observe`). Skyrim-only magic and undead effects (`soul_trap`, `reanimate`,
+  `banish`, `turn_undead`, `ethereal`, `*_magicka`, `cast_selected_magic`, `magic`, `dispel`) are intentionally omitted.

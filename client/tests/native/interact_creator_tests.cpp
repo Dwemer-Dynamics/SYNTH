@@ -2,13 +2,16 @@
 #include "client/menu_creator.hpp"
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
+#include "fallout/flat/flat_interact_recipe.hpp"
 #include "features/npcs/CharacterPlacement.h"
 #include "protocol/json.hpp"
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -30,6 +33,7 @@ int assertions = 0;
 using Codec = synth::client::MenuBridgeCodec;
 using Host = Codec::HostAction;
 using Utility = Codec::UtilityAction;
+using Recipe = synth::adapters::commonlib::FlatInteractRecipe;
 using synth::core::ActorSnapshot;
 using synth::core::Game;
 using synth::core::InventoryItemSnapshot;
@@ -63,45 +67,37 @@ std::string make_cmd(std::string_view action, std::uint64_t opening, std::uint64
 
 constexpr std::string_view kReadyMsg = R"({"version":1,"page":"1-2-3-4","action":"ready","nonce":"n1"})";
 
-void test_interact_actions_and_state() {
+void test_interact_no_hardcoded_defaults_and_chim4_parity() {
     const auto gen = RuntimeGeneration::from_value(42);
     synth::core::CancellationSource owner{gen};
     const auto scene = make_scene(gen);
     const std::array<Codec::Row, 1> rows{{{0x1A4D7, "Preston", "Companion", true, 120}}};
 
-    // Default quick actions respect follow/wait permissions.
-    const auto all_actions = Codec::default_interact_actions(true, true);
-    CHECK(all_actions.size() == 6);
-    CHECK(all_actions[0].id == "examine");
-    CHECK(all_actions[1].id == "greet");
-    CHECK(all_actions[2].id == "check_health");
-    CHECK(all_actions[3].id == "offer_help");
-    CHECK(all_actions[4].id == "follow_me");
-    CHECK(all_actions[5].id == "wait_here");
-    for (const auto& act : all_actions) {
-        CHECK(!act.label.empty());
-        CHECK(!act.description.empty());
-        CHECK(Codec::valid_interact_action(act.id));
+    // CHIM 4 parity: NEVER invent hardcoded default quick actions.
+    CHECK(Codec::default_interact_actions(true, true).empty());
+    CHECK(Codec::default_interact_actions(false, true).empty());
+    CHECK(Codec::default_interact_actions(true, false).empty());
+    CHECK(Codec::default_interact_actions(false, false).empty());
+    for (const std::string_view invented :
+         {"examine", "greet", "check_health", "offer_help", "follow_me", "wait_here", "trade", "inspect"}) {
+        CHECK(Codec::interact_action_prompt(invented).empty());
     }
-    CHECK(!Codec::valid_interact_action("unknown_action"));
-    CHECK(!Codec::interact_action_prompt("examine").empty());
-    CHECK(!Codec::interact_action_prompt("greet").empty());
-    CHECK(!Codec::interact_action_prompt("check_health").empty());
-    CHECK(!Codec::interact_action_prompt("offer_help").empty());
-    CHECK(Codec::interact_action_prompt("follow_me").empty());
-    CHECK(Codec::interact_action_prompt("wait_here").empty());
 
-    const auto no_follow = Codec::default_interact_actions(false, true);
-    CHECK(no_follow.size() == 5);
-    for (const auto& act : no_follow) CHECK(act.id != "follow_me");
+    // Token grammar matches CHIM 4 interact.js TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/.
+    CHECK(Codec::valid_interact_action("synth:mend"));
+    CHECK(Codec::valid_interact_action("synth:radaway"));
+    CHECK(Codec::valid_interact_action("plugin.action-1_v2"));
+    CHECK(!Codec::valid_interact_action(""));
+    CHECK(!Codec::valid_interact_action("bad space"));
+    CHECK(!Codec::valid_interact_action("bad/slash"));
+    CHECK(!Codec::valid_interact_action(std::string(65, 'a')));
 
-    // interactState("choose") serializes transfer rows, describe-only rows, and quick actions.
     Codec codec;
     CHECK(codec.ready(kReadyMsg, "n1"));
     Codec::Permissions perms{};
     perms.chat = true;
     perms.wait_here = true;
-    perms.follow_player = false;
+    perms.follow_player = true;
     CHECK(!codec.open(scene, owner.token(), "tok-ic", rows, perms, true).empty());
     const auto opening = codec.opening().serial;
 
@@ -111,75 +107,169 @@ void test_interact_actions_and_state() {
     CHECK(avail.find("state")->as_string() == "available");
     CHECK(avail.find("actions") == nullptr);
 
+    // interactState("choose") with empty actions omits "actions" completely (CHIM 4 1:1).
     synth::core::MenuBridge::InteractRows transfer_rows{
         InventoryItemSnapshot{0x00023736, "Fallout4.esm", "Stimpak", 3, 48, 0.1, 0x30, false}
     };
     synth::core::MenuBridge::InteractRows extra_rows{
         InventoryItemSnapshot{0x0001F66A, "Fallout4.esm", "Desk Fan", 1, 12, 3.0, 0x23, false}
     };
-    const auto choose_raw = codec.interactState("choose", transfer_rows, 0, extra_rows, no_follow);
-    const auto choose = synth::json::parse(choose_raw);
-    CHECK(choose.find("state")->as_string() == "choose");
-    const auto& items = choose.find("items")->as_array();
+    const auto choose_empty_raw = codec.interactState("choose", transfer_rows, 0, extra_rows);
+    const auto choose_empty = synth::json::parse(choose_empty_raw);
+    CHECK(choose_empty.find("state")->as_string() == "choose");
+    const auto& items = choose_empty.find("items")->as_array();
     CHECK(items.size() == 2);
     CHECK(items[0].find("name")->as_string() == "Stimpak");
     CHECK(items[0].find("transfer")->as_bool() == true);
     CHECK(items[1].find("name")->as_string() == "Desk Fan");
     CHECK(items[1].find("transfer")->as_bool() == false);
-    const auto& actions_arr = choose.find("actions")->as_array();
-    CHECK(actions_arr.size() == 5);
-    CHECK(actions_arr[0].find("id")->as_string() == "examine");
-    CHECK(actions_arr[0].find("label")->as_string() == "Examine closely");
-    CHECK(!actions_arr[0].find("description")->as_string().empty());
+    CHECK(choose_empty.find("actions") == nullptr);
 
-    // selectInteractAction validates 8-key envelope, action allowlist, permissions, and monotonic request IDs.
-    CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 1, R"(,"id":"bogus")")).has_value());
-    CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 1, R"(,"id":"follow_me")")).has_value());
-    CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 1, R"(,"id":"examine","extra":1)")).has_value());
-    CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 1, R"(,"id":"examine")", "wrong-tok")).has_value());
+    // When no server actions were offered, ALL invented quick action IDs are rejected.
+    for (const std::string_view invented :
+         {"examine", "greet", "check_health", "offer_help", "follow_me", "wait_here", "trade", "inspect"}) {
+        const std::string extra = std::string{R"(,"id":")"} + std::string{invented} + "\"";
+        CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 1, extra)).has_value());
+    }
 
-    const auto act1 = codec.selectInteractAction(make_cmd("interactAction", opening, 1, R"(,"id":"examine")"));
-    CHECK(act1.has_value() && act1->request == 1 && act1->id == "examine");
-    // Replayed request ID is rejected.
-    CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 1, R"(,"id":"greet")")).has_value());
-    const auto act2 = codec.selectInteractAction(make_cmd("interactAction", opening, 2, R"(,"id":"wait_here")"));
-    CHECK(act2.has_value() && act2->request == 2 && act2->id == "wait_here");
-
-    // selectDescribe accepts row 0 ("No Item") and item rows.
-    const auto desc = codec.selectDescribe(
-        make_cmd("describe", opening, 3, R"(,"row":0,"amount":1,"text":"Waves hello")"));
-    CHECK(desc.has_value() && desc->request == 3 && desc->row == 0 && desc->amount == 1 && desc->text == "Waves hello");
+    // Describe What You Do + optional item + amount works with row 0 ("No Item") and item rows.
+    const auto desc0 = codec.selectDescribe(
+        make_cmd("describe", opening, 1, R"(,"row":0,"amount":1,"text":"Checks their pulse")"));
+    CHECK(desc0.has_value() && desc0->request == 1 && desc0->row == 0 && desc0->amount == 1 &&
+          desc0->text == "Checks their pulse");
+    const auto desc1 = codec.selectDescribe(
+        make_cmd("describe", opening, 2, R"(,"row":1,"amount":2,"text":"Applies a Stimpak")"));
+    CHECK(desc1.has_value() && desc1->request == 2 && desc1->row == 1 && desc1->amount == 2 &&
+          desc1->text == "Applies a Stimpak");
     // Missing row field must be rejected (never coerced to 0).
-    CHECK(!codec.selectDescribe(make_cmd("describe", opening, 4, R"(,"amount":1,"text":"No row")")).has_value());
+    CHECK(!codec.selectDescribe(make_cmd("describe", opening, 3, R"(,"amount":1,"text":"No row")")).has_value());
 
-    // codec.command() routes follow_me / wait_here to HostAction (closing menu) and descriptive actions keep-open.
+    // When real server-supplied actions/recipes are passed, ONLY those offered IDs are emitted and accepted.
+    const std::array<Codec::InteractQuickAction, 3> server_actions{{
+        {"synth:mend", "Mend", "Restores Health and mends crippled limbs"},
+        {"synth:radaway", "RadAway", "Removes Rads"},
+        {"synth:mend", "Duplicate Ignored", "Duplicate IDs must be skipped"},
+    }};
+    const auto choose_srv_raw = codec.interactState("choose", transfer_rows, 0, extra_rows, server_actions);
+    const auto choose_srv = synth::json::parse(choose_srv_raw);
+    const auto* actions_node = choose_srv.find("actions");
+    CHECK(actions_node != nullptr && actions_node->is_array());
+    CHECK(actions_node->as_array().size() == 2);
+    CHECK(actions_node->as_array()[0].find("id")->as_string() == "synth:mend");
+    CHECK(actions_node->as_array()[0].find("label")->as_string() == "Mend");
+    CHECK(actions_node->as_array()[1].find("id")->as_string() == "synth:radaway");
+
+    // Offered ID succeeds; unoffered/invented/malformed/replayed IDs are rejected.
+    CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 3, R"(,"id":"follow_me")")).has_value());
+    CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 3, R"(,"id":"synth:mend","extra":1)")).has_value());
+    CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 3, R"(,"id":"synth:mend")", "wrong-tok")).has_value());
+
+    const auto act1 = codec.selectInteractAction(make_cmd("interactAction", opening, 3, R"(,"id":"synth:mend")"));
+    CHECK(act1.has_value() && act1->request == 3 && act1->id == "synth:mend");
+    // Replayed request ID is rejected.
+    CHECK(!codec.selectInteractAction(make_cmd("interactAction", opening, 3, R"(,"id":"synth:radaway")")).has_value());
+    const auto act2 = codec.selectInteractAction(make_cmd("interactAction", opening, 4, R"(,"id":"synth:radaway")"));
+    CHECK(act2.has_value() && act2->request == 4 && act2->id == "synth:radaway");
+
+    // codec.command() never maps invented follow_me/wait_here to HostAction and only accepts offered IDs.
     {
         Codec c2;
         CHECK(c2.ready(kReadyMsg, "n1"));
-        Codec::Permissions p2{};
-        p2.chat = true;
-        p2.wait_here = true;
-        p2.follow_player = true;
-        CHECK(!c2.open(scene, owner.token(), "tok-ic", rows, p2, true).empty());
+        CHECK(!c2.open(scene, owner.token(), "tok-ic", rows, perms, true).empty());
         const auto op = c2.opening().serial;
 
-        const auto desc_ev = c2.command(scene, make_cmd("interactAction", op, 1, R"(,"id":"offer_help")"));
-        CHECK(!desc_ev.closed && desc_ev.host == Host::none);
-        CHECK(desc_ev.interact_action.has_value() && desc_ev.interact_action->id == "offer_help");
+        const auto follow_ev = c2.command(scene, make_cmd("interactAction", op, 1, R"(,"id":"follow_me")"));
+        CHECK(!follow_ev.closed && follow_ev.host == Host::none && !follow_ev.interact_action.has_value());
 
-        const auto follow_ev = c2.command(scene, make_cmd("interactAction", op, 2, R"(,"id":"follow_me")"));
-        CHECK(follow_ev.closed && follow_ev.host == Host::follow_player);
+        const auto wait_ev = c2.command(scene, make_cmd("interactAction", op, 2, R"(,"id":"wait_here")"));
+        CHECK(!wait_ev.closed && wait_ev.host == Host::none && !wait_ev.interact_action.has_value());
+
+        const std::array<Codec::InteractQuickAction, 1> offered{{{"synth:splint", "Splint", "Mends crippled limbs"}}};
+        CHECK(!c2.interactState("choose", {}, 0, {}, offered).empty());
+        const auto srv_ev = c2.command(scene, make_cmd("interactAction", op, 3, R"(,"id":"synth:splint")"));
+        CHECK(!srv_ev.closed && srv_ev.host == Host::none);
+        CHECK(srv_ev.interact_action.has_value() && srv_ev.interact_action->id == "synth:splint");
     }
-    {
-        Codec c3;
-        CHECK(c3.ready(kReadyMsg, "n1"));
-        Codec::Permissions p3{};
-        p3.chat = true;
-        p3.wait_here = true;
-        CHECK(!c3.open(scene, owner.token(), "tok-ic", rows, p3, true).empty());
-        const auto op = c3.opening().serial;
-        const auto wait_ev = c3.command(scene, make_cmd("interactAction", op, 1, R"(,"id":"wait_here")"));
-        CHECK(wait_ev.closed && wait_ev.host == Host::wait_here);
+}
+
+void test_fallout4_interact_effect_registry() {
+    CHECK(Recipe::kEffects.size() == 35U);
+
+    struct ExpectedSpec {
+        std::string_view name;
+        float min_val;
+        float max_val;
+        bool whole;
+    };
+    const std::array<ExpectedSpec, 35> expected{{
+        {"heal", 1.0F, 100.0F, false},
+        {"restore_limbs", 1.0F, 100.0F, false},
+        {"restore_ap", 1.0F, 100.0F, false},
+        {"cure_rads", 1.0F, 100.0F, false},
+        {"add_rads", 1.0F, 100.0F, false},
+        {"neutralize_poison", 0.0F, 0.0F, true},
+        {"extinguish", 0.0F, 0.0F, true},
+        {"injure", 1.0F, 100.0F, false},
+        {"poison", 1.0F, 10.0F, false},
+        {"burning", 1.0F, 10.0F, false},
+        {"shock", 1.0F, 10.0F, false},
+        {"frost", 1.0F, 10.0F, false},
+        {"drain_ap", 1.0F, 10.0F, false},
+        {"absorb_health", 1.0F, 10.0F, false},
+        {"absorb_ap", 1.0F, 10.0F, false},
+        {"stagger", 0.0F, 1.0F, false},
+        {"knockdown", 1.0F, 1.0F, true},
+        {"paralysis", 1.0F, 1.0F, true},
+        {"release_paralysis", 0.0F, 0.0F, true},
+        {"kill", 0.0F, 0.0F, true},
+        {"slow", 1.0F, 50.0F, false},
+        {"haste", 1.0F, 50.0F, false},
+        {"fortify_armor", 1.0F, 100.0F, false},
+        {"weaken_armor", 1.0F, 100.0F, false},
+        {"fortify_weapon", 1.0F, 50.0F, false},
+        {"weaken_weapon", 1.0F, 50.0F, false},
+        {"calm", 1.0F, 100.0F, false},
+        {"fear", 1.0F, 100.0F, false},
+        {"frenzy", 1.0F, 100.0F, false},
+        {"disarm", 0.0F, 1.0F, true},
+        {"unequip", 1.0F, 100.0F, true},
+        {"push", 1.0F, 10.0F, false},
+        {"rotate", -180.0F, 180.0F, false},
+        {"move", 1.0F, 256.0F, false},
+        {"observe", 0.0F, 0.0F, true},
+    }};
+
+    for (const auto& exp : expected) {
+        const auto* spec = Recipe::find_effect(exp.name);
+        CHECK(spec != nullptr);
+        CHECK(spec->min_value == exp.min_val);
+        CHECK(spec->max_value == exp.max_val);
+        CHECK(spec->whole == exp.whole);
+        CHECK(Recipe::find_effect(spec->id) == spec);
+
+        CHECK(Recipe::valid_effect_step(exp.name, exp.min_val));
+        CHECK(Recipe::valid_effect_step(exp.name, exp.max_val));
+        CHECK(!Recipe::valid_effect_step(exp.name, static_cast<double>(exp.min_val) - 1.0));
+        CHECK(!Recipe::valid_effect_step(exp.name, static_cast<double>(exp.max_val) + 1.0));
+        CHECK(!Recipe::valid_effect_step(exp.name, std::numeric_limits<double>::quiet_NaN()));
+        CHECK(!Recipe::valid_effect_step(exp.name, std::numeric_limits<double>::infinity()));
+
+        if (exp.max_val > exp.min_val) {
+            const double frac = static_cast<double>(exp.min_val) + 0.5;
+            CHECK(Recipe::valid_effect_step(exp.name, frac) == !exp.whole);
+        }
+
+        const auto step = Recipe::make_step(exp.name, exp.min_val);
+        CHECK(step.has_value() && step->effect == spec->id && step->value == exp.min_val);
+    }
+
+    // Skyrim-only magic/undead effects are intentionally omitted from Fallout 4.
+    for (const std::string_view skyrim_only :
+         {"soul_trap", "reanimate", "banish", "turn_undead", "ethereal",
+          "restore_magicka", "drain_magicka", "absorb_magicka", "cast_selected_magic", "magic", "dispel"}) {
+        CHECK(Recipe::find_effect(skyrim_only) == nullptr);
+        CHECK(!Recipe::valid_effect_step(skyrim_only, 1.0));
+        CHECK(!Recipe::make_step(skyrim_only, 1.0).has_value());
     }
 }
 
@@ -377,8 +467,8 @@ void test_interact_large_inventory_serialization() {
     CHECK(!codec.open(scene, owner_tok.token(), "tok-ic", rows, perms, true).empty());
 
     synth::core::MenuBridge::InteractRows extras;
-    extras.reserve(300);
-    for (std::uint32_t i = 0; i < 300; ++i) {
+    extras.reserve(512);
+    for (std::uint32_t i = 0; i < 512; ++i) {
         synth::core::InventoryItemSnapshot item{};
         item.form_id = 0x10000U + i;
         item.origin_plugin = "Fallout4.esm";
@@ -389,18 +479,20 @@ void test_interact_large_inventory_serialization() {
         extras.push_back(std::move(item));
     }
     const auto actions = Codec::default_interact_actions(true, true);
+    CHECK(actions.empty());
     const auto raw = codec.interactState("choose", {}, 0, extras, actions);
     CHECK(!raw.empty());
     const auto parsed = synth::json::parse(raw, {262144, 8, 32768, 512, 512});
     CHECK(parsed.find("state")->as_string() == "choose");
-    CHECK(parsed.find("items")->as_array().size() == 300U);
-    CHECK(parsed.find("actions")->as_array().size() == actions.size());
+    CHECK(parsed.find("items")->as_array().size() == 512U);
+    CHECK(parsed.find("actions") == nullptr);
 }
 
 }  // namespace
 
 int main() {
-    test_interact_actions_and_state();
+    test_interact_no_hardcoded_defaults_and_chim4_parity();
+    test_fallout4_interact_effect_registry();
     test_map_tiles_utilities_bridge();
     test_menu_creator_spawn_and_timeouts();
     test_interact_large_inventory_serialization();
