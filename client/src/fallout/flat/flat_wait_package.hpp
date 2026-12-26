@@ -223,14 +223,22 @@ private:
         value.package_owned=value.owned_package!=0&&value.owned_package==lease.package;
         return value;
     }
-    static runtime::WaitPhysicalProof anchor_position(Lease& lease,runtime::WaitPhysicalProof state,bool owner_current) {
-        if(lease.position_guard.observe_active_package(state,owner_current)) {
+    static runtime::WaitPhysicalProof anchor_position(
+        Lease& lease,runtime::WaitPhysicalProof state,bool owner_current,core::SnapshotClock::time_point now) {
+        const auto event=lease.position_guard.observe_active_package(state,owner_current,now);
+        if(event!=runtime::WaitAnchorEvent::none) {
             const auto actor=lease.actor.get();
             if(actor) {
-                const auto pending_distance=state.distance;
+                const auto displacement=state.distance;
+                const auto observed_speed=state.speed;
                 lease.position=actor->GetPosition();state=proof(lease);
-                REX::INFO("SYNTH wait: actor {:08X} owned package {:08X} start position observed; pending displacement {:.1f}",
-                    lease.form,lease.package,pending_distance);
+                if(event==runtime::WaitAnchorEvent::deceleration_started) {
+                    REX::INFO("SYNTH wait: actor {:08X} owned package {:08X} active while moving; awaiting deceleration (pending displacement {:.1f}, speed {:.1f})",
+                        lease.form,lease.package,displacement,observed_speed);
+                } else {
+                    REX::INFO("SYNTH wait: actor {:08X} owned package {:08X} anchor locked; displacement {:.1f}, speed {:.1f}",
+                        lease.form,lease.package,displacement,observed_speed);
+                }
             }
         }
         return state;
@@ -257,11 +265,14 @@ private:
         auto& command=it->second;const auto& request=command.request;
         runtime::RuntimeActionResult result;
         const auto now=core::SnapshotClock::now();
-        const bool success=request.name==runtime::RuntimeActionName::wait_here?held&&state.held():state.released();
+        const bool success=request.name==runtime::RuntimeActionName::wait_here
+            ?held&&state.held(runtime::WaitPhysicalProof::kHoldEscapeRadius)
+            :state.released();
         result.status=success?Status::succeeded:Status::failed;
         result.detail=std::move(detail);
         if(state.actor_available&&state.package_observed)result.wait=runtime::RuntimeWaitObservation{
-            request.cancellation.generation(),request.actor,request.action_id,request.name,held,state.restrained,state.owned_package,held&&state.stationary()};
+            request.cancellation.generation(),request.actor,request.action_id,request.name,held,state.restrained,state.owned_package,
+            held&&state.stationary(runtime::WaitPhysicalProof::kHoldEscapeRadius)};
         if(now>=request.deadline) {result.status=Status::timed_out;result.detail="Wait action expired; owned cleanup completed";}
         else if(request.cancellation.is_cancelled()) {result.status=Status::unavailable;result.detail="Wait action cancelled; owned cleanup completed";}
         else if(!command.failure.empty()&&request.name==runtime::RuntimeActionName::wait_here) {
@@ -424,7 +435,7 @@ public:
         if(it->scheduled!=(sample!=nullptr))return {};
         const auto now=core::SnapshotClock::now();
         if(!it->waiting||it->dirty||!it->verified||it->cancellation.is_cancelled()||it->hold_clock.expired(now)||
-            !proof(*it).held())return {};
+            !proof(*it).held(runtime::WaitPhysicalProof::kHoldEscapeRadius))return {};
         // Extend only this live, stationary schedule slot. Never reinstall or refresh an explicit Wait.
         if(sample) {
             if(!sample->observe_place||sample->actor.form_id!=form||!sample->wait_session||
@@ -441,7 +452,7 @@ public:
         const auto it=std::ranges::find_if(leases_,[&](const auto& lease){return lease.form==form&&lease.actor&&lease.conversational;});
         if(it==leases_.end()||!it->waiting||!it->verified||it->cancellation.is_cancelled())return false;
         const auto state=proof(*it);
-        return state.held()&&state.restrained;
+        return state.held(runtime::WaitPhysicalProof::kHoldEscapeRadius)&&state.restrained;
     }
     // CHIM 4 ConversationManners parity: hold the single addressed listener in place using an owned
     // 0x900+slot Wait package (never 0xB10 follow/approach), releasing on walk-away (>1024u), combat,
@@ -619,7 +630,10 @@ public:
             std::scoped_lock lock{job_mutex_};
             if(paused_at_) {
                 if(job_)job_->started+=now-*paused_at_;
-                for(auto& lease:leases_)lease.hold_clock.pause(now-*paused_at_);
+                for(auto& lease:leases_) {
+                    lease.hold_clock.pause(now-*paused_at_);
+                    lease.position_guard.pause(now-*paused_at_);
+                }
                 paused_at_.reset();next_sweep_={};
             }
         }
@@ -680,7 +694,7 @@ public:
             const bool lease_expired=lease.hold_clock.expired(now);
             const bool command_current_now=command_current(lease,now);
             const bool owner_current=!session_cancelled&&!lease_expired&&command_current_now;
-            const bool position_interrupted=lease.position_guard.interrupted(state);
+            const bool position_interrupted=lease.position_guard.interrupted(state,now);
             if(!owner_current||position_interrupted) {
                 if(lease.conversational) {
                     const char* conv_reason=session_cancelled||lease_expired?"reply_done":"listener_lost";
@@ -689,13 +703,15 @@ public:
                     const bool distance_finite=std::isfinite(state.distance),speed_finite=std::isfinite(state.speed);
                     const char* reason=session_cancelled?"session_cancelled":lease_expired?"lease_expired":
                         !command_current_now?"command_inactive":!state.actor_available?"actor_unavailable":
-                        !state.same_cell?"cell_changed":(!distance_finite||state.distance<0)?"invalid_position":"escaped";
+                        !state.same_cell?"cell_changed":(!distance_finite||state.distance<0)?"invalid_position":
+                        (!lease.position_guard.anchored()&&lease.position_guard.decelerating()&&
+                            state.distance<=runtime::WaitPhysicalProof::kDecelerationLeash)?"deceleration_timeout":"escaped";
                     const auto actor=lease.actor.get();
                     const auto native=actor?active_package_id(*actor):std::optional<std::uint32_t>{};
                     const bool vm_observed=lease.observation.has_value();
-                    REX::WARN("SYNTH wait: interrupted reason={} session_cancelled={} lease_expired={} command_current={} actor_available={} same_cell={} anchor={} package_observed={} package_owned={} target_owned={} distance_finite={} distance={:.1f} speed_finite={} speed={:.1f} life_state={} vm_observed={} vm_package_owned={} native_observed={} native_package_owned={} vm_native_agree={}",
+                    REX::WARN("SYNTH wait: interrupted reason={} session_cancelled={} lease_expired={} command_current={} actor_available={} same_cell={} anchor={} decelerating={} package_observed={} package_owned={} target_owned={} distance_finite={} distance={:.1f} speed_finite={} speed={:.1f} life_state={} vm_observed={} vm_package_owned={} native_observed={} native_package_owned={} vm_native_agree={}",
                         reason,session_cancelled,lease_expired,command_current_now,state.actor_available,state.same_cell,
-                        lease.position_guard.anchored(),state.package_observed,state.package_owned,state.target_owned,
+                        lease.position_guard.anchored(),lease.position_guard.decelerating(),state.package_observed,state.package_owned,state.target_owned,
                         distance_finite,distance_finite?state.distance:0.0,speed_finite,speed_finite?state.speed:0.0,
                         actor?life_state(*actor):std::string{"unavailable"},vm_observed,
                         vm_observed&&lease.observation->active==lease.package,native.has_value(),native&&*native==lease.package,
@@ -703,8 +719,9 @@ public:
                     close(lease,"Wait interrupted or expired; owned hold cleanup required");
                 }
             } else {
-                state=anchor_position(lease,state,owner_current);
-                if(lease.settling&&lease.position_guard.anchored()&&lease.settle_clock.observe(state,now)) {
+                state=anchor_position(lease,state,owner_current,now);
+                if(lease.settling&&lease.position_guard.anchored()&&
+                    lease.settle_clock.observe(state,now,runtime::WaitPhysicalProof::kHoldEscapeRadius)) {
                     lease.settling=false;lease.verified=true;lease.hold_clock.start(now);
                     if(lease.conversational) {
                         lease.next_verify=now+std::chrono::seconds{1};
@@ -756,10 +773,14 @@ public:
                         if(!completed->refresh) {
                             lease.settling=true;
                             const bool owner_current=!lease.cancellation.is_cancelled()&&command_current(lease,now);
-                            const auto anchored=anchor_position(lease,state,owner_current);
-                            if(lease.position_guard.anchored())(void)lease.settle_clock.observe(anchored,now);
+                            const auto anchored=anchor_position(lease,state,owner_current,now);
+                            if(lease.position_guard.anchored())
+                                (void)lease.settle_clock.observe(anchored,now,runtime::WaitPhysicalProof::kHoldEscapeRadius);
                         }
-                        else {lease.verified=state.held();lease.next_verify=now+std::chrono::seconds{1};}
+                        else {
+                            lease.verified=state.held(runtime::WaitPhysicalProof::kHoldEscapeRadius);
+                            lease.next_verify=now+std::chrono::seconds{1};
+                        }
                     } else if(lease.waiting) {
                         if(lease.conversational)close_conversational(lease,"listener_lost",true);
                         else close(lease,"Wait alias ownership could not be verified");

@@ -29,41 +29,98 @@ private:
 };
 // Copied native state and exact script alias receipts; a VM return or selected AI package is insufficient.
 struct WaitPhysicalProof final {
+    static constexpr double kLegacyEscapeRadius = 64.0;
+    static constexpr double kHoldEscapeRadius = 192.0;
+    static constexpr double kSettleSpeedLimit = 5.0;
+    static constexpr double kDecelerationLeash = 384.0;
+    static constexpr auto kDecelerationWindow = std::chrono::seconds{5};
+
     bool actor_available{}, target_owned{}, package_owned{}, aliases_clear{}, restrained{}, same_cell{};
     double distance{}, speed{};
     bool package_observed{};
     std::uint32_t owned_package{};
-    [[nodiscard]] bool stationary() const noexcept {
-        return same_cell && std::isfinite(distance) && distance>=0 && distance<=64 && std::isfinite(speed) && speed>=0 && speed<=5;
+    [[nodiscard]] bool stopped() const noexcept {
+        return std::isfinite(speed) && speed>=0 && speed<=kSettleSpeedLimit;
     }
-    [[nodiscard]] bool held() const noexcept {
-        return actor_available && target_owned && package_observed && package_owned && owned_package!=0 && stationary();
+    [[nodiscard]] bool active_owned_package() const noexcept {
+        return actor_available && same_cell && target_owned && package_observed && package_owned &&
+            owned_package!=0 && std::isfinite(distance) && distance>=0;
+    }
+    [[nodiscard]] bool stationary(double max_distance = kLegacyEscapeRadius) const noexcept {
+        return same_cell && std::isfinite(distance) && distance>=0 && distance<=max_distance && stopped();
+    }
+    [[nodiscard]] bool held(double max_distance = kLegacyEscapeRadius) const noexcept {
+        return actor_available && target_owned && package_observed && package_owned && owned_package!=0 &&
+            stationary(max_distance);
     }
     [[nodiscard]] bool released() const noexcept {return actor_available && aliases_clear && package_observed && owned_package==0;}
 };
-// Near Package Start has no command-admission anchor. Establish one once its
-// exact owned package is active; walking while the bounded VM install runs is
-// not an escape from a hold that has not started yet.
+enum class WaitAnchorEvent {
+    none,
+    deceleration_started,
+    anchored,
+};
+// Near Package Start has no command-admission anchor. Establish a deceleration
+// leash when the owned package first activates on a moving actor, then lock the
+// final anchor once the actor stops (speed <= 5) within the bounded grace window.
 class WaitPositionGuard final {
 public:
+    // Legacy immediate-anchor overload kept for strict 64u invariant coverage.
     [[nodiscard]] bool observe_active_package(const WaitPhysicalProof& proof,bool owner_current) noexcept {
-        if(anchored_ || !owner_current || !proof.actor_available || !proof.same_cell ||
-            !proof.target_owned || !proof.package_observed || !proof.package_owned || proof.owned_package==0 ||
-            !std::isfinite(proof.distance) || proof.distance<0)return false;
+        if(anchored_ || !owner_current || !proof.active_owned_package())return false;
+        deceleration_started_.reset();
         anchored_=true;return true;
     }
+    [[nodiscard]] WaitAnchorEvent observe_active_package(
+        const WaitPhysicalProof& proof,bool owner_current,core::SnapshotClock::time_point now) noexcept {
+        if(anchored_ || !owner_current || !proof.active_owned_package())return WaitAnchorEvent::none;
+        if(!deceleration_started_) {
+            if(proof.stopped()) {anchored_=true;return WaitAnchorEvent::anchored;}
+            deceleration_started_=now;
+            return WaitAnchorEvent::deceleration_started;
+        }
+        if(proof.distance>WaitPhysicalProof::kDecelerationLeash)return WaitAnchorEvent::none;
+        if(now>*deceleration_started_+WaitPhysicalProof::kDecelerationWindow)return WaitAnchorEvent::none;
+        if(!proof.stopped())return WaitAnchorEvent::none;
+        deceleration_started_.reset();
+        anchored_=true;
+        return WaitAnchorEvent::anchored;
+    }
+    // Legacy 64u interrupt overload kept for strict invariant coverage.
     [[nodiscard]] bool interrupted(const WaitPhysicalProof& proof) const noexcept {
         return !proof.actor_available || !proof.same_cell || !std::isfinite(proof.distance) ||
-            proof.distance<0 || (anchored_&&proof.distance>64);
+            proof.distance<0 || (anchored_&&proof.distance>WaitPhysicalProof::kLegacyEscapeRadius);
     }
+    [[nodiscard]] bool interrupted(
+        const WaitPhysicalProof& proof,
+        core::SnapshotClock::time_point now,
+        double escape_radius = WaitPhysicalProof::kHoldEscapeRadius) const noexcept {
+        if(!proof.actor_available || !proof.same_cell || !std::isfinite(proof.distance) || proof.distance<0)return true;
+        if(anchored_)return proof.distance>escape_radius;
+        if(deceleration_started_) {
+            if(proof.distance>WaitPhysicalProof::kDecelerationLeash)return true;
+            const auto deadline=*deceleration_started_+WaitPhysicalProof::kDecelerationWindow;
+            if(now>deadline)return true;
+            if(now==deadline && !(proof.active_owned_package() && proof.stopped()))return true;
+        }
+        return false;
+    }
+    void pause(core::SnapshotClock::duration duration) noexcept {
+        if(deceleration_started_) *deceleration_started_ += duration;
+    }
+    [[nodiscard]] bool decelerating() const noexcept {return deceleration_started_.has_value() && !anchored_;}
     [[nodiscard]] bool anchored() const noexcept {return anchored_;}
 private:
     bool anchored_{};
+    std::optional<core::SnapshotClock::time_point> deceleration_started_;
 };
 class WaitSettleClock final {
 public:
-    [[nodiscard]] bool observe(const WaitPhysicalProof& proof,core::SnapshotClock::time_point now) noexcept {
-        if(!proof.held()) {ready_after_.reset();return false;}
+    [[nodiscard]] bool observe(
+        const WaitPhysicalProof& proof,
+        core::SnapshotClock::time_point now,
+        double max_distance = WaitPhysicalProof::kLegacyEscapeRadius) noexcept {
+        if(!proof.held(max_distance)) {ready_after_.reset();return false;}
         if(!ready_after_) {ready_after_=now+std::chrono::milliseconds{100};return false;}
         return now>=*ready_after_;
     }

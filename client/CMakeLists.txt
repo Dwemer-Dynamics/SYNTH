@@ -75,6 +75,7 @@ endif()
 if(SYNTH_BUILD_CORE_TESTS)
   set(_synth_test_suites
     native
+    wait-recovery
     transport
     json
     fake-server
@@ -95,6 +96,7 @@ if(SYNTH_BUILD_CORE_TESTS)
     bgl-map-tiles)
   set(_synth_test_sources
     "tests/native/native_tests.cpp"
+    "tests/native/wait_recovery_tests.cpp"
     "tests/transport/transport_tests.cpp"
     "tests/json/json_tests.cpp"
     "tests/fake_server/fake_server_tests.cpp"
