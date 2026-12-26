@@ -122,6 +122,15 @@ public:
         return result;
     }
 
+    // Committed outcome of an NPC portrait capture delivered after the server response or cancellation.
+    struct PortraitResult final {
+        bool succeeded{};
+        bool kept{};
+        bool cancelled{};
+        std::string media_id;
+    };
+    using PortraitComplete = std::function<void(PortraitResult)>;
+
     // Only the immutable image may cross to the worker. The revision check runs on the game thread.
     struct IsolatedFrame final {
         std::shared_ptr<const media_capture::CapturedImage> image;
@@ -135,7 +144,8 @@ public:
     template <class Pointed, class BeginTurn>
     [[nodiscard]] bool submit(Snapshot snapshot, std::string interaction_mode, Pointed&& pointed, BeginTurn&& begin_turn,
                               core::CancellationToken automatic = {}, media_capture::WindowReader read_window = nullptr,
-                              IsolatedFrame isolated = {}) {
+                              IsolatedFrame isolated = {}, bool only_if_missing = false,
+                              PortraitComplete on_portrait_complete = {}) {
         const bool background_portrait = automatic.generation().valid();
         if (background_portrait && (!isolated.image || interaction_mode != "npc_portrait" || !automatic.child_of(session_) ||
             automatic.is_cancelled() || !snapshot || snapshot->variant() != core::RuntimeVariant::flat || active())) return false;
@@ -227,18 +237,69 @@ public:
             turn = isolated_upload_->token();
         }
         const auto claimed = frozen->subject;
+        struct PortraitCompletionGuard final {
+            explicit PortraitCompletionGuard(PortraitComplete cb) : callback{std::move(cb)} {}
+            PortraitComplete callback;
+            std::atomic_bool delivered{false};
+
+            void deliver(PortraitResult result) noexcept {
+                if (!delivered.exchange(true, std::memory_order_acq_rel) && callback) {
+                    callback(std::move(result));
+                }
+            }
+
+            void disarm() noexcept {
+                delivered.store(true, std::memory_order_release);
+            }
+
+            ~PortraitCompletionGuard() {
+                if (!delivered.exchange(true, std::memory_order_acq_rel) && callback) {
+                    callback(PortraitResult{.succeeded = false, .kept = false, .cancelled = true, .media_id = {}});
+                }
+            }
+        };
+        auto completion_guard = on_portrait_complete
+            ? std::make_shared<PortraitCompletionGuard>(std::move(on_portrait_complete))
+            : std::shared_ptr<PortraitCompletionGuard>{};
         const auto accepted = network_.try_submit(
             "network", background_portrait ? tasks::TaskClass::background : tasks::TaskClass::current_turn, deadline, turn,
             tasks::TaskLanes::track_activity(background_portrait ? automatic_tasks_ : visual_tasks_,
             requests_.track_response(
-            [this, frozen = std::move(*frozen), deadline, background_portrait](const core::CancellationToken& cancellation) mutable {
-                if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+            [this, frozen = std::move(*frozen), deadline, background_portrait, only_if_missing,
+             completion_guard](const core::CancellationToken& cancellation) mutable {
+                if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) {
+                    if (completion_guard) {
+                        completion_guard->deliver(PortraitResult{.succeeded = false, .kept = false, .cancelled = true, .media_id = {}});
+                    }
+                    return;
+                }
 
                 try {
                     // Held from the context publish through the reaction, as one context turn.
                     std::unique_lock<std::recursive_mutex> context_turn;
-                    const auto described = describe(frozen, cancellation, deadline, context_turn, {}, background_portrait);
-                    if (background_portrait || !described || (frozen.isolated && cancellation.is_cancelled())) return;
+                    bool was_cancelled = false;
+                    const auto described = describe(frozen, cancellation, deadline, context_turn, {},
+                                                    background_portrait, only_if_missing, &was_cancelled);
+                    if (!described || (frozen.isolated && cancellation.is_cancelled())) {
+                        if (completion_guard) {
+                            completion_guard->deliver(PortraitResult{
+                                .succeeded = false,
+                                .kept = false,
+                                .cancelled = was_cancelled || cancellation.is_cancelled(),
+                                .media_id = {},
+                            });
+                        }
+                        return;
+                    }
+                    if (completion_guard) {
+                        completion_guard->deliver(PortraitResult{
+                            .succeeded = true,
+                            .kept = described->code == "portrait_kept",
+                            .cancelled = false,
+                            .media_id = described->portrait_media ? described->portrait_media->media_id : std::string{},
+                        });
+                    }
+                    if (background_portrait) return;
                     if (frozen.interaction_mode == "describe" && frozen.subject && !react(frozen, *described, cancellation)) return;
                     if (background_mode(frozen.interaction_mode) || frozen.interaction_mode == "player_portrait") return;
                     notify_(frozen.interaction_mode == "npc_portrait"
@@ -247,6 +308,14 @@ public:
                                       ? "SYNTH PipVision scene described"
                                       : "SYNTH PipVision scene captured");
                 } catch (const std::exception& error) {
+                    if (completion_guard) {
+                        completion_guard->deliver(PortraitResult{
+                            .succeeded = false,
+                            .kept = false,
+                            .cancelled = cancellation.is_cancelled(),
+                            .media_id = {},
+                        });
+                    }
                     if (background_mode(frozen.interaction_mode)) {
                         log_background(frozen.interaction_mode, "error", error.what());
                     } else if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) {
@@ -255,6 +324,7 @@ public:
                 }
             })));
         if (accepted != tasks::SubmitResult::accepted) {
+            if (completion_guard) completion_guard->disarm();
             if (background_look) {
                 log_background(background_mode_name, "refused", "network queue full");
             } else {
@@ -330,10 +400,12 @@ private:
         std::shared_ptr<const media_capture::CapturedImage> isolated;
     };
 
-    // A capture the server accepted: the context it is bound to and its id.
+    // A capture the server accepted: the context it is bound to, its id, optional code, and committed portrait media.
     struct Described final {
         ContextBinding binding;
         std::string capture_id;
+        std::string code;
+        std::optional<protocol_native::Media> portrait_media;
     };
 
 public:
@@ -444,27 +516,41 @@ private:
     [[nodiscard]] std::optional<Described> describe(Frozen& frozen, const core::CancellationToken& cancellation,
                                                     tasks::TaskLanes::Deadline deadline,
                                                     std::unique_lock<std::recursive_mutex>& context_turn,
-                                                    const std::string& action_id = {}, bool background_portrait = false) {
+                                                    const std::string& action_id = {}, bool background_portrait = false,
+                                                    bool only_if_missing = false, bool* was_cancelled = nullptr) {
+        const auto mark_cancelled = [&]() noexcept {
+            if (was_cancelled) *was_cancelled = true;
+        };
         const auto window = frozen.isolated ? media_capture::CapturedImage{} : media_capture::encode_jpeg(*frozen.pixels);
         const auto& image = frozen.isolated ? *frozen.isolated : window;
         frozen.pixels.reset();
         if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
-            tasks::TaskLanes::Clock::now() >= deadline) return std::nullopt;
+            tasks::TaskLanes::Clock::now() >= deadline) {
+            if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) mark_cancelled();
+            return std::nullopt;
+        }
         const auto sha256 = media_fetch::sha256_hex(image.bytes);
         protocol_native::Media media{"media/" + sha256, image.content_type, sha256,
                                      static_cast<std::uint64_t>(image.bytes.size())};
         std::string body(reinterpret_cast<const char*>(image.bytes.data()), image.bytes.size());
         if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
-            tasks::TaskLanes::Clock::now() >= deadline) return std::nullopt;
+            tasks::TaskLanes::Clock::now() >= deadline) {
+            if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) mark_cancelled();
+            return std::nullopt;
+        }
         SynthClient::PortraitUpload receipt;
         auto* isolated = frozen.isolated ? &receipt : nullptr;
         const auto stopped = [this, &cancellation, portrait = isolated != nullptr] {
             return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
                 (portrait && (!client_.isolated_portrait_ready() || halting_.load()));
         };
-        if (stopped()) return std::nullopt;
+        if (stopped()) {
+            mark_cancelled();
+            return std::nullopt;
+        }
         const auto upload = client_.upload_media(media, std::move(body), stopped, isolated);
         if (!upload.delivered() || upload.response.status < 200 || upload.response.status >= 300) {
+            if (upload.failure == TransportFailure::cancelled || stopped()) mark_cancelled();
             if (background_mode(frozen.interaction_mode)) {
                 log_background(frozen.interaction_mode, "failed", "media upload status=" + std::to_string(upload.response.status));
             } else if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) {
@@ -473,9 +559,13 @@ private:
             return std::nullopt;
         }
         context_turn = client_.begin_context_turn();
-        if (stopped()) return std::nullopt;
+        if (stopped()) {
+            mark_cancelled();
+            return std::nullopt;
+        }
         const auto context_outcome = context_.publish(frozen.snapshot, frozen.subject, cancellation);
         if (context_outcome.status != RequestStatus::complete) {
+            if (context_outcome.status == RequestStatus::cancelled || stopped()) mark_cancelled();
             if (background_mode(frozen.interaction_mode)) {
                 log_background(frozen.interaction_mode, "failed", "context publish: " + context_outcome.detail);
             } else if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) {
@@ -488,12 +578,11 @@ private:
         if (background_portrait || (frozen.interaction_mode != "describe" && frozen.interaction_mode != "action_describe")) {
             context_turn.unlock();
         }
-        // Isolated Afterglow portraits omit only_if_missing because CaptureProcessor::validateIsolatedPortrait
-        // rejects only_if_missing on perspective="isolated" (AutoPortraits already verified missing status).
         const auto outcome = client_.send_visual_capture(
             frozen.interaction_mode, frozen.perspective, media, frozen.world, frozen.subject, frozen.nearby,
-            stopped, context_outcome.context_binding, action_id, background_portrait && !frozen.isolated, isolated);
+            stopped, context_outcome.context_binding, action_id, background_portrait && only_if_missing, isolated);
         if (outcome.status != RequestStatus::complete) {
+            if (outcome.status == RequestStatus::cancelled || stopped()) mark_cancelled();
             if (background_mode(frozen.interaction_mode)) {
                 log_background(frozen.interaction_mode, "refused", outcome.code.empty() ? outcome.detail : outcome.code + ": " + outcome.detail);
             } else if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) {
@@ -507,7 +596,7 @@ private:
         }
         if (frozen.interaction_mode == "npc_view" && (outcome.code == "view_fresh" || outcome.code == "view_limit"))
             view_refusal_.store(outcome.code == "view_fresh" ? ViewRefusal::fresh : ViewRefusal::limit);
-        return Described{context_outcome.context_binding, outcome.capture_id};
+        return Described{context_outcome.context_binding, outcome.capture_id, outcome.code, outcome.portrait_media};
     }
 
     // Worker: the subject's reaction bound to the described capture, then the save checkpoint. False after a notice.

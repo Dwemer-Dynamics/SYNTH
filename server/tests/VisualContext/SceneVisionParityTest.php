@@ -214,23 +214,56 @@ final class SceneVisionParityTest extends \DatabaseTestCase
             'visual_type' => 'actor',
             'visual_key' => '',
             'context_sequence' => 1,
+            'only_if_missing' => true,
         ];
 
+        $validated = synth_visual_validate_request($request);
         $recordId = 0;
-        [$status, $ok, $extra] = (new CaptureProcessor($enginePath, $db))->process($request, $recordId);
+        [$status, $ok, $extra] = (new CaptureProcessor($enginePath, $db))->process($validated, $recordId);
 
         self::assertSame(200, $status);
         self::assertTrue($ok);
         self::assertGreaterThan(0, $recordId);
-        self::assertNotEmpty($extra['portrait_media']['media_id'] ?? '');
+        $committedMediaId = (string) ($extra['portrait_media']['media_id'] ?? '');
+        self::assertNotEmpty($committedMediaId);
+        self::assertArrayNotHasKey('code', $extra);
 
         // Track the cropped portrait media file for cleanup.
         try {
-            $portraitResolved = synth_media_resolve($enginePath, (string) $extra['portrait_media']['media_id'], ['image/jpeg']);
+            $portraitResolved = synth_media_resolve($enginePath, $committedMediaId, ['image/jpeg']);
             $this->tempFiles[] = $portraitResolved['path'];
             $this->tempFiles[] = $portraitResolved['path'] . '.json';
-        } catch (\Throwable) {
+        } catch (\Throwable $cleanupError) {
+            self::assertNotSame('', $cleanupError->getMessage());
         }
+
+        // A second isolated capture with only_if_missing=true must keep the existing portrait under the NPC row lock
+        // and return portrait_kept with the original committed portrait_media.media_id.
+        $secondCaptureId = 'cap-isolated-piper-kept-2';
+        $conn->executeStatement(
+            "INSERT INTO public.core_portrait_upload (session_id, generation, capture_id, media_id, active, expires_at)
+             VALUES (?, 1, ?, ?, TRUE, clock_timestamp() + interval '5 minutes')",
+            [$sessionId, $secondCaptureId, $published['media_id']]
+        );
+        $keptRequest = $request;
+        $keptRequest['capture_id'] = $secondCaptureId;
+        $keptRequest['request_id'] = 'req-iso-2';
+        $keptRequest['turn_id'] = 'turn-iso-1';
+        $keptValidated = synth_visual_validate_request($keptRequest);
+        $keptRecordId = 0;
+        [$keptStatus, $keptOk, $keptExtra] = (new CaptureProcessor($enginePath, $db))->process($keptValidated, $keptRecordId);
+
+        self::assertSame(200, $keptStatus);
+        self::assertTrue($keptOk);
+        self::assertSame('portrait_kept', $keptExtra['code'] ?? null);
+        self::assertSame($committedMediaId, $keptExtra['portrait_media']['media_id'] ?? null);
+        self::assertFalse(\Synth\Managers\VisualContext\PortraitAppearance::applies($keptValidated, $keptExtra));
+
+        $storedMeta = json_decode((string) $conn->fetchOne(
+            'SELECT metadata FROM public.core_npc WHERE id = ?',
+            [$npc['npc_id']]
+        ), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame($committedMediaId, $storedMeta['portrait_media_id'] ?? null);
 
         // Background place_describe is still properly gated with 409 when VISION_BACKGROUND_PLACES=false.
         $placeRequest = $request;

@@ -1230,6 +1230,15 @@ int main() {
             catch (const std::invalid_argument&) { replayed = true; }
             CHECK(replayed);
 
+            // Isolated automatic portrait with only_if_missing=true succeeds with an acknowledged receipt.
+            CHECK(portraits.upload_media(jpeg, std::string(100, 'x'), {}, &receipt).delivered());
+            const auto auto_iso = portraits.send_visual_capture("npc_portrait", "isolated", jpeg, std::nullopt, actor,
+                {}, {}, scene.context_binding, {}, true, &receipt);
+            CHECK(auto_iso.status == RequestStatus::complete);
+            const auto auto_iso_post = synth::json::parse(wire.requests.back().body);
+            CHECK(synth::protocol_native::text(auto_iso_post, "perspective") == "isolated");
+            CHECK(auto_iso_post.find("only_if_missing") && auto_iso_post.find("only_if_missing")->as_bool());
+
             // A menu between upload and publication revokes only this image, even after gameplay resumes.
             synth::core::CancellationSource owner{synth::core::RuntimeGeneration::initial()};
             synth::core::CancellationSource upload{owner.token()};
@@ -4450,6 +4459,205 @@ int main() {
             // Wait: refresh via list_stage=1 on a fresh wake or check after pump.
             // (object_npcs_ refresh on delete is already covered in native_tests; here verify live_rt apply_object_display_name fired!)
             CHECK(!applied_world_names.empty());
+        }
+
+        // Live PluginSession portrait commit and activation-status enrollment probe:
+        // - Activation queries GET /api/v1/edit/npc/portrait/status and caches saved portrait across reactivation.
+        // - Isolated npc_portrait capture caches the server's committed portrait_media.media_id on game-thread pump
+        //   (never the pre-upload input JPEG hash on submit), and leaves cache unchanged on failed commit.
+        {
+            struct PortraitCommitWire final : synth::client::IHttpTransport {
+                std::mutex mu;
+                std::atomic_int context_seq{0};
+                std::atomic_int status_queries{0};
+                std::atomic_bool fail_itt{false};
+                std::string saved_status_media;
+                std::string committed_itt_media;
+                std::vector<std::string> targets;
+
+                synth::client::HttpResult send(const synth::client::HttpRequest& request,
+                                               const synth::client::Cancelled&) override {
+                    using namespace synth;
+                    {
+                        std::scoped_lock lk{mu};
+                        targets.push_back(request.target);
+                    }
+                    if (request.method == client::HttpMethod::get &&
+                        request.target.starts_with("/api/v1/edit/npc/portrait/status?")) {
+                        status_queries.fetch_add(1);
+                        std::string id;
+                        {
+                            std::scoped_lock lk{mu};
+                            id = saved_status_media;
+                        }
+                        const auto body = json::write(json::Value{protocol_native::object({
+                            {"ok", true},
+                            {"has_portrait", !id.empty()},
+                            {"image_id", id},
+                            {"refresh", false},
+                            {"registered", true},
+                        })});
+                        return {client::TransportFailure::none, {200, "application/json", body}};
+                    }
+                    if (request.method == client::HttpMethod::put) {
+                        return {client::TransportFailure::none, {201, "application/json", "{}"}};
+                    }
+                    const auto ev = json::parse(request.body);
+                    if (request.target == "/itt.php") {
+                        if (fail_itt.load()) {
+                            const auto err = json::write(json::Value{protocol_native::object({
+                                {"schema", "synth.visual_context.response.v1"},
+                                {"request_id", protocol_native::text(ev, "request_id")},
+                                {"turn_id", protocol_native::text(ev, "turn_id")},
+                                {"generation", protocol_native::integer(ev, "generation")},
+                                {"capture_id", protocol_native::text(ev, "capture_id")},
+                                {"ok", false},
+                                {"status", "error"},
+                                {"code", "itt_failed"},
+                                {"error", "server failure"},
+                                {"retryable", true},
+                            })});
+                            return {client::TransportFailure::none, {502, "application/json", err}};
+                        }
+                        std::string committed;
+                        {
+                            std::scoped_lock lk{mu};
+                            committed = committed_itt_media;
+                        }
+                        const std::string committed_sha = committed.substr(6);
+                        const auto ok_body = json::write(json::Value{protocol_native::object({
+                            {"schema", "synth.visual_context.response.v1"},
+                            {"request_id", protocol_native::text(ev, "request_id")},
+                            {"turn_id", protocol_native::text(ev, "turn_id")},
+                            {"generation", protocol_native::integer(ev, "generation")},
+                            {"capture_id", protocol_native::text(ev, "capture_id")},
+                            {"ok", true},
+                            {"status", "success"},
+                            {"record_id", std::uint64_t{42}},
+                            {"portrait_media", protocol_native::media_value({committed, "image/jpeg", committed_sha, 1024})},
+                        })});
+                        return {client::TransportFailure::none, {200, "application/json", ok_body}};
+                    }
+                    const auto type = protocol_native::text(ev, "type");
+                    const auto req_id = protocol_native::text(ev, "request_id");
+                    const auto turn_id = protocol_native::text(ev, "turn_id");
+                    const auto gen = protocol_native::integer(ev, "generation");
+                    const std::uint64_t seq = protocol_native::integer(ev, "context_sequence");
+                    auto line = [&](std::string ltype, std::string lid, json::Value payload) {
+                        return json::write(json::Value{protocol_native::object({
+                            {"schema", "synth.response.line.v2"}, {"protocol_version", std::uint64_t{2}},
+                            {"type", std::move(ltype)}, {"line_id", std::move(lid)},
+                            {"request_id", req_id}, {"turn_id", turn_id}, {"generation", gen},
+                            {"game", "fo4"}, {"runtime_variant", "flat"}, {"context_sequence", seq},
+                            {"payload", std::move(payload)}})}) + "\n";
+                    };
+                    std::string body = line("response_start", req_id + ":start",
+                        json::Value{protocol_native::object({{"server_version", "1.0.0"}})});
+                    if (type == "init") {
+                        body += line("status", req_id + ":status", json::Value{protocol_native::object({
+                            {"code", "init_accepted"}, {"rechat_scene", true}, {"isolated_render", true}})});
+                    } else if (type == "context") {
+                        body += line("status", req_id + ":status", json::Value{protocol_native::object({
+                            {"code", "context_accepted"}})});
+                    } else if (type == "activate") {
+                        body += line("status", req_id + ":status", json::Value{protocol_native::object({
+                            {"code", "activate_accepted"}})});
+                    }
+                    body += line("response_end", req_id + ":end",
+                        json::Value{protocol_native::object({{"status", "complete"}})});
+                    return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+                }
+                void cancel_all() noexcept override {}
+            };
+
+            const std::string saved_media = "media/" + std::string(64, '7');
+            const std::string committed_media = "media/" + std::string(64, '9');
+            auto wire_ptr = std::make_unique<PortraitCommitWire>();
+            wire_ptr->saved_status_media = saved_media;
+            wire_ptr->committed_itt_media = committed_media;
+            auto* wire_raw = wire_ptr.get();
+
+            synth::runtime::FakeFalloutRuntime rt{synth::core::RuntimeVariant::flat};
+            synth::runtime::GameThreadDispatcher disp{rt, 64};
+            synth::config::Config cfg{};
+            cfg.server.base_url = "http://127.0.0.1:8110/synth";
+            cfg.server.wake_channel = false;
+            cfg.server.game_rpc = false;
+            cfg.behavior.auto_portraits = true;
+            cfg.activation.enabled = true;
+            synth::client::PluginSession session{
+                cfg, synth::core::RuntimeVariant::flat, "1.11.240", disp,
+                rt.generation(), nullptr, {}, false, false, false, false, false, false, false, false, false,
+                false, false, false, false, false, std::move(wire_ptr)};
+            session.set_actor_enricher([](const auto& snap, std::uint32_t) { return snap; });
+
+            const std::vector<synth::core::LoadedPlugin> plugins{{"Fallout4.esm", false, 0, 0}};
+            const synth::core::WorldState world{"Sanctuary", "SanctuaryExt", "Commonwealth", "Clear", false, 100};
+            const synth::core::ActorSnapshot p_actor{0x14, "Sole Survivor", {0, 0, 0}, "Fallout4.esm", "save:afg1-live"};
+            const synth::core::ActorSnapshot marcy{0x0001A4DAU, "Marcy Long", {120, 0, 0}, "Fallout4.esm", "save:afg1-live",
+                true, false, false, false, false, 1, "HumanRace", "female", "FemaleBoston", false, 100, 100,
+                {}, true, {}, "unavailable", "alive", "normal", false, 0, false, false, false, {},
+                0x00019FD9U, "Fallout4.esm", "unavailable", "unavailable", true, true, true};
+            const auto snap = std::make_shared<const synth::core::RuntimeSnapshot>(
+                synth::core::Game::fallout4, synth::core::RuntimeVariant::flat, rt.generation(), 1,
+                synth::core::SnapshotClock::now(),
+                synth::core::WorldPose{{0, 0, 0}, synth::core::UnitVector3::from({1, 0, 0}), synth::core::UnitVector3::from({0, 0, 1})},
+                std::nullopt, std::nullopt, std::nullopt, p_actor, std::vector{marcy}, 100, world, plugins);
+
+            CHECK(session.initialize(snap));
+            for (int i = 0; i < 100 && (!session.connection_ready() || !session.external_ready()); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{10});
+            }
+            CHECK(session.connection_ready());
+            CHECK(session.external_ready());
+
+            const auto marcy_key = synth::client::AutoPortraits::actor_key("save:afg1-live", "Fallout4.esm", 0x0001A4DAU);
+            auto make_marcy_target = [&] {
+                const auto targets = session.prepare_chat_targets(snap);
+                CHECK(!targets.empty());
+                return targets.front();
+            };
+            // 1. Activation enrolls via GET /api/v1/edit/npc/portrait/status and caches saved portrait across reactivation.
+            const auto act_target = make_marcy_target();
+            CHECK(session.activate_target(snap, true, &act_target, synth::client::ActivationTriggers::ManualAction::enable));
+            for (int i = 0; i < 150 && session.portrait_media_for(marcy_key).empty(); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{10});
+            }
+            CHECK(wire_raw->status_queries.load() >= 1);
+            CHECK(session.portrait_media_for(marcy_key) == saved_media);
+            for (int i = 0; i < 100 && !session.external_ready(); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{10});
+            }
+
+            // 2. Failed isolated npc_portrait commit must NOT overwrite cached portrait with input JPEG hash.
+            wire_raw->fail_itt.store(true);
+            auto fake_jpeg = std::make_shared<synth::media_capture::CapturedImage>();
+            fake_jpeg->content_type = "image/jpeg";
+            fake_jpeg->bytes = {std::byte{0xFF}, std::byte{0xD8}, std::byte{0xFF}, std::byte{0xD9}};
+            const std::string input_hash_id = "media/" + synth::media_fetch::sha256_hex(fake_jpeg->bytes);
+            CHECK(input_hash_id != committed_media);
+            synth::client::VisualCapture::IsolatedFrame fail_frame{fake_jpeg, [] { return true; }};
+            const auto fail_target = make_marcy_target();
+            CHECK(session.submit_visual_capture(snap, "npc_portrait", &fail_target, std::move(fail_frame)));
+            for (int i = 0; i < 100 && !session.external_ready(); ++i) {
+                session.pump(rt.generation().value(), rt);
+                std::this_thread::sleep_for(std::chrono::milliseconds{10});
+            }
+            session.pump(rt.generation().value(), rt);
+            CHECK(session.portrait_media_for(marcy_key) == saved_media);
+            CHECK(session.portrait_media_for(marcy_key) != input_hash_id);
+
+            // 3. Successful isolated npc_portrait commit caches the server's committed portrait_media.media_id
+            //    (distinct from the uploaded input JPEG hash) once pumped on the game thread.
+            wire_raw->fail_itt.store(false);
+            synth::client::VisualCapture::IsolatedFrame ok_frame{fake_jpeg, [] { return true; }};
+            const auto ok_target = make_marcy_target();
+            CHECK(session.submit_visual_capture(snap, "npc_portrait", &ok_target, std::move(ok_frame)));
+            for (int i = 0; i < 150 && session.portrait_media_for(marcy_key) != committed_media; ++i) {
+                session.pump(rt.generation().value(), rt);
+                std::this_thread::sleep_for(std::chrono::milliseconds{10});
+            }
+            CHECK(session.portrait_media_for(marcy_key) == committed_media);
         }
 #endif
 
