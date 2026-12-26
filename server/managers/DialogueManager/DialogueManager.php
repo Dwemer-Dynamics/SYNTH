@@ -39,7 +39,14 @@ final class DialogueManager
     public function __construct(private SessionManager $sessions, private CharacterManager $characters,
         private ContextManager $context, private PromptManager $prompts, private LlmDriver $llm,
         private SpeechManager $speech, private UtteranceDao $utterances, private TurnOutput $output, private SongLibrary $songs,
-        private ?WorldKnowledgeManager $knowledge = null) {}
+        private ?WorldKnowledgeManager $knowledge = null, private ?\Closure $legacy = null) {}
+
+    // Scene notes and extension stores use the shared session. Scope it to each adapter call,
+    // leaving provider streaming and reply ownership on the native request.
+    private function withSession(callable $call): mixed
+    {
+        return $this->legacy === null ? $call() : ($this->legacy)($call);
+    }
 
     public function converse(array $event, ?\SYNTHClaimedRequest $owner = null): void
     {
@@ -146,10 +153,10 @@ final class DialogueManager
                 $this->context->skills($request, $character), $knowledge,
                 $quest['reports'] || $quest['participant_background'] ? \synthQuestKnowledgePrompt($quest) : '', $latestDiary,
                 implode("\n", array_filter([$this->context->noteKnowledge($request, $character), $this->context->recentReads($character)])),
-                SceneNote::promptSection($request->event, time()));
+                $this->withSession(fn() => SceneNote::promptSection($request->event, time())));
             // Extension hook (no-op without enabled extensions; never throws).
-            $messages = ExtensionManager::dialoguePrompt($messages, ['character_key' => $character->key,
-                'npc_name' => $character->displayName(), 'player_name' => isset($situation['player']) ? $request->playerName() : '', 'world' => $situation['world'] ?? []]);
+            $messages = $this->withSession(fn() => ExtensionManager::dialoguePrompt($messages, ['character_key' => $character->key,
+                'npc_name' => $character->displayName(), 'player_name' => isset($situation['player']) ? $request->playerName() : '', 'world' => $situation['world'] ?? []]));
             $timing->mark('context_built');
         } catch (\SYNTHProtocolCancelled $error) { throw $error; }
         catch (\Throwable) { $this->output->fail('provider_failed', 'history_unavailable'); return; }
@@ -261,9 +268,9 @@ final class DialogueManager
         if ($state !== null) $timing->terminal($state);
         if ($state !== 'complete') return;
         // Publish only after the claimed reply committed and its terminal line flushed.
-        ExtensionManager::publish(Hooks::DIALOGUE_REPLY_COMPLETED, ['request_id' => strval($request->event['request_id'] ?? ''),
+        $this->withSession(fn() => ExtensionManager::publish(Hooks::DIALOGUE_REPLY_COMPLETED, ['request_id' => strval($request->event['request_id'] ?? ''),
             'character_key' => $character->key, 'npc_name' => $character->displayName(), 'player_name' => $request->playerName(),
-            'lines' => $spoken, 'world' => $situation['world'] ?? []]);
+            'lines' => $spoken, 'world' => $situation['world'] ?? []]));
     }
 
     // CHIM 4 ReplyChunker parity: 15-char min on line 1, 120-char min on later lines,
