@@ -5,6 +5,7 @@ namespace Synth\Tests\GameRpc;
 use PHPUnit\Framework\TestCase;
 use Synth\Managers\GameRpc\GameRpcMethods;
 use Synth\Managers\GameRpc\RpcBridge;
+use Synth\Managers\Notification\NotifyServer;
 
 // The game-RPC bridge without sockets to a real plugin: client frames in, sent frames recorded, loopback callers on socket pairs.
 final class RpcBridgeTest extends TestCase
@@ -286,5 +287,59 @@ final class RpcBridgeTest extends TestCase
         $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_LOOT, ['count' => 0] + $loot));
         $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_LOOT, ['count' => 1000] + $loot));
         $this->assertNull(GameRpcMethods::cleanParams(GameRpcMethods::BGL_ENCOUNTER_LOOT, ['item' => ['plugin' => '../bad.esm', 'baseid' => '00023736']] + $loot));
+    }
+
+    public function testNotifyServerAcceptsLargeLoopbackRpcPayloadsUpTo16KiB(): void
+    {
+        $server = new NotifyServer('tcp://127.0.0.1:0', 'tcp://127.0.0.1:0');
+        $port = $server->httpPort();
+        // >7000-byte valid bgl.letter.deliver JSON body (3750 UTF-8 chars <= MAX_LETTER_BODY 4000, 4500 bytes <= MAX_LETTER_BYTES 8000)
+        // exceeds the old 4096-byte NotifyServer cap and proves MAX_HTTP_BYTES = 16384 handles full letters cleanly.
+        $body = json_encode([
+            'session_id' => 'sess-letter-1',
+            'method' => GameRpcMethods::BGL_LETTER_DELIVER,
+            'params' => [
+                'playthrough_id' => 'pt-1',
+                'letter_id' => 1,
+                'mode' => 'deliver',
+                'from_name' => 'Piper',
+                'title' => 'Dispatches from the Commonwealth',
+                'body' => str_repeat('café ', 750),
+            ],
+            'timeout_ms' => 2000,
+        ], JSON_THROW_ON_ERROR);
+        $this->assertGreaterThan(6000, strlen($body));
+
+        $client = @stream_socket_client("tcp://127.0.0.1:{$port}", $errno, $errstr, 2);
+        $this->assertIsResource($client, "connect failed: {$errstr}");
+        stream_set_blocking($client, false);
+        $http = "POST /rpc/call HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: "
+            . strlen($body) . "\r\nConnection: close\r\n\r\n" . $body;
+        $written = 0;
+        $deadline = microtime(true) + 3.0;
+        $response = '';
+        while (microtime(true) < $deadline) {
+            if ($written < strlen($http)) {
+                $n = @fwrite($client, substr($http, $written));
+                if (is_int($n) && $n > 0) {
+                    $written += $n;
+                }
+            }
+            $server->poll(0.02);
+            $chunk = @fread($client, 4096);
+            if (is_string($chunk) && $chunk !== '') {
+                $response .= $chunk;
+            }
+            if ($response !== '' && feof($client)) {
+                break;
+            }
+        }
+        fclose($client);
+        $server->close();
+
+        // Must parse the full JSON (>4096 B) and reach RpcBridge (HTTP 200 not_connected), never HTTP 400 truncation.
+        $this->assertStringStartsWith('HTTP/1.1 200 ', $response);
+        $decoded = json_decode(substr($response, (int) strpos($response, "\r\n\r\n") + 4), true);
+        $this->assertSame(['ok' => false, 'error' => 'not_connected'], $decoded);
     }
 }

@@ -197,10 +197,23 @@ final class FillerVoices {
         $event = $claim->event;
         $character = $turn->character;
         $target = $turn->request->context['target'] ?? null;
-        if ($event !== $turn->request->event || $event['type'] !== 'input_text'
-            || ($event['payload']['intent'] ?? null) !== 'conversation'
-            || array_diff_key($event['payload'], ['intent' => true, 'text' => true, 'conversation_id' => true, 'control' => true])
-            || ($event['payload']['control']['mode'] ?? 'STANDARD') !== 'STANDARD'
+        $type = $event['type'] ?? null;
+        $payload = is_array($event['payload'] ?? null) ? $event['payload'] : null;
+        $isText = $type === 'input_text';
+        $isVoice = $type === 'input_audio';
+        $intent = $payload['intent'] ?? null;
+        $allowedPayloadKeys = $isVoice
+            ? ['media' => true, 'conversation_id' => true, 'control' => true, 'name_candidates' => true,
+               'rechat_roster' => true, 'performer_role' => true, 'intent' => true]
+            : ['intent' => true, 'text' => true, 'conversation_id' => true, 'control' => true,
+               'text_origin' => true, 'rechat_roster' => true, 'performer_role' => true];
+        $mode = $payload['control']['mode'] ?? 'STANDARD';
+        $audience = $payload['control']['audience'] ?? 'normal';
+        if ($event !== $turn->request->event || (!$isText && !$isVoice) || $payload === null
+            || ($intent !== null && $intent !== 'conversation' && $intent !== 'unmarked')
+            || array_diff_key($payload, $allowedPayloadKeys)
+            || !in_array($mode, ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'], true)
+            || $audience !== 'normal'
             || !synth_protocol_owns_dialogue_turn($event)
             || !in_array('dialogue.native_turn', $event['capabilities'], true)
             || $turn->speech === null || $target !== $character->identity

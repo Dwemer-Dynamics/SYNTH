@@ -184,7 +184,7 @@ class FlatOrderAction final {
             auto* base=ref?ref->GetObjectReference():nullptr;
             auto* furniture=base?base->As<RE::TESFurniture>():nullptr;
             if (!furniture || furniture->markersArray.size()==0 || ref->IsDeleted() || ref->IsDisabled() ||
-                ref->GetParentCell()!=actor.GetParentCell() || std::ranges::find(skipped,ref->GetFormID())!=skipped.end() ||
+                !same_area(actor,*ref) || std::ranges::find(skipped,ref->GetFormID())!=skipped.end() ||
                 (sleep && furniture->HasKeyword(sleep)) ||
                 std::ranges::none_of(seats,[&](auto* keyword){return keyword && furniture->HasKeyword(keyword);}))
                 return;

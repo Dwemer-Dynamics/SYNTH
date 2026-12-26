@@ -524,7 +524,7 @@
    },
    "model": {
      "type": "string",
-     "description": "xVASynth voiceID (e.g. sk_femaleeventoned)"
+     "description": "xVASynth voiceID (e.g. fo4_femaleeventoned)"
    },
    "pace": {
      "type": "number",

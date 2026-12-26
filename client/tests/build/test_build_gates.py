@@ -2247,6 +2247,41 @@ console.log('js-runtime-ok');
         self.assertIn("'legacy'", startup_js)
         self.assertIn("'malformed'", startup_js)
 
+    def test_p6_contracts_wheel_api_object_send_prisma_caps_and_exterior_cells(self) -> None:
+        flat_menu = read("src/fallout/flat/flat_menu.cpp")
+        # P0 #2: Every WheelApiWorker path starts with "/api/v1/" (no missing leading slash) and errors log a warning.
+        self.assertNotIn('"api/v1/', flat_menu)
+        self.assertIn('"/api/v1/edit/npc/wheel/settings?playthrough="', flat_menu)
+        self.assertIn('"/api/v1/edit/npc/" + std::to_string(wheel_npc_id) + "/settings"', flat_menu)
+        self.assertEqual(flat_menu.count('"/api/v1/edit/npc/spectator/settings"'), 2)
+        self.assertIn('REX::WARN("SYNTH wheel_api request failed', flat_menu)
+
+        # P0 #5: objectSend emits chatSendResult + outcome, never sendResult + status.
+        obj_block = flat_menu.split('act->as_string() == "objectSend"', 1)[1].split("if (accepted && view", 1)[0]
+        self.assertNotIn('"sendResult"', obj_block)
+        self.assertNotIn('"status"', obj_block)
+        self.assertIn('"chatSendResult"', obj_block)
+        self.assertIn('"outcome"', obj_block)
+
+        # P0 #6: PrismaUI payload caps match native menu_bridge_codec limits.
+        menu_js = read("Data/PrismaUI/views/SYNTH/menu.js")
+        receive_match = re.search(r"window\.synthReceive\s*=\s*json\s*=>\s*\{\s*if\s*\(typeof json !== 'string' \|\| json\.length > (\d+)\)", menu_js)
+        self.assertIsNotNone(receive_match)
+        self.assertGreaterEqual(int(receive_match.group(1)), 1114112)
+
+        creator_js = read("Data/PrismaUI/views/SYNTH/character_creator.js")
+        creator_match = re.search(r"JSON\.stringify\(JSON\.stringify\(payload\)\)\)\.length > (\d+)", creator_js)
+        self.assertIsNotNone(creator_match)
+        self.assertLessEqual(int(creator_match.group(1)), 30000)
+
+        # P1 #2: Exterior cell border checks use same-worldspace area comparison, not raw GetParentCell() !=.
+        actions = read("src/fallout/commonlib_actions.hpp")
+        self.assertNotIn("participant->GetParentCell() != player->GetParentCell()", actions)
+        self.assertIn("same_scene_area(*participant, *player)", actions)
+        self.assertNotIn("ref->GetParentCell()!=actor.GetParentCell()", read("src/fallout/power_armor_order.hpp"))
+        self.assertNotIn("ref->GetParentCell()!=actor.GetParentCell()", read("src/fallout/flat/flat_order_action.hpp"))
+        self.assertNotIn("ref->GetParentCell()!=actor.GetParentCell()", read("src/fallout/flat/flat_npc_action.hpp"))
+
 
 if __name__ == "__main__":
     unittest.main()

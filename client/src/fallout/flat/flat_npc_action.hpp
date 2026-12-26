@@ -105,7 +105,7 @@ class FlatNpcAction final {
         tes->ForEachReferenceInRange(&actor,kBedRadius,[&](RE::TESObjectREFR* ref) {
             auto* base=ref?ref->GetObjectReference():nullptr;
             auto* furniture=base?base->As<RE::TESFurniture>():nullptr;
-            if (!furniture || ref->IsDeleted() || ref->IsDisabled() || ref->GetParentCell()!=actor.GetParentCell())
+            if (!furniture || ref->IsDeleted() || ref->IsDisabled() || !same_area(actor,*ref))
                 return RE::BSContainer::ForEachResult::kContinue;
             bool bed=false;
             for (const auto& marker:furniture->markersArray) bed=bed || (marker.allowedAnimations & kLayAnimation)!=0;

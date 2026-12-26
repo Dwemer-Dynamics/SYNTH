@@ -185,7 +185,7 @@ final class GoThroughAction
             $valid,
             static fn (array $row): bool => ($ridCounts[$row['rid']] ?? 0) === 1
         ));
-        usort($uniqueRids, static fn (array $a, array $b): int => $a['distance'] <=> $b['distance']);
+        usort($uniqueRids, static fn (array $a, array $b): int => ($a['distance'] ?? INF) <=> ($b['distance'] ?? INF));
 
         // Entrances sharing a case-insensitive name are offered once, as the nearest.
         $seenNames = [];
@@ -211,8 +211,12 @@ final class GoThroughAction
     {
         $parts = [];
         foreach ($entrances as $entrance) {
-            $meters = max(1, (int) round($entrance['distance'] / 70.0));
-            $parts[] = "{$entrance['name']} ({$meters} m away)";
+            if (is_int($entrance['distance'] ?? null) || is_float($entrance['distance'] ?? null)) {
+                $meters = max(1, (int) round($entrance['distance'] / 70.0));
+                $parts[] = "{$entrance['name']} ({$meters} m away)";
+            } else {
+                $parts[] = $entrance['name'];
+            }
         }
 
         return $parts === [] ? '' : 'Ways in and out near you: ' . implode(', ', $parts) . '.';
@@ -358,7 +362,35 @@ final class GoThroughAction
     }
 
     /**
-     * Builds the wire action payload fields.
+     * Builds the protocol v2 wire arguments for action.go_through (`door` plus optional `door_ref`).
+     *
+     * @param array<string, mixed> $reply
+     * @param list<array{rid: string, name: string, distance: ?float, door_ref?: array{form_id: string, origin_plugin: string}}> $entrances
+     * @return array{door: string, door_ref?: array{form_id: string, origin_plugin: string}}|null
+     */
+    public static function wireArguments(array $reply, array $entrances): ?array
+    {
+        $rawTarget = $reply[self::ALT_TARGET_FIELD] ?? $reply[self::TARGET_FIELD] ?? null;
+        $label = self::pickLabel($rawTarget, self::labels($entrances));
+        if ($label === null || strlen($label) > 128) {
+            return null;
+        }
+        foreach ($entrances as $entrance) {
+            if ($entrance['name'] === $label) {
+                $args = ['door' => $entrance['name']];
+                if (isset($entrance['door_ref']) && is_array($entrance['door_ref'])) {
+                    $args['door_ref'] = $entrance['door_ref'];
+                }
+
+                return $args;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Builds the legacy action payload fields.
      *
      * @param array{entrance_rid: string} $selection
      * @return array{go_through: array{entrance_rid: string}}
@@ -369,20 +401,49 @@ final class GoThroughAction
     }
 
     /**
-     * True when the fields are exactly one go_through result naming one canonical 8-hex uppercase runtime ID.
+     * True when the fields are either a canonical wire go_through arguments object (`door`, optional `door_ref`)
+     * or the legacy `{go_through: {entrance_rid}}` shape naming one canonical 8-hex uppercase runtime ID.
      *
      * @param array<string, mixed> $fields
      */
     public static function isResult(array $fields): bool
     {
         $through = $fields[self::RESULT_FIELD] ?? null;
-
-        return count($fields) === 1
+        if (count($fields) === 1
             && is_array($through)
             && array_keys($through) === ['entrance_rid']
             && is_string($through['entrance_rid'])
             && preg_match('/\A[0-9A-F]{8}\z/', $through['entrance_rid']) === 1
-            && $through['entrance_rid'] !== '00000000';
+            && $through['entrance_rid'] !== '00000000') {
+            return true;
+        }
+        if (!isset($fields['door']) || !is_string($fields['door'])
+            || array_diff(array_keys($fields), ['door', 'door_ref']) !== []) {
+            return false;
+        }
+        $door = self::cleanName($fields['door']);
+        if ($door === null || $door !== $fields['door'] || strlen($door) > 128) {
+            return false;
+        }
+        if (array_key_exists('door_ref', $fields)) {
+            $ref = $fields['door_ref'];
+            if (!is_array($ref)) {
+                return false;
+            }
+            $refKeys = array_keys($ref);
+            sort($refKeys);
+            if ($refKeys !== ['form_id', 'origin_plugin']
+                || !is_string($ref['form_id'])
+                || preg_match('/\A0x[0-9A-Fa-f]{8}\z/', $ref['form_id']) !== 1
+                || strcasecmp($ref['form_id'], '0x00000000') === 0
+                || !is_string($ref['origin_plugin'])
+                || strlen($ref['origin_plugin']) > 255
+                || preg_match('/\A[^\/\\\\]+\.(?:esm|esp|esl)\z/', $ref['origin_plugin']) !== 1) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -396,36 +457,88 @@ final class GoThroughAction
     }
 
     /**
-     * Validates one entrance row: exact keys {distance, name, rid}, 8-digit uppercase hex rid (not 00000000,
-     * player or owner), clean trimmed UTF-8 name within MAX_NAME_BYTES, and finite distance in [0, CANDIDATE_RANGE].
+     * Validates one entrance row: either the legacy {distance, name, rid} shape or the Flat client ways_out shape
+     * {name, door_ref: {form_id, origin_plugin}, destination_cell?, destination_worldspace?}.
      *
-     * @return array{rid: string, name: string, distance: float}|null
+     * @return array{rid: string, name: string, distance: ?float, door_ref?: array{form_id: string, origin_plugin: string}}|null
      */
     private static function typedRow(mixed $row, string $ownerRid): ?array
     {
         if (!is_array($row)) {
             return null;
         }
-        $keys = array_keys($row);
-        sort($keys);
-        if ($keys !== ['distance', 'name', 'rid']) {
-            return null;
+        if (array_key_exists('rid', $row)) {
+            $keys = array_keys($row);
+            sort($keys);
+            if ($keys !== ['distance', 'name', 'rid']) {
+                return null;
+            }
+            $rid = $row['rid'];
+            if (!is_string($rid) || preg_match('/\A[0-9A-F]{8}\z/', $rid) !== 1
+                || $rid === '00000000' || $rid === self::PLAYER_RID || ($ownerRid !== '' && $rid === $ownerRid)) {
+                return null;
+            }
+            $name = self::cleanName($row['name']);
+            $distance = $row['distance'];
+            if ($name === null || $name !== $row['name']
+                || (!is_int($distance) && !is_float($distance))
+                || !is_finite((float) $distance)
+                || (float) $distance < 0.0 || (float) $distance > self::CANDIDATE_RANGE) {
+                return null;
+            }
+
+            return ['rid' => $rid, 'name' => $name, 'distance' => (float) $distance];
         }
-        $rid = $row['rid'];
-        if (!is_string($rid) || preg_match('/\A[0-9A-F]{8}\z/', $rid) !== 1
-            || $rid === '00000000' || $rid === self::PLAYER_RID || ($ownerRid !== '' && $rid === $ownerRid)) {
+
+        // Flat client ways_out shape (protocol/v2/schemas/context.schema.json $defs/way_out).
+        $allowedKeys = ['name', 'door_ref', 'destination_cell', 'destination_worldspace'];
+        if (!array_key_exists('name', $row) || !array_key_exists('door_ref', $row)
+            || array_diff(array_keys($row), $allowedKeys) !== []) {
             return null;
         }
         $name = self::cleanName($row['name']);
-        $distance = $row['distance'];
-        if ($name === null || $name !== $row['name']
-            || (!is_int($distance) && !is_float($distance))
-            || !is_finite((float) $distance)
-            || (float) $distance < 0.0 || (float) $distance > self::CANDIDATE_RANGE) {
+        if ($name === null || $name !== $row['name'] || strlen($name) > 128) {
             return null;
         }
+        $doorRef = $row['door_ref'];
+        if (!is_array($doorRef)) {
+            return null;
+        }
+        $refKeys = array_keys($doorRef);
+        sort($refKeys);
+        if ($refKeys !== ['form_id', 'origin_plugin']
+            || !is_string($doorRef['form_id'])
+            || preg_match('/\A0x([0-9A-Fa-f]{8})\z/', $doorRef['form_id'], $match) !== 1) {
+            return null;
+        }
+        $rid = strtoupper($match[1]);
+        if ($rid === '00000000' || $rid === self::PLAYER_RID || ($ownerRid !== '' && $rid === $ownerRid)) {
+            return null;
+        }
+        $originPlugin = $doorRef['origin_plugin'];
+        if (!is_string($originPlugin) || trim($originPlugin) !== $originPlugin
+            || $originPlugin === '' || strlen($originPlugin) > 255
+            || preg_match('/\A[^\/\\\\]+\.(?:esm|esp|esl)\z/', $originPlugin) !== 1) {
+            return null;
+        }
+        foreach (['destination_cell', 'destination_worldspace'] as $optionalField) {
+            if (array_key_exists($optionalField, $row)) {
+                $clean = self::cleanName($row[$optionalField]);
+                if ($clean === null || $clean !== $row[$optionalField] || strlen($clean) > 128) {
+                    return null;
+                }
+            }
+        }
 
-        return ['rid' => $rid, 'name' => $name, 'distance' => (float) $distance];
+        return [
+            'rid' => $rid,
+            'name' => $name,
+            'distance' => null,
+            'door_ref' => [
+                'form_id' => '0x' . $rid,
+                'origin_plugin' => $originPlugin,
+            ],
+        ];
     }
 
     private static function normalizeRid(string $rid): string

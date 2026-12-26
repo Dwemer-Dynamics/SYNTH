@@ -97,9 +97,9 @@ function createCharacterCreator(byId, send, back) {
             reject(new Error('Open this menu in a loaded game.'));
             return;
         }
-        // The native menu refuses (and retires) a command over 32 KiB: count the payload as it travels, JSON text inside
-        // JSON, in UTF-8 bytes, with room for the envelope.
-        if (new TextEncoder().encode(JSON.stringify(JSON.stringify(payload))).length > 32000) {
+        // The native menu refuses (and retires) a creator payload over 30000 bytes (32 KiB total command envelope):
+        // count the payload as it travels, JSON text inside JSON, in UTF-8 bytes, with room for the envelope.
+        if (new TextEncoder().encode(JSON.stringify(JSON.stringify(payload))).length > 30000) {
             reject(new Error('The character is too large.'));
             return;
         }

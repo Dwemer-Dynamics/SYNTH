@@ -81,7 +81,7 @@ class PowerArmorOrder final {
 #endif
         RE::TESObjectREFR* best{};double best_distance{};
         const auto consider=[&](RE::TESObjectREFR* ref) {
-            if (!ref || ref->GetParentCell()!=actor.GetParentCell() || !usable(*ref,*keyword,false)) return;
+            if (!ref || !same_area(actor,*ref) || !usable(*ref,*keyword,false)) return;
             const auto gap=distance(actor,*ref);
             if (std::isfinite(gap) && gap<=kFrameRadius && (!best || gap<best_distance)) { best=ref;best_distance=gap; }
         };
