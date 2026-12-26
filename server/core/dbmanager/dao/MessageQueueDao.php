@@ -312,6 +312,16 @@ final class MessageQueueDao
         );
     }
 
+    /** Withdraw one unused reservation without affecting completed lines or worker-owned jobs. */
+    public function cancelPending(int $id): bool
+    {
+        return $this->connection()->executeStatement(
+            "UPDATE public.core_message_queue SET status = 'cancelled', cancelled_at = NOW()
+              WHERE id = ? AND status = 'pending' AND autochat_job_id IS NULL",
+            [$id]
+        ) > 0;
+    }
+
     public function cancelSpeech(int $id): bool
     {
         return $this->cancelSpeechForOwner($id, null);

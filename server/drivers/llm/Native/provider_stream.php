@@ -32,6 +32,9 @@ final class SynthProviderStream
         $ssl = $options['ssl'] ?? [];
         $follow = !empty($http['follow_location'] ?? true);
         $timeout = max(1, min(1200000, intval(1000 * floatval($http['timeout'] ?? ini_get('default_socket_timeout')))));
+        $connectTimeout = isset($http['connect_timeout'])
+            ? max(1, min($timeout, intval(1000 * floatval($http['connect_timeout']))))
+            : min($timeout, 30000);
         $this->slot = \Synth\Drivers\Llm\ModelSlot::fromHttp($url, $http, $timeout, $this->assertActive(...), $connectorId);
         synth_provider_note_request($url, $http['content'] ?? null);
         $this->handle = curl_init($url);
@@ -43,7 +46,7 @@ final class SynthProviderStream
             CURLOPT_CUSTOMREQUEST => strval($http['method'] ?? 'GET'),
             CURLOPT_NOBODY => strtoupper(strval($http['method'] ?? 'GET')) === 'HEAD',
             CURLOPT_TIMEOUT_MS => $timeout,
-            CURLOPT_CONNECTTIMEOUT_MS => min($timeout, 30000),
+            CURLOPT_CONNECTTIMEOUT_MS => $connectTimeout,
             CURLOPT_FOLLOWLOCATION => $follow,
             CURLOPT_MAXREDIRS => intval($http['max_redirects'] ?? 20),
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
@@ -76,6 +79,10 @@ final class SynthProviderStream
                 return strlen($chunk);
             },
         ];
+        if (isset($http['read_timeout'])) {
+            $settings[CURLOPT_LOW_SPEED_LIMIT] = 1;
+            $settings[CURLOPT_LOW_SPEED_TIME] = max(1, (int) $http['read_timeout']);
+        }
         if (array_key_exists('content', $http)) $settings[CURLOPT_POSTFIELDS] = strval($http['content']);
         if (isset($ssl['cafile'])) $settings[CURLOPT_CAINFO] = $ssl['cafile'];
         if (isset($ssl['capath'])) $settings[CURLOPT_CAPATH] = $ssl['capath'];
@@ -358,8 +365,10 @@ function synth_provider_fetch(string $url, $context, ?array &$responseHeaders = 
     bool $dialogue = false): string|false
 {
     $responseHeaders = [];
-    if (!synth_provider_needs_curl($url, $dialogue)
-        && !\Synth\Drivers\Llm\ModelSlot::needsPump($url, stream_context_get_options($context)['http'] ?? [])) {
+    // Only the curl transport enforces separate connection, read and total deadlines.
+    $http = stream_context_get_options($context)['http'] ?? [];
+    if (!isset($http['connect_timeout']) && !isset($http['read_timeout']) && !synth_provider_needs_curl($url, $dialogue)
+        && !\Synth\Drivers\Llm\ModelSlot::needsPump($url, $http)) {
         synth_provider_note_request($url, stream_context_get_options($context)['http']['content'] ?? null);
         \Synth\Drivers\Llm\ModelSlot::markTransportStarted();
         $body = file_get_contents($url, false, $context);

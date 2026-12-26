@@ -80,22 +80,27 @@ class KoboldCppJsonDriver
             if (!in_array($key, ['messages','prompt','memory','system','model','stream','max_tokens','max_completion_tokens','max_length',
                 'tools','functions','tool_choice','function_call','response_format','grammar'], true)) $data[$key]=$value;
         }
+        [$bounds, $maxResponseBytes] = \Synth\Drivers\Llm\LlmWrapper::takeFastOptions($customParms, 1048576);
+        if (isset($customParms['response_format']) && is_array($customParms['response_format'])) {
+            $data['response_format'] = $customParms['response_format'];
+        }
         $body = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         if (strlen($body)>1048576) throw new LengthException('KoboldCpp request exceeds its bound.');
         $headers = ['Content-Type: application/json'];
         $hasApiKey = is_string($settings['API_KEY'] ?? null) && $settings['API_KEY'] !== '';
         if ($hasApiKey) $headers[] = 'Authorization: Bearer '.$settings['API_KEY'];
-        $context = stream_context_create(['http'=>[
+        $httpOptions = [
             'follow_location' => !$hasApiKey,
             'synth_kobold_base' => $settings['url'],
             'method'=>'POST', 'header'=>implode("\r\n", $headers), 'content'=>$body,
             'timeout'=>max(1, min(120, intval(\Synth\Bootstrap::config('HTTP_TIMEOUT') ?? 30))),
-        ]]);
+        ];
+        $context = stream_context_create(['http' => $bounds + $httpOptions]);
         $responseHeaders = [];
-        $body = synth_provider_fetch($url, $context, $responseHeaders, 1048576, dialogue: $stage !== null);
-        if ($stage !== null && ($body === false || strlen($body) > 1048576)) return '';
+        $body = synth_provider_fetch($url, $context, $responseHeaders, $maxResponseBytes, dialogue: $stage !== null);
+        if ($stage !== null && ($body === false || strlen($body) > $maxResponseBytes)) return '';
         if ($body === false) throw new RuntimeException('KoboldCpp generation failed.');
-        if (strlen($body)>1048576) throw new LengthException('KoboldCpp response exceeds its bound.');
+        if (strlen($body)>$maxResponseBytes) throw new LengthException('KoboldCpp response exceeds its bound.');
         $response = $stage === null ? json_decode($body, true, flags: JSON_THROW_ON_ERROR)
             : \Synth\Drivers\Llm\Response\TwoStepReply::decode($body, $responseHeaders, $stage, 'token', $this->primary_handler);
         if ($stage !== null && ($response === null || strlen($response['choices'][0]['message']['content']) > 65536)) return '';

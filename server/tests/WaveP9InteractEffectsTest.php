@@ -6,6 +6,7 @@ require_once __DIR__ . '/Fixtures/DatabaseTestCase.php';
 
 use Synth\Core\DbManager\Dao\RuntimeContextDao;
 use Synth\Managers\ActionsManager\InteractRecipe;
+use Synth\Managers\ActionsManager\PlayerExchange;
 use Synth\Managers\ConfigManager\ConfigManager;
 use Synth\Managers\InteractManager\InteractCompositionEditor;
 use Synth\Managers\InteractManager\InteractCompositions;
@@ -63,7 +64,7 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
         ];
 
         self::assertSame(array_keys($expected), InteractEffects::names());
-        self::assertCount(3, InteractEffects::all());
+        self::assertCount(3, InteractEffects::names());
 
         foreach ($expected as $name => [$min, $max, $whole]) {
             self::assertSame('registered', InteractEffects::status($name));
@@ -75,10 +76,10 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
             self::assertSame($whole, $def['whole']);
             self::assertSame('living', $def['target']);
             self::assertTrue($def['alive']);
+            self::assertTrue(InteractEffects::composable($name));
             self::assertTrue(InteractEffects::allowsTarget($name, 'living'));
             self::assertFalse(InteractEffects::allowsTarget($name, 'object'));
             self::assertFalse(InteractEffects::allowsTarget($name, 'bogus'));
-            self::assertContains($def['category'], InteractEffects::CATEGORIES);
             self::assertContains($def['evidence'], InteractEffects::EVIDENCE_KINDS);
             self::assertNotSame('', trim(sprintf($def['about'], $min)));
         }
@@ -117,7 +118,9 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
         self::assertFalse(InteractEffects::plausibleChange('cure_rads', 120, 130, 50));
         self::assertFalse(InteractEffects::plausibleChange('cure_rads', 120, 69, 50));
 
-        foreach (InteractEffects::all() as $name => $def) {
+        foreach (InteractEffects::names() as $name) {
+            $def = InteractEffects::definition($name);
+            self::assertNotNull($def);
             $min = $def['min'];
             $max = $def['max'];
 
@@ -138,8 +141,8 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
             self::assertSame('value_range', $this->validateSingleStep($name, INF));
         }
 
-        // Compositions refuse duration, direction, and axis step fields.
-        foreach (['duration' => 15, 'direction' => 'away', 'axis' => 'z'] as $field => $val) {
+        // Only the zero duration of an untimed recipe is accepted. Direction and axis belong to planner steps.
+        foreach ([['duration', 0], ['duration', 15], ['direction', 'away'], ['axis', 'z']] as [$field, $val]) {
             $res = InteractCompositions::validate([
                 'id' => 'synth:test_extra',
                 'rev' => 1,
@@ -156,7 +159,12 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
                     $field => $val,
                 ]],
             ]);
-            self::assertSame('unknown_key', $res, "Field {$field} must be refused on recipe steps");
+            if ($val === 0) {
+                self::assertIsArray($res);
+                self::assertArrayNotHasKey('duration', $res['steps'][0]);
+            } else {
+                self::assertSame($field === 'duration' ? 'invalid_duration' : 'unknown_key', $res);
+            }
         }
     }
 
@@ -409,6 +417,151 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
         foreach (['0x0016969B', '0x0001F66A', '0x0005E1F2'] as $itemFormId) {
             $giveOk = $dao->canReadGlobals(array_merge($baseReq, ['type' => 'interact.give.v1', 'item' => $itemFormId, 'quantity' => 1]), exchange: true);
             self::assertTrue($giveOk, "Expected FO4 item {$itemFormId} admitted for interact.give.v1");
+        }
+    }
+
+    public function testBottlecapsFormId0x0000000FIsRefusedByPlayerExchangeAndRuntimeContextDao(): void
+    {
+        $sessionId = 'sess-p10-caps-' . bin2hex(random_bytes(4));
+        $playthroughId = 'pt-p10-caps-' . bin2hex(random_bytes(4));
+        $requestId = 'req-p10-caps-' . bin2hex(random_bytes(4));
+        $turnId = 'turn-p10-caps-' . bin2hex(random_bytes(4));
+        $caps = [
+            'control.menu', 'menu.profile_scene.v1',
+            'action.inventory_observation', 'dialogue.turn_ownership',
+            'action.transfer_inventory', 'action.give_item_to',
+            'action.open_inventory', 'action.gift_menu_inventory',
+            'action.check_inventory', 'action.player_item_inventory',
+            'action.take_item_from_player',
+        ];
+        $player = ['form_id' => '0x00000014', 'origin_plugin' => 'Fallout4.esm', 'playthrough_id' => $playthroughId];
+        $target = ['form_id' => '0x0001A4D7', 'origin_plugin' => 'Fallout4.esm', 'playthrough_id' => $playthroughId];
+        // Player holds BOTH a transferable Stimpak AND Bottlecaps (0x0000000F, form_type 35 MISC).
+        $inventory = [
+            ['form_id' => '0x00023736', 'origin_plugin' => 'Fallout4.esm', 'form_type' => 48, 'display_name' => 'Stimpak', 'count' => 2, 'equipped' => false],
+            ['form_id' => '0x0000000F', 'origin_plugin' => 'Fallout4.esm', 'form_type' => 35, 'display_name' => 'Bottlecap', 'count' => 100, 'equipped' => false],
+        ];
+        $contextPayload = [
+            'playthrough_id' => $playthroughId,
+            'snapshot_sequence' => 1,
+            'player' => $player,
+            'target' => $target,
+            'actor_states' => [
+                ['actor' => $player, 'inventory_observation' => 'complete', 'inventory' => $inventory],
+                ['actor' => $target, 'teammate' => true, 'inventory_observation' => 'complete', 'inventory' => []],
+            ],
+        ];
+        $canonicalEvent = [
+            'protocol_version' => 2,
+            'runtime_variant' => 'flat',
+            'type' => 'context',
+            'session_id' => $sessionId,
+            'request_id' => $requestId,
+            'generation' => 1,
+            'turn_id' => $turnId,
+            'payload' => $contextPayload,
+        ];
+        $eventSha = hash('sha256', json_encode($canonicalEvent, JSON_THROW_ON_ERROR));
+
+        $em = \Synth\Core\DbManager\Database::getEntityManager();
+        $conn = $em->getConnection();
+        $playerId = (int) $conn->fetchOne(
+            "INSERT INTO public.core_actor_identity (game, playthrough_id, full_form_id, origin_plugin, display_name)
+             VALUES ('fo4', ?, '0x00000014', 'Fallout4.esm', 'Nate') RETURNING id",
+            [$playthroughId]
+        );
+        $targetId = (int) $conn->fetchOne(
+            "INSERT INTO public.core_actor_identity (game, playthrough_id, full_form_id, origin_plugin, display_name)
+             VALUES ('fo4', ?, '0x0001A4D7', 'Fallout4.esm', 'Preston') RETURNING id",
+            [$playthroughId]
+        );
+        $conn->executeStatement(
+            "INSERT INTO public.core_runtime_session (session_id, game, runtime_variant, runtime_version, client_version, active_generation, playthrough_id, state, capabilities)
+             VALUES (?, 'fo4', 'flat', '1.11.240.0', '1.0.0', 1, ?, 'active', ?::jsonb)",
+            [$sessionId, $playthroughId, json_encode($caps, JSON_THROW_ON_ERROR)]
+        );
+        $conn->executeStatement(
+            "INSERT INTO public.core_request_execution (session_id, generation, request_id, turn_id, event_type, request_sha256, state)
+             VALUES (?, 1, ?, ?, 'context', ?, 'complete')",
+            [$sessionId, $requestId, $turnId, $eventSha]
+        );
+        $conn->executeStatement(
+            "INSERT INTO public.core_protocol_event (session_id, generation, request_id, turn_id, event_type, event_sha256, canonical_event)
+             VALUES (?, 1, ?, ?, 'context', ?, ?::jsonb)",
+            [$sessionId, $requestId, $turnId, $eventSha, json_encode($canonicalEvent, JSON_THROW_ON_ERROR)]
+        );
+        $conn->executeStatement(
+            "INSERT INTO public.core_runtime_context
+                (session_id, generation, snapshot_sequence, playthrough_id, player_identity_id, target_identity_id, audience_identity_ids, context_payload, history_event_id)
+             VALUES (?, 1, 1, ?, ?, ?, '[]'::jsonb, ?::jsonb, 1)",
+            [$sessionId, $playthroughId, $playerId, $targetId, json_encode($contextPayload, JSON_THROW_ON_ERROR)]
+        );
+        $conn->executeStatement(
+            "UPDATE public.core_action SET is_activated = true, game_function = true, available_to_followers = true
+             WHERE code_name = 'TakeItemFromPlayer'"
+        );
+
+        $dao = RuntimeContextDao::using($em);
+        $baseReq = [
+            'session_id' => $sessionId,
+            'generation' => 1,
+            'playthrough_id' => $playthroughId,
+            'context_request_id' => $requestId,
+            'context_sequence' => 1,
+            'form_id' => '0x0001A4D7',
+            'origin_plugin' => 'Fallout4.esm',
+            'plugin' => 'Fallout4.esm',
+            'quantity' => 100,
+            'recipient_teammate' => true,
+        ];
+
+        // RuntimeContextDao refuses Bottlecaps (0x0000000F) for both compare and give, even alongside Stimpak.
+        self::assertFalse(
+            $dao->canReadGlobals(array_merge($baseReq, ['type' => 'interact.compare.v1', 'item' => '0x0000000F']), exchange: true),
+            'Bottlecaps (0x0000000F) must be refused by RuntimeContextDao for interact.compare.v1'
+        );
+        self::assertFalse(
+            $dao->canReadGlobals(array_merge($baseReq, ['type' => 'interact.give.v1', 'item' => '0x0000000F']), exchange: true),
+            'Bottlecaps (0x0000000F) must be refused by RuntimeContextDao for interact.give.v1'
+        );
+
+        // PlayerExchange::read() also rejects Bottlecaps (0x0000000F) at input validation before touching storage.
+        $compareInput = [
+            'type' => 'interact.compare.v1',
+            'session_id' => $sessionId,
+            'playthrough_id' => $playthroughId,
+            'context_request_id' => $requestId,
+            'generation' => 1,
+            'context_sequence' => 1,
+            'opening' => 1,
+            'request_id' => 1,
+            'form_id' => '0x0001A4D7',
+            'origin_plugin' => 'Fallout4.esm',
+            'item' => '0x0000000F',
+            'plugin' => 'Fallout4.esm',
+            'quantity' => 100,
+            'stack_base' => 15,
+            'unique_id' => 1,
+            'lifetime' => 1,
+            'amount' => 10,
+        ];
+        try {
+            PlayerExchange::read($compareInput);
+            self::fail('Expected PlayerExchange::read() to refuse Bottlecaps (0x0000000F) on interact.compare.v1');
+        } catch (\InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+
+        $giveInput = $compareInput + [
+            'recipient_before' => 0,
+            'recipient_teammate' => true,
+        ];
+        $giveInput['type'] = 'interact.give.v1';
+        try {
+            PlayerExchange::read($giveInput);
+            self::fail('Expected PlayerExchange::read() to refuse Bottlecaps (0x0000000F) on interact.give.v1');
+        } catch (\InvalidArgumentException) {
+            self::assertTrue(true);
         }
     }
 

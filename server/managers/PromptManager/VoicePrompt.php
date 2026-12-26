@@ -49,14 +49,18 @@ final class VoicePrompt
      */
     public static function language(string $ttsKey): string
     {
-        $chosen = self::LANGUAGES[strval(Bootstrap::config('REPLY_LANGUAGE') ?? '')] ?? null;
+        $voice = $ttsKey !== '' && Bootstrap::config('REPLY_IN_VOICE_LANGUAGE') ? self::voice($ttsKey) : [];
+
+        return self::replyLanguage(strval(Bootstrap::config('REPLY_LANGUAGE') ?? ''), $voice);
+    }
+
+    /** Format explicit profile settings without borrowing another speaker's runtime voice. */
+    public static function replyLanguage(string $choice, array $voice): string
+    {
+        $chosen = self::LANGUAGES[$choice] ?? null;
         if ($chosen !== null) {
             return "\n\n<reply_language>\nSpeak only {$chosen}, whatever language you are spoken to in. Keep names as they are.\n</reply_language>";
         }
-        if ($ttsKey === '' || !Bootstrap::config('REPLY_IN_VOICE_LANGUAGE')) {
-            return '';
-        }
-        $voice = self::voice($ttsKey);
         $code = strtolower(trim(strval($voice['language'] ?? $voice['base_lang'] ?? '')));
         $language = self::LANGUAGES[strtok($code, '-_')] ?? '';
 

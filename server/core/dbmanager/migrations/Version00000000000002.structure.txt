@@ -1,0 +1,28 @@
+# Structure manifest for Synth\Migrations\Version00000000000002 (PostgreSQL 17).
+column|public|core_interact_receipt|narration|text|text|NO||
+column|public|core_interact_receipt|recorded_at|timestamp with time zone|timestamptz|NO||
+column|public|core_interact_receipt|run_id|uuid|uuid|NO||
+column|public|core_interact_receipt|steps|jsonb|jsonb|NO||
+column|public|core_interact_run|composition_id|text|text|NO||
+column|public|core_interact_run|composition_rev|integer|int4|NO||
+column|public|core_interact_run|created_at|timestamp with time zone|timestamptz|NO||
+column|public|core_interact_run|expires_at|timestamp with time zone|timestamptz|NO||
+column|public|core_interact_run|plan|jsonb|jsonb|NO||
+column|public|core_interact_run|playthrough_id|text|text|NO||
+column|public|core_interact_run|request_id|uuid|uuid|NO||
+column|public|core_interact_run|run_id|uuid|uuid|NO||
+column|public|core_interact_run|session_id|text|text|NO||
+column|public|core_interact_run|target_rid|character|bpchar|NO||8
+constraint|public|core_interact_receipt|core_interact_receipt_pkey|p|t|PRIMARY KEY (run_id)
+constraint|public|core_interact_receipt|core_interact_receipt_run_fk|f|t|FOREIGN KEY (run_id) REFERENCES core_interact_run(run_id) ON DELETE CASCADE
+constraint|public|core_interact_run|core_interact_run_composition|c|t|CHECK ((composition_id ~ '^[a-z][a-z0-9_]{0,16}:[a-z][a-z0-9_]{0,32}$'::text))
+constraint|public|core_interact_run|core_interact_run_pkey|p|t|PRIMARY KEY (run_id)
+constraint|public|core_interact_run|core_interact_run_request|u|t|UNIQUE (session_id, request_id)
+constraint|public|core_interact_run|core_interact_run_rev|c|t|CHECK (((composition_rev >= 1) AND (composition_rev <= 2147483647)))
+constraint|public|core_interact_run|core_interact_run_target_rid|c|t|CHECK (((target_rid ~ '^[0-9A-F]{8}$'::text) AND (target_rid <> '00000000'::bpchar)))
+index|public|core_interact_receipt|core_interact_receipt_pkey|CREATE UNIQUE INDEX core_interact_receipt_pkey ON public.core_interact_receipt USING btree (run_id)
+index|public|core_interact_run|core_interact_run_pkey|CREATE UNIQUE INDEX core_interact_run_pkey ON public.core_interact_run USING btree (run_id)
+index|public|core_interact_run|core_interact_run_playthrough_composition_created_idx|CREATE INDEX core_interact_run_playthrough_composition_created_idx ON public.core_interact_run USING btree (playthrough_id, composition_id, created_at)
+index|public|core_interact_run|core_interact_run_request|CREATE UNIQUE INDEX core_interact_run_request ON public.core_interact_run USING btree (session_id, request_id)
+table|public|core_interact_receipt|BASE TABLE
+table|public|core_interact_run|BASE TABLE

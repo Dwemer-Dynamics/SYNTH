@@ -109,8 +109,13 @@ final class LoggedLegacyConnector
             throw new \DomainException('provider_unsupported');
         }
         $purpose = (string) $callName !== '' ? (string) $callName : null;
+        $omitPayload = !empty($customParms['OMIT_PAYLOAD_LOGS']);
+        $request = ['call' => 'fast_request', 'call_name' => $purpose];
+        if (!$omitPayload) {
+            $request += ['messages' => $contextData, 'parameters' => $customParms];
+        }
         $this->log->begin(\Synth\Core\Entities\Base\AbstractLlmRequestLog::KIND_FAST, $this->driverName, $this->model(),
-            $this->connectorId(), $purpose, ['call' => 'fast_request', 'messages' => $contextData, 'parameters' => $customParms, 'call_name' => $purpose], $this->secrets());
+            $this->connectorId(), $purpose, $request, $this->secrets());
         try {
             if ($this->diary !== null) {
                 if ($purpose !== 'diary' || !$this->diary->current($this->driverName, $this->connectorRow)) {
@@ -125,11 +130,12 @@ final class LoggedLegacyConnector
                 throw new \RuntimeException('Diary provider returned no text.');
             }
         } catch (\Throwable $error) {
-            $this->log->end(LlmCallLog::statusFor($error), null, $error);
+            $this->log->end(LlmCallLog::statusFor($error), null, $omitPayload ? null : $error, omitPayload: $omitPayload);
             throw $error;
         }
         $text = is_string($reply) ? $reply : null;
-        $this->log->end($text !== null && $text !== '' ? 'completed' : 'failed', $text, null, $text === null || $text === '' ? 'The provider returned no text.' : null);
+        $this->log->end($text !== null && $text !== '' ? 'completed' : 'failed', $omitPayload ? null : $text, null,
+            $text === null || $text === '' ? 'The provider returned no text.' : null, omitPayload: $omitPayload);
 
         return $reply;
     }

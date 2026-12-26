@@ -693,8 +693,15 @@ class GroqJsonDriver
             unset($data["max_tokens"]);
         }
 
+        [$bounds, $maxResponseBytes, $omitPayloadLogs] = \Synth\Drivers\Llm\LlmWrapper::takeFastOptions($customParms);
+
         foreach (synthGetEnabledConnectorExtraParameters(\Synth\Bootstrap::config("CONNECTOR")[$this->name] ?? []) as $k => $v) {
                 $data[$k]=$v;
+        }
+
+        if (is_array($customParms['response_format'] ?? null)) {
+            $data['response_format'] = $customParms['response_format'];
+            $data['stream'] = false;
         }
 
         \Synth\Bootstrap::setAt('DEBUG_DATA', "full", ($data));
@@ -708,22 +715,35 @@ class GroqJsonDriver
         );
 
         $timeout = max(intval((\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?? 30), $this->_timeout);
-        $options = array(
-            'http' => array(
-                'method' => 'POST',
-                'follow_location' => ($apiKey === ''),
-                'header' => implode("\r\n", $headers),
-                'content' => json_encode($data),
-                'timeout' => $timeout
-            )
+        $httpOptions = array(
+            'method' => 'POST',
+            'follow_location' => ($apiKey === ''),
+            'header' => implode("\r\n", $headers),
+            'content' => json_encode($data),
+            'timeout' => $timeout
         );
+        $options = array('http' => $bounds + $httpOptions);
 
         $context = stream_context_create($options);
 
-        file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+        if (!$omitPayloadLogs) {
+            file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+        }
 
-        $json_response=synth_provider_fetch($this->_url, $context, $responseHeaders, dialogue: $stage !== null);
-        file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$json_response)."\n=\n", FILE_APPEND);
+        if (PHP_SAPI === 'cli' && getenv('PHPUNIT_TEST') && \Synth\Bootstrap::has('mockConnectorSend')) {
+            $mockResponse = call_user_func(\Synth\Bootstrap::config('mockConnectorSend'), $this->_url, $context);
+            $json_response = is_resource($mockResponse)
+                ? stream_get_contents($mockResponse)
+                : $mockResponse;
+            if (is_string($json_response) && strlen($json_response) > $maxResponseBytes) {
+                $json_response = false;
+            }
+        } else {
+            $json_response=synth_provider_fetch($this->_url, $context, $responseHeaders, $maxResponseBytes, dialogue: $stage !== null);
+        }
+        if (!$omitPayloadLogs) {
+            file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$json_response)."\n=\n", FILE_APPEND);
+        }
 
         if ($json_response) {
             $text_response = $stage === null ? json_decode($json_response, true)
