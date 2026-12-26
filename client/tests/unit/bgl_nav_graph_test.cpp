@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -532,6 +533,41 @@ void test_synthetic_plugins_cache_and_http_sync() {
             if (cycle == 0) {
                 check(cache_fail_logged, "Worker logged bgl_nav_links_cache_failed on unwritable cache path");
             }
+            BglNavGraph::instance().stop();
+        }
+
+        // Overlapping start() during stop() must stay rejected until the previous worker has joined.
+        for (int cycle = 0; cycle < 5; ++cycle) {
+            std::mutex log_mu;
+            std::condition_variable log_cv;
+            bool ready = false;
+            BglNavGraph::instance().start(
+                {"Fallout4.esm", "Patch.esp"},
+                tmp,
+                std::nullopt,
+                [&](std::string_view msg) {
+                    if (msg.find("bgl_nav_graph_ready") != std::string_view::npos) {
+                        std::scoped_lock lock{log_mu};
+                        ready = true;
+                        log_cv.notify_all();
+                    }
+                });
+            {
+                std::unique_lock lock{log_mu};
+                log_cv.wait_for(lock, std::chrono::seconds(5), [&]() { return ready; });
+            }
+            check(ready, "Worker reached ready/wait state before overlapping start/stop");
+
+            std::atomic_bool keep_hammering{true};
+            std::thread starter([&]() {
+                while (keep_hammering.load(std::memory_order_acquire)) {
+                    BglNavGraph::instance().start({"Fallout4.esm", "Patch.esp"}, tmp, std::nullopt);
+                }
+            });
+            BglNavGraph::instance().stop();
+            keep_hammering.store(false, std::memory_order_release);
+            starter.join();
+            // Ensure clean state after any post-stop restart from starter thread.
             BglNavGraph::instance().stop();
         }
     }

@@ -697,7 +697,7 @@ void BglNavGraph::start(std::vector<std::string> plugin_names,
     const auto logger_copy = input.logger;
     {
         std::scoped_lock lock{mutex_};
-        if (started_) return;
+        if (started_ || stopping_) return;
         started_ = true;
         stop_requested_.store(false, std::memory_order_release);
         worker_ = std::thread([this, input = std::move(input)]() mutable {
@@ -721,17 +721,26 @@ void BglNavGraph::on_server_ready(std::string server_base_url, std::uint32_t con
 
 void BglNavGraph::stop() {
     std::thread to_join;
+    bool became_stopper = false;
     {
         std::scoped_lock lock{mutex_};
         stop_requested_.store(true, std::memory_order_release);
         if (worker_.joinable()) {
             to_join = std::move(worker_);
+            stopping_ = true;
+            became_stopper = true;
+        } else if (!stopping_) {
+            started_ = false;
         }
-        started_ = false;
     }
     wake_.notify_all();
     if (to_join.joinable()) {
         to_join.join();
+    }
+    if (became_stopper) {
+        std::scoped_lock lock{mutex_};
+        stopping_ = false;
+        started_ = false;
     }
 }
 

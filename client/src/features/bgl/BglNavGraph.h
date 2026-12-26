@@ -141,6 +141,7 @@ private:
     std::mutex mutex_;
     std::condition_variable wake_;
     bool started_{false};
+    bool stopping_{false};
     std::atomic_bool stop_requested_{false};
     std::uint64_t server_ready_epoch_{0};
     std::string server_base_url_;
