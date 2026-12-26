@@ -79,6 +79,8 @@
 #include "fallout/flat/FlatActorPositions.h"
 #include "fallout/flat/FlatAutomationState.h"
 #include "fallout/flat/FlatBglEncounters.h"
+#include "fallout/flat/FlatBglNavGraph.h"
+#include "features/bgl/BglNavGraph.h"
 #include "fallout/flat/FlatCharacterSpawn.h"
 #include "fallout/flat/FlatNpcTravel.h"
 #include "fallout/flat/FlatPerceptionScan.h"
@@ -3381,6 +3383,7 @@ void apply_lifecycle(LifecycleAction action) {
         runtime_ready_after = synth::core::SnapshotClock::time_point::max();
         // Join coordinator and session workers before Main::Shutdown / DLL_PROCESS_DETACH.
         synth::adapters::NativeFaultRecorder::phase("shutdown: host join");
+        synth::features::bgl::BglNavGraph::instance().stop();
         session_host.reset();
         dispatcher.reset();
         runtime.reset();
@@ -3583,6 +3586,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         break;
     }
     case F4SE::MessagingInterface::kGameDataReady:
+        synth::adapters::commonlib::start_bgl_nav_graph();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::game_data_ready);
         break;
     default:
