@@ -38,6 +38,8 @@ public:
         std::optional<bool> place_stored{};
         // Utilities cards beside the voice import; each needs voice_ticket, which opens Utilities.
         bool locations{}, initialize{}, quest_stop{}, custom_location{};
+        // Background Life terrain tile builder card (keep-open Utilities & BGL Map bridge).
+        bool map_tiles{};
         // The Item NPC tile and panel (flat object NPCs negotiated).
         bool item_npc{}, initial_item_npc{};
         // Open directly onto the Chat panel (for TalkToNPC in untargeted/Everyone modes and external API opens).
@@ -112,7 +114,25 @@ public:
     // The Map tab's read of the maps, places and NPC points.
     struct BglMapAction { Id request{}; };
     struct VoiceRequest { Id ticket; bool cancel; };
-    enum class UtilityAction { none, locations_start, locations_stop, initialize_start, initialize_stop, quests_stop };
+    enum class UtilityAction { none, locations_start, locations_stop, initialize_start, initialize_stop, quests_stop, map_tiles_start, map_tiles_stop };
+    // Live progress pushed to Utilities & BGL Map for the terrain tile builder.
+    struct MapTilesState final {
+        bool running{};
+        Id done{}, total{}, ready{}, uploaded{};
+        std::string message;
+        bool operator==(const MapTilesState&) const = default;
+    };
+    // One CHIM 4-style contextual quick action offered inside Interact ("choose").
+    struct InteractQuickAction final {
+        std::string id, label, description;
+        bool operator==(const InteractQuickAction&) const = default;
+    };
+    // One quick action selection returned by the page (`{"action":"interactAction","id":"<action_id>"}`).
+    struct InteractAction final {
+        Id request{};
+        std::string id;
+        bool operator==(const InteractAction&) const = default;
+    };
     // A Custom Location card press, as the page sent it; the host checks the values (features/utilities/CustomLocation.h).
     // types is the comma-joined list of the ticked types; radius 0 keeps the size on update.
     struct PlaceAction { std::string action, name, description, types; Id place{}, radius{}; };
@@ -179,6 +199,7 @@ public:
         Id suggest{}, pair{};
         bool dismiss_suggestions{};
         bool exchange_cancel{}, interact{};
+        std::optional<InteractAction> interact_action{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -318,6 +339,7 @@ public:
         initialize_sent_.reset();
         quest_stop_sent_.reset();
         place_sent_.reset();
+        map_tiles_sent_.reset();
         item_npc_items_.clear();
         narrator_sent_.reset();
         menu_state_template_.clear();
@@ -388,6 +410,26 @@ public:
             if (action == "interact" && count == 7 && bridge_.wheel(now, opening_)) {
                 Event event;
                 event.interact = true;
+                return event;
+            }
+            if (action == "interactAction" && count == 8) {
+                const auto id = field(*data, "id");
+                if (!valid_interact_action(id) || (id == "follow_me" && !allowed_.follow_player) ||
+                    (id == "wait_here" && !allowed_.wait_here)) return {};
+                if (!bridge_.wheel_target(now, opening_)) return revoke();
+                if (id == "follow_me" || id == "wait_here") {
+                    auto event = revoke();
+                    event.host = id == "follow_me" ? HostAction::follow_player : HostAction::wait_here;
+                    return event;
+                }
+                Event event;
+                event.interact_action = InteractAction{request, id};
+                return event;
+            }
+            if (allowed_.map_tiles && count == 7 && (action == "mapTilesStart" || action == "mapTilesStop")) {
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event event;
+                event.utility = action == "mapTilesStart" ? UtilityAction::map_tiles_start : UtilityAction::map_tiles_stop;
                 return event;
             }
             if (allowed_.info_hud && action == "infoHud" && count == 7) {
@@ -668,6 +710,7 @@ public:
             decision_.clear();
             editable_ = note_ready_ = false;
             narrator_sent_.reset();
+            map_tiles_sent_.reset();
             allowed_.initial_chat = false;
             Object state = menu_state_template_;
             for (auto& [k, v] : state) {
@@ -1010,10 +1053,54 @@ public:
         return describe;
     }
 
+    // One contextual quick action selected while the Interact chooser is open (8 envelope keys: 7 standard + "id").
+    [[nodiscard]] std::optional<InteractAction> selectInteractAction(std::string_view raw) {
+        const auto data = parse(raw);
+        if (!data || chat_ || data->as_object().size() != 8 || field(*data, "action") != "interactAction" ||
+            field(*data, "page") != page_ || field(*data, "token") != token_ ||
+            field(*data, "generation") != std::to_string(opening_.generation.value()) ||
+            field(*data, "opening") != std::to_string(opening_.serial)) return {};
+        const auto request = number(*data, "request");
+        const auto id = field(*data, "id");
+        if (request <= last_ || !valid_interact_action(id) ||
+            (id == "follow_me" && !allowed_.follow_player) ||
+            (id == "wait_here" && !allowed_.wait_here)) return {};
+        last_ = request;
+        return InteractAction{request, id};
+    }
+
+    // Contextual Fallout 4 NPC interaction actions offered in Interact ("choose") for CHIM 4 parity.
+    [[nodiscard]] static std::vector<InteractQuickAction> default_interact_actions(bool can_follow = true,
+                                                                                   bool can_wait = true) {
+        std::vector<InteractQuickAction> list{
+            {"examine", "Examine closely", "Look them over and note their condition, gear, and demeanor"},
+            {"greet", "Wave and greet", "Get their attention with a friendly gesture"},
+            {"check_health", "Check their condition", "Check if they are wounded, tired, or need aid"},
+            {"offer_help", "Offer a hand", "Step in and offer to help with what they are doing"},
+        };
+        if (can_follow) list.push_back({"follow_me", "Ask to follow", "Ask them to follow you"});
+        if (can_wait) list.push_back({"wait_here", "Ask to wait here", "Ask them to stay put right here"});
+        return list;
+    }
+
+    [[nodiscard]] static bool valid_interact_action(std::string_view id) noexcept {
+        return id == "examine" || id == "greet" || id == "check_health" || id == "offer_help" ||
+               id == "follow_me" || id == "wait_here";
+    }
+
+    [[nodiscard]] static std::string interact_action_prompt(std::string_view id) {
+        if (id == "examine") return "Examines them closely, taking in their condition, gear, and demeanor.";
+        if (id == "greet") return "Waves and greets them warmly to get their attention.";
+        if (id == "check_health") return "Checks on their condition to see if they are wounded, tired, or need aid.";
+        if (id == "offer_help") return "Steps in and offers a hand with what they are doing.";
+        return {};
+    }
+
     Bridge& interactBridge() { return bridge_; }
     // Transfer rows come first and alone can be compared or given; extra rows are offered for a described action only.
     std::string interactState(const char* state, const Bridge::InteractRows& rows = {}, Id count = 0,
-                              const Bridge::InteractRows& extras = {}) const {
+                              const Bridge::InteractRows& extras = {},
+                              std::span<const InteractQuickAction> actions = {}) const {
         const auto kind = [](std::uint16_t type) {
             return type == 0x2B ? "weapon" : type == 0x1D ? "apparel" : type == 0x30 ? "aid" : type == 0x2C ? "ammo" : "misc";
         };
@@ -1026,7 +1113,16 @@ public:
                     {"value", Id{static_cast<std::uint32_t>(std::max(item.value, 0))}}, {"transfer", list == &rows}});
             }
         }
-        return message("interactState", {{"state", state}, {"items", std::move(items)}, {"count", count}});
+        Object fields{{"state", state}, {"items", std::move(items)}, {"count", count}};
+        if (!actions.empty()) {
+            Array action_rows;
+            for (const auto& act : actions) {
+                if (action_rows.size() == 16U) break;
+                action_rows.emplace_back(Object{{"id", act.id}, {"label", act.label}, {"description", act.description}});
+            }
+            fields.emplace_back("actions", std::move(action_rows));
+        }
+        return message("interactState", std::move(fields));
     }
 
     // Publish only the pair held by the native opening. Empty means unavailable.
@@ -1202,6 +1298,18 @@ public:
     // The next place_state is sent even when unchanged, so a refused press still settles the page.
     void place_resend() noexcept { place_sent_.reset(); }
 
+    // Live terrain tile build progress pushed to Utilities and BGL Map while the menu stays open.
+    [[nodiscard]] std::string map_tiles_state(const MapTilesState& state) {
+        if (!opening_.serial || chat_ || !allowed_.map_tiles || map_tiles_sent_ == state) return {};
+        map_tiles_sent_ = state;
+        return message("mapTilesState", {{"running", state.running}, {"done", state.done},
+            {"total", state.total}, {"ready", state.ready}, {"uploaded", state.uploaded},
+            {"message", state.message}});
+    }
+
+    // Force the next map_tiles_state call to emit even if fields match the last snapshot.
+    void map_tiles_resend() noexcept { map_tiles_sent_.reset(); }
+
     // The Item NPC panel's list for the next open(): the names the page shows, in the order the host keeps its choices.
     void item_npc_items(std::vector<std::string> items) { item_npc_items_ = std::move(items); }
 
@@ -1373,6 +1481,7 @@ private:
             if (allowed_.quest_stop) result.emplace_back("questStopUtilities");
             if (allowed_.custom_location) result.emplace_back("placeUtilities");
         }
+        if (!chat_ && allowed_.map_tiles) result.emplace_back("mapTiles");
         if (!chat_ && allowed_.item_npc) {
             result.emplace_back("itemNpc");
             if (allowed_.initial_item_npc) result.emplace_back("initialItemNpc");
@@ -1522,6 +1631,7 @@ private:
     std::optional<utilities::InitializeReadback> initialize_sent_;
     std::optional<utilities::QuestStopReadback> quest_stop_sent_;
     std::optional<utilities::PlaceReadback> place_sent_;
+    std::optional<MapTilesState> map_tiles_sent_;
     std::vector<std::string> item_npc_items_;
     std::optional<NarratorView> narrator_sent_;
     Object menu_state_template_;

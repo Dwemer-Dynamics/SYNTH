@@ -75,6 +75,7 @@ endif()
 if(SYNTH_BUILD_CORE_TESTS)
   set(_synth_test_suites
     native
+    interact-creator
     wait-recovery
     transport
     json
@@ -96,6 +97,7 @@ if(SYNTH_BUILD_CORE_TESTS)
     bgl-map-tiles)
   set(_synth_test_sources
     "tests/native/native_tests.cpp"
+    "tests/native/interact_creator_tests.cpp"
     "tests/native/wait_recovery_tests.cpp"
     "tests/transport/transport_tests.cpp"
     "tests/json/json_tests.cpp"

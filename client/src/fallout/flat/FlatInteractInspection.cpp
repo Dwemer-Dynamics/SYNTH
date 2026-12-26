@@ -147,8 +147,15 @@ void FlatInteractInspection::release(std::uint64_t opening) {
     reconcile();
 }
 
+bool FlatInteractInspection::ownMenuPauseActive() noexcept {
+    return synth_menu_pause_open(RE::UI::GetSingleton()) != 0;
+}
+
 std::uint64_t FlatInteractInspection::resumedTicks(std::string_view playthrough, bool baseline) {
-    if (menu_mode_active() || !exchangeLifetime(playthrough) || !RE::Main::QGameSystemsShouldUpdate()) return 0;
+    // Distinguish external pause from our own SYNTHPause/SYNTHInteractPause: Give/Compare needs a real
+    // unpaused simulation tick, so wait until both SYNTHPause and SYNTHInteractPause have drained.
+    if (external_menu_mode_active() || ownMenuPauseActive() || menu_mode_active() ||
+        !exchangeLifetime(playthrough) || !RE::Main::QGameSystemsShouldUpdate()) return 0;
     const auto* player = RE::PlayerCharacter::GetSingleton();
     if (!player || !std::isfinite(player->lastUpdate)) return 0;
     if (baseline) playerUpdate = player->lastUpdate;

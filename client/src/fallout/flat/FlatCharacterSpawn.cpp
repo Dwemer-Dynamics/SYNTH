@@ -4,6 +4,7 @@
 
 #include "core/runtime_actors.hpp"
 #include "fallout/commonlib_actions.hpp"
+#include "fallout/flat/flat_menu_pause.hpp"
 
 #include <bit>
 #include <string>
@@ -106,8 +107,11 @@ namespace synth {
         if (!vm || !vm->DispatchStaticCall("SYNTHWait", "CreateCharacterByFormIds", callback, *ticket,
                                            std::bit_cast<std::int32_t>(base->GetFormID()), disposition)) {
             book.finished(*ticket, 0);
+            REX::WARN("SYNTH Create Character: DispatchStaticCall failed for base {:08X}", base->GetFormID());
             return {0, {}, "failed"};
         }
+        // Release our own SYNTHPause immediately so Papyrus CreateCharacterByFormIds (PlaceAtMe) executes in live frames.
+        adapters::FlatMenuPause::sync(false);
         REX::INFO("SYNTH Create Character: placement queued from base {:08X}", base->GetFormID());
         return {0, std::move(*ticket), {}};
     }

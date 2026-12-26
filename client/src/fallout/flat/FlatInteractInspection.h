@@ -17,6 +17,7 @@ struct FlatInteractInspection final {
     static void release(std::uint64_t opening);
     static void reconcile();
     static void shutdown();
+    [[nodiscard]] static bool ownMenuPauseActive() noexcept;
     static std::uint64_t resumedTicks(std::string_view playthrough, bool baseline);
     inline static std::atomic_uint64_t exchangeEpoch{1};
     [[nodiscard]] static std::uint64_t exchangeLifetime(std::string_view playthrough);
