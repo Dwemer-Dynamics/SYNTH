@@ -132,7 +132,6 @@ $synthApiBodyLimits = [
     'player/menu-voice' => 4096,             // a synth.player_voice.menu_line.v1 document: a line of at most 1000 bytes
     'interact/plan' => 32768,                // an interact free-text plan request (at most 32 KiB)
     'interact/runs' => 4096,                 // an interact composition run admission request
-    'interact/run' => 4096,                  // alias for interact/runs
     'interact/receipt' => 4096,              // an interact per-step receipt report
 ];
 // An extension route takes a small JSON object (api/v1/ext.php); a DELETE without a body is fine.
@@ -168,7 +167,7 @@ if (in_array($route, ['settings/star', 'player/portrait', 'player/portrait/thumb
     require __DIR__ . '/routes.php';
     return;
 }
-if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'diary/audio', 'narrator-diary/book', 'narrator-diary/settings', 'narrator-diary/preview', 'narrator-diary/request', 'character/creator', 'bgl/page', 'bgl/action', 'bgl/map', 'bgl/nav-graph', 'narrator/native', 'settings/globals', 'settings/catalog', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers', 'interact/config', 'interact/compositions', 'interact/plan', 'interact/runs', 'interact/run', 'interact/receipt'], true)) {
+if (in_array($route, ['context/exchange', 'context/preview', 'context/history-recent-delete', 'dialogue/suggestions', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'diary/audio', 'narrator-diary/book', 'narrator-diary/settings', 'narrator-diary/preview', 'narrator-diary/request', 'character/creator', 'bgl/page', 'bgl/action', 'bgl/map', 'bgl/nav-graph', 'narrator/native', 'settings/globals', 'settings/catalog', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers', 'interact/config', 'interact/compositions', 'interact/plan', 'interact/runs', 'interact/receipt'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

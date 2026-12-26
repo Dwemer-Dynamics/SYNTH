@@ -3,7 +3,7 @@
 /**
  * Admits one player-initiated Interact composition run.
  *
- * POST /api/v1/interact/runs (and alias POST /api/v1/interact/run)
+ * POST /api/v1/interact/runs
  *
  * The body is at most 4 KiB. Requires X-Synth-Request. A request already stored for this session is
  * answered from that row before today's composition is read. An exact match answers duplicate.
@@ -12,6 +12,7 @@
 declare(strict_types=1);
 
 use Synth\Core\DbManager\Database;
+use Synth\Lib\LocalAccess;
 use Synth\Lib\Logger;
 use Synth\Lib\RequestBody;
 use Synth\Managers\InteractManager\InteractRuns;
@@ -21,6 +22,11 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
+
+if (!LocalAccess::allows($_SERVER)) {
+    synthApiSend(403, ['error' => 'local_access_required']);
+    return;
+}
 
 if (trim((string) ($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '')) === '') {
     synthApiSend(403, ['error' => 'missing_request_header']);
