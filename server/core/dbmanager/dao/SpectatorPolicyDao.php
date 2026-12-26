@@ -32,6 +32,12 @@ final class SpectatorPolicyDao
         return $this->lockedPolicy(false);
     }
 
+    /** snapshot() in its own transaction, for management endpoints without an outer transaction. */
+    public function readPolicy(): array
+    {
+        return $this->inTransaction(fn (): array => $this->snapshot());
+    }
+
     private function lockedPolicy(bool $exclusive): array
     {
         $this->requireTransaction();

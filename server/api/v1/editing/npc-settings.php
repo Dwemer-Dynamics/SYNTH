@@ -290,7 +290,7 @@ if (!isset($route, $method)) {
                     return;
                 }
                 $want = $body['value'];
-                $snapshot = $dao->inTransaction(static fn (): array => $dao->snapshot());
+                $snapshot = $dao->readPolicy();
                 $epoch = is_string($body['epoch'] ?? null) ? $body['epoch'] : $snapshot['epoch'];
                 $revision = is_string($body['revision'] ?? null) ? $body['revision'] : $snapshot['revision'];
                 $res = $dao->compareAndSet($epoch, $revision, $want);
@@ -307,7 +307,7 @@ if (!isset($route, $method)) {
                 ]);
                 return;
             }
-            $policy = $dao->inTransaction(static fn (): array => $dao->snapshot());
+            $policy = $dao->readPolicy();
             synthApiSend(200, [
                 'ok' => true,
                 'value' => (bool) $policy['enabled'],
