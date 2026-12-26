@@ -429,11 +429,13 @@ final class TurnPromptBuilder
             "#NARRATOR_NAME#" => function_exists('synthGetNarratorRoleplayName') ? synthGetNarratorRoleplayName() : 'The Narrator',
         ];
 
-        // messages[0] (role: system): STABLE PREFIX ONLY (roleplay instructions, static character bio/personality/speechstyle, static standing guidance).
-        $stablePromptRaw = "<roleplay_instructions>\n" . \Synth\Bootstrap::config("PROMPT_HEAD") .
-            "\n</roleplay_instructions>" .
-            "\n\n<character>\n" . \Synth\Bootstrap::config("SYNTH_PERS") . $staticBiography . $latestDiaryContext . $objectNpcGuidance . $characterBottomInjections .
-            "\n</character>" . $paralinguisticTagsPrompt . "\n";
+        // Inventory is observed with nearby actors. Keep its profile slot even when empty.
+        $rawProfile = [
+            'roleplay_instructions' => "<roleplay_instructions>\n" . \Synth\Bootstrap::config("PROMPT_HEAD") . "\n</roleplay_instructions>",
+            'inventory' => '',
+            'character' => "\n\n<character>\n" . \Synth\Bootstrap::config("SYNTH_PERS") . $staticBiography . $latestDiaryContext . $objectNpcGuidance . $characterBottomInjections . "\n</character>",
+            'paralinguistic_tags' => $paralinguisticTagsPrompt . "\n",
+        ];
 
         $rechatVolatileNotes = trim(strval(\Synth\Bootstrap::config('SYNTH_RECHAT_VOLATILE_NOTES') ?? ''));
         $rechatNotesBlock = $rechatVolatileNotes !== '' ? "\n\n" . $rechatVolatileNotes : '';
@@ -482,11 +484,12 @@ final class TurnPromptBuilder
         ];
 
         $stableSystemPrompt = self::synthApplyPromptContextOptionsToSystemPrompt(
-            self::synthFormatPromptXmlSections(strtr($stablePromptRaw, $placeholders))
+            self::synthFormatPromptXmlSections(strtr(implode('', $rawProfile), $placeholders))
         );
         // Keep the original single formatting pass and whitespace when no extension needs the keys.
         require_once dirname(__DIR__) . '/ExtensionManager/ExtensionManager.php';
-        if (!ExtensionManager::wants(Hooks::DIALOGUE_CONTEXT_SECTIONS)) {
+        $keyed = ExtensionManager::wants(Hooks::DIALOGUE_CONTEXT_SECTIONS);
+        if (!$keyed) {
             $rawVolatileSections = ['_volatile' => implode('', $rawVolatileSections) . "\n"];
         }
         $volatileXmlSections = [];
@@ -545,6 +548,15 @@ final class TurnPromptBuilder
         }
 
         $built = new TurnSystemPrompt();
+        if ($keyed) {
+            foreach ($rawProfile as $key => $raw) {
+                $xml = self::synthApplyPromptContextOptionsToSystemPrompt(
+                    self::synthFormatPromptXmlSections(strtr($raw, $placeholders))
+                );
+                $built->profileSections[$key] = trim(synthFormatPromptHeadSection($xml, $promptHeadMarkdownEnabled));
+            }
+            $built->compactHistoryEnabled = synthShouldCompactNpcContextHistory(\Synth\Bootstrap::config('SYNTH_NAME') ?? '');
+        }
         $built->head = $head;
         $built->volatileSystemPrompt = trim((string) $volatileSystemPrompt) !== '' ? $volatileSystemPrompt : '';
         $built->volatileSections = $volatileSections;

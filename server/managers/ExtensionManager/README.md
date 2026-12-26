@@ -117,12 +117,18 @@ binding or re-adoption never announces a new NPC. Delivery is best effort, with 
 
 An extension lists every hook it uses in `hooks`; registering an unlisted hook stops it from loading.
 
-The game dialogue route inserts sections by key after history. The inventory and character anchors
-place notes at the start of the live context to preserve the first system message. Empty anchors
-keep their positions. The existing list of strings used by `talk-awareness` goes last.
-History Time Labels reserves `history_timestamps` only while enabled.
-Section lines are escaped as XML. Compact prompts also escape Markdown headings.
-Short prompts without a section map put the block before the final turn or in the second system message.
+Ordinary dialogue places escaped XML sections by key, including when the core uses Markdown.
+Standard history groups the character and other sections into user messages before history.
+Compact history puts inventory and character notes before history and live sections after it.
+Without history the compact system message stays whole. Empty anchors retain their positions.
+The existing list of strings used by `talk-awareness` goes last. Replacing a contribution moves
+it to the end and an empty list removes it. A malformed entry or an anchor used as a name
+rejects the handler. Other reserved names are skipped individually, including `history_timestamps`
+while History Time Labels is enabled. Short dialogue puts contributions in registration order
+in a separate background message before the final turn.
+
+Message filters can edit chat text. Existing function calls and their results must pass through
+unchanged and adjacent. Filters cannot add their own calls, receipts or provider fields.
 
 ## Isolation
 

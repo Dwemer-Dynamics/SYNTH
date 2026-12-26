@@ -80,10 +80,10 @@ final class ExtensionManager
 
     // Runs the section and prompt filters over a built message list; logs and returns it unchanged on any failure.
     // $context: character_key, npc_name, player_name, world (the turn's bounded situation values).
-    public static function dialoguePrompt(array $messages, array $context, array $reserved = [], bool $markdown = false): array
+    public static function dialoguePrompt(array $messages, array $context, array $reserved = []): array
     {
         try {
-            return self::instance()->applyPrompt($messages, $context, $reserved, $markdown);
+            return self::instance()->applyPrompt($messages, $context, $reserved);
         } catch (\Throwable $error) {
             self::logStaticFailure('dialoguePrompt', $error);
             return $messages;
@@ -191,7 +191,7 @@ final class ExtensionManager
         $filtered = $this->filter(
             Hooks::DIALOGUE_CONTEXT_SECTIONS,
             $context + ['sections' => []],
-            static fn (array $result): bool => self::validSections($result, $reserved)
+            static fn (array &$result, array $prior): bool => self::acceptSections($result, $prior, $reserved)
         );
         return is_array($filtered['sections'] ?? null) ? $filtered['sections'] : [];
     }
@@ -215,17 +215,15 @@ final class ExtensionManager
         return is_array($filtered['messages'] ?? null) ? $filtered['messages'] : $messages;
     }
 
-    // Renders validated extension sections at the volatile section boundary (never mutating messages[0]),
-    // then passes the finished message list through dialogue.prompt.messages. Each result is checked;
-    // an invalid one is logged and discarded.
-    public function applyPrompt(array $messages, array $context, array $reserved = [], bool $markdown = false): array
+    // Short turns have no core section map. Add their background before filtering the finished messages.
+    public function applyPrompt(array $messages, array $context, array $reserved = []): array
     {
         if (!$this->hasHandlers(Hooks::DIALOGUE_CONTEXT_SECTIONS) && !$this->hasHandlers(Hooks::DIALOGUE_PROMPT_MESSAGES)) {
             return $messages;
         }
         $sections = $this->collectPromptSections($context, $reserved);
         if ($sections !== [] && $messages !== []) {
-            $messages = PromptSections::injectIntoMessages($messages, $sections, $reserved, $markdown);
+            $messages = PromptSections::injectIntoMessages($messages, $sections, $reserved);
         }
         return $this->filterPromptMessages($messages, $context);
     }
@@ -1021,57 +1019,58 @@ final class ExtensionManager
         }
     }
 
-    // Accepts a result whose `sections` are non-reserved tag => bounded list of strings (or ['after' => anchor, 'lines' => list]).
-    /** @param list<string> $reserved */
-    private static function validSections(array $result, array $reserved = []): bool
+    // An invalid contribution rejects this handler. Well-formed names reserved by the renderer
+    // are omitted individually. A replacement is a new contribution at the end of the list.
+    private static function acceptSections(array &$result, array $prior, array $reserved): bool
     {
         $sections = $result['sections'] ?? null;
         if (!is_array($sections) || count($sections) > self::MAX_SECTIONS) return false;
+        $unchanged = $added = [];
         foreach ($sections as $name => $raw) {
             if (!is_string($name) || preg_match(PromptSections::TAG_PATTERN, $name) !== 1
-                || PromptSections::isReservedTag($name, $reserved)) {
-                return false;
-            }
+                || PromptSections::isValidAnchor($name)) return false;
             $entry = PromptSections::normalizeEntry($raw);
-            if ($entry === null || count($entry['lines']) > self::MAX_SECTION_LINES) {
-                return false;
-            }
+            if ($entry === null || count($entry['lines']) > self::MAX_SECTION_LINES) return false;
             foreach ($entry['lines'] as $line) {
-                if (mb_strlen($line) > self::MAX_SECTION_CHARS) {
-                    return false;
-                }
+                if (mb_strlen($line) > self::MAX_SECTION_CHARS) return false;
+            }
+            if ($entry['lines'] === [] || PromptSections::isReservedTag($name, $reserved)) continue;
+            if (($prior['sections'][$name] ?? null) === $raw) {
+                $unchanged[$name] = $raw;
+            } else {
+                $added[$name] = $raw;
             }
         }
+        $result['sections'] = $unchanged + $added;
         return true;
     }
 
-    // Accepts a non-empty list of valid prompt messages (chat roles plus funcret tool-call and tool-result messages).
-    private static function validMessages(array $result): bool
+    // Only the host can create function calls and their bound results. Preserve each adjacent
+    // pair verbatim, including the receipt status, while allowing edits to surrounding chat.
+    private static function validMessages(array $result, array $prior): bool
     {
         $messages = $result['messages'] ?? null;
         if (!is_array($messages) || $messages === [] || !array_is_list($messages)) return false;
-        foreach ($messages as $message) {
-            if (!is_array($message)) return false;
-            $role = $message['role'] ?? null;
-            if (in_array($role, ['system', 'user', 'assistant'], true)) {
-                if (is_string($message['content'] ?? null)) {
-                    continue;
-                }
-                if ($role === 'assistant'
-                    && ($message['content'] ?? null) === null
-                    && is_array($message['tool_calls'] ?? null)
-                    && $message['tool_calls'] !== []) {
-                    continue;
-                }
-                return false;
+        $pairs = [];
+        foreach ($prior['messages'] as $i => $message) {
+            if (isset($message['tool_calls'])) {
+                $pairs[] = [$message, $prior['messages'][$i + 1] ?? null];
             }
-            if ($role === 'tool'
-                && is_string($message['content'] ?? null)
-                && is_string($message['tool_call_id'] ?? null)) {
+        }
+        $next = 0;
+        for ($i = 0; $i < count($messages); ++$i) {
+            $message = $messages[$i];
+            if (!is_array($message)) return false;
+            if (array_key_exists('tool_calls', $message)) {
+                $tool = $messages[++$i] ?? null;
+                if (($pairs[$next++] ?? null) !== [$message, $tool] || ($tool['role'] ?? null) !== 'tool') return false;
                 continue;
             }
-            return false;
+            if (!in_array($message['role'] ?? null, ['system', 'user', 'assistant'], true)
+                || !is_string($message['content'] ?? null) || !mb_check_encoding($message['content'], 'UTF-8')) return false;
+            // Preserve host history annotations, but never admit extra provider fields from a filter.
+            if (count($message) > 2 && !in_array($message, $prior['messages'], true)) return false;
         }
-        return true;
+        return $next === count($pairs);
     }
 }
