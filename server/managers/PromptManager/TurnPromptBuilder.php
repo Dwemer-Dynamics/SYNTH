@@ -3,6 +3,8 @@
 namespace Synth\Managers\PromptManager;
 
 use Synth\Managers\DialogueManager\TurnContext;
+use Synth\Managers\ExtensionManager\ExtensionManager;
+use Synth\Managers\ExtensionManager\Hooks;
 
 // Builds the system prompt of an admitted legacy dialogue turn: the dynamic biography and middle-term memory, world and
 // PipVision context, the JSON response state, nearby actors, audience, equipment, combat, actor and world state, the
@@ -442,8 +444,8 @@ final class TurnPromptBuilder
         $rawVolatileSections = [
             'volatile_character' => $volatileCharacterBlocks . $privateThoughtsBlock,
             'world' => $worldPrompt,
-            'scene_observation' => $sceneObservationBlock,
-            'visual_context' => $visualContextPrompt,
+            'scene_observation' => $sceneObservationBlock !== '' ? "\n\n" . $sceneObservationBlock : '',
+            'visual_context' => $visualContextPrompt !== '' ? "\n\n" . $visualContextPrompt : '',
             'knowledge' => $knowledgeSection,
             'memories' => '',
             'rumors' => '',
@@ -482,6 +484,11 @@ final class TurnPromptBuilder
         $stableSystemPrompt = self::synthApplyPromptContextOptionsToSystemPrompt(
             self::synthFormatPromptXmlSections(strtr($stablePromptRaw, $placeholders))
         );
+        // Keep the original single formatting pass and whitespace when no extension needs the keys.
+        require_once dirname(__DIR__) . '/ExtensionManager/ExtensionManager.php';
+        if (!ExtensionManager::wants(Hooks::DIALOGUE_CONTEXT_SECTIONS)) {
+            $rawVolatileSections = ['_volatile' => implode('', $rawVolatileSections) . "\n"];
+        }
         $volatileXmlSections = [];
         foreach ($rawVolatileSections as $sectionKey => $rawSection) {
             if (!is_string($rawSection) || trim($rawSection) === '') {
