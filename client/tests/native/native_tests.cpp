@@ -54,7 +54,9 @@
 #include "net/notify_wake.hpp"
 #include "presentation/dialogue_presentation.hpp"
 #include "presentation/scene_admission.hpp"
+#include "targeting/targeting.hpp"
 #include "trade/confirmed_trade.hpp"
+#include "ui/hud_layout.hpp"
 #include "ui/prisma_settings.hpp"
 #include "ui/settings_catalog.hpp"
 #include "voice/voice_sample_resolver.hpp"
@@ -5237,6 +5239,276 @@ void test_p9_hotkey_portrait_browser() {
     }
 }
 
+void test_p10_client_native_p0() {
+    using namespace synth;
+
+    // 1. B-7.1 & B-7.3: BA2 v1, v7, v8 voice archives and <Mod>.ba2 naming without " - ".
+    {
+        using namespace synth::voice;
+        const auto root = std::filesystem::temp_directory_path() /
+            ("synth-p10-ba2-" + std::to_string(SnapshotClock::now().time_since_epoch().count()));
+        CHECK(std::filesystem::create_directory(root));
+        struct Cleanup {
+            std::filesystem::path root;
+            ~Cleanup() { std::error_code ignored; std::filesystem::remove_all(root, ignored); }
+        } cleanup{root};
+
+        const auto write_ba2 = [&](const std::filesystem::path& path, std::uint32_t version, const std::string& entry_name) {
+            std::ofstream output{path, std::ios::binary | std::ios::trunc};
+            const auto number = [&](std::uint64_t value, std::size_t size) {
+                for (std::size_t i = 0; i < size; ++i) output.put(static_cast<char>((value >> (8 * i)) & 255));
+            };
+            output.write("BTDX", 4);
+            number(version, 4);
+            output.write("GNRL", 4);
+            number(1, 4);
+            number(60 + 64'000, 8);
+            number(0, 8);
+            number(0, 8);
+            number(60, 8);
+            number(0, 4);
+            number(64'000, 4);
+            number(0, 4);
+            output << std::string(64'000, 'v');
+            number(entry_name.size(), 2);
+            output << entry_name;
+        };
+
+        // Next-Gen BA2 v7 and Anniversary Edition BA2 v8 both extract cleanly.
+        const auto ng_archive = root / "Fallout4 - Voices.ba2";
+        write_ba2(ng_archive, 7, "sound/voice/Fallout4.esm/NPCMHancock/line01.fuz");
+        SampleIndex index;
+        index.scan(root, {"Fallout4.esm"}, [] { return false; });
+        CHECK(index.unsupported_archives() == 0);
+        CHECK(index.samples().size() == 1);
+        CHECK(index.samples().contains("npcmhancock"));
+
+        write_ba2(ng_archive, 8, "sound/voice/Fallout4.esm/NPCMNickValentine/line01.fuz");
+        index.scan(root, {"Fallout4.esm"}, [] { return false; });
+        CHECK(index.unsupported_archives() == 0);
+        CHECK(index.samples().size() == 1);
+        CHECK(index.samples().contains("npcmnickvalentine"));
+
+        // Mod archive named <Mod>.ba2 without " - " is also scanned.
+        std::filesystem::remove(ng_archive);
+        const auto mod_archive = root / "CompanionMod.ba2";
+        write_ba2(mod_archive, 8, "sound/voice/CompanionMod.esp/NPCFCustomVoice/hello.fuz");
+        index.scan(root, {"CompanionMod.esp"}, [] { return false; });
+        CHECK(index.unsupported_archives() == 0);
+        CHECK(index.samples().size() == 1);
+        CHECK(index.samples().contains("npcfcustomvoice"));
+
+        // Unsupported version (e.g. v2 / v99) is still counted as unsupported.
+        write_ba2(mod_archive, 99, "sound/voice/CompanionMod.esp/NPCFCustomVoice/hello.fuz");
+        index.scan(root, {"CompanionMod.esp"}, [] { return false; });
+        CHECK(index.unsupported_archives() == 1);
+        CHECK(index.samples().empty());
+    }
+
+    // 2. B-7.2 & B-7.3: Voice worker transient retry/backoff and unavailable voice count.
+    {
+        using namespace synth::voice;
+        CHECK(is_transient_voice_status(408));
+        CHECK(is_transient_voice_status(409));
+        CHECK(is_transient_voice_status(429));
+        CHECK(is_transient_voice_status(500));
+        CHECK(is_transient_voice_status(503));
+        CHECK(!is_transient_voice_status(200));
+        CHECK(!is_transient_voice_status(400));
+        CHECK(!is_transient_voice_status(404));
+
+        CHECK(voice_request_failure_backoff_seconds(1) == 15);
+        CHECK(voice_request_failure_backoff_seconds(2) == 60);
+        CHECK(voice_request_failure_backoff_seconds(3) == 300);
+
+        // Two transient failures then success on attempt 3 with exact exponential backoff.
+        std::vector<std::uint32_t> sleeps;
+        std::size_t attempts = 0;
+        const auto recovered = retry_voice_exchange(
+            [&](std::size_t idx) {
+                ++attempts;
+                return idx < 2 ? VoiceExchangeOutcome::transient_failure : VoiceExchangeOutcome::succeeded;
+            },
+            [] { return false; },
+            [&](std::uint32_t ms) { sleeps.push_back(ms); });
+        CHECK(recovered == VoiceExchangeOutcome::succeeded);
+        CHECK(attempts == 3);
+        CHECK(sleeps == std::vector<std::uint32_t>({1000, 3000}));
+
+        // Exhausted retries return transient_failure after all 3 backoff sleeps.
+        sleeps.clear();
+        attempts = 0;
+        const auto exhausted = retry_voice_exchange(
+            [&](std::size_t) {
+                ++attempts;
+                return VoiceExchangeOutcome::transient_failure;
+            },
+            [] { return false; },
+            [&](std::uint32_t ms) { sleeps.push_back(ms); });
+        CHECK(exhausted == VoiceExchangeOutcome::transient_failure);
+        CHECK(attempts == 4);
+        CHECK(sleeps == std::vector<std::uint32_t>({1000, 3000, 8000}));
+
+        // Cancellation aborts retries immediately.
+        bool stop = false;
+        sleeps.clear();
+        const auto cancelled = retry_voice_exchange(
+            [&](std::size_t) { return VoiceExchangeOutcome::transient_failure; },
+            [&] { return stop; },
+            [&](std::uint32_t ms) {
+                sleeps.push_back(ms);
+                stop = true;
+            });
+        CHECK(cancelled == VoiceExchangeOutcome::cancelled);
+        CHECK(sleeps.size() == 1);
+
+        // Unavailable count = known BGSVoiceTypes missing from discovered samples (deduped, safe only).
+        SampleIndex::Samples discovered;
+        Sample preston_sample;
+        preston_sample.voice_id = "npcmpreston";
+        discovered["npcmpreston"] = std::move(preston_sample);
+        const std::vector<std::string> known{"NPCMPreston", "NPCMHancock", "npcmhancock", "NPCMNickValentine", "../bad"};
+        CHECK(compute_unavailable_voice_count(known, discovered) == 2);
+    }
+
+    // 3. D-P0-2: Plain-HTTP LAN Server.BaseUrl accepted with AllowRemote=true; public HTTP still rejected.
+    {
+        for (const char* lan_url : {
+                 "http://192.168.1.50:8110/synth",
+                 "http://10.0.0.15:8110/synth/",
+                 "http://172.16.4.20:8110/synth/",
+                 "http://169.254.10.2:8110/synth/",
+                 "http://100.64.2.5:8110/synth/",
+                 "http://server-host:8110/synth/",
+                 "http://dwemer-rig.local:8110/synth/",
+                 "http://box.lan:8110/synth/",
+                 "http://[fd00::1]:8110/synth/",
+             }) {
+            const auto parsed = config::parse(std::string{"[Server]\nAllowRemote=true\nBaseUrl="} + lan_url + "\n");
+            CHECK(parsed.server.allow_remote);
+            CHECK(parsed.server.base_url.back() == '/');
+
+            bool rejected_without_allow_remote = false;
+            try {
+                (void)config::parse(std::string{"[Server]\nAllowRemote=false\nBaseUrl="} + lan_url + "\n");
+            } catch (const config::ConfigError&) {
+                rejected_without_allow_remote = true;
+            }
+            CHECK(rejected_without_allow_remote);
+        }
+
+        // Public non-LAN plain HTTP still requires HTTPS.
+        for (const char* public_http : {"http://example.com/synth/", "http://8.8.8.8:8110/synth/"}) {
+            bool rejected = false;
+            try {
+                (void)config::parse(std::string{"[Server]\nAllowRemote=true\nBaseUrl="} + public_http + "\n");
+            } catch (const config::ConfigError&) {
+                rejected = true;
+            }
+            CHECK(rejected);
+        }
+    }
+
+    // 4. B-1.1, B-1.2, B-1.4, D-P0-3: SYNTH_mcm.ini runtime wiring, extended hotkeys, toggle-close, RecentContext toggle.
+    {
+        config::Config cfg;
+        const std::string mcm_ini =
+            "[Hotkeys]\n"
+            "RecentContext=60\n"
+            "Interact=61\n"
+            "ConfigureNpc=62\n"
+            "ReleaseOrders=63\n"
+            "Utilities=64\n"
+            "[AutoActivate]\n"
+            "Humanoids=0\n"
+            "Ghouls=2\n"
+            "Synths=1\n"
+            "NamedOnly=true\n"
+            "[Perception]\n"
+            "Enabled=false\n"
+            "[Seat]\n"
+            "SearchRadius=2400\n"
+            "MaxHeightDelta=350\n"
+            "DurationGameHours=4.5\n"
+            "AllowOwned=true\n"
+            "GroundFallback=false\n"
+            "[PipVision]\n"
+            "Gestures=false\n"
+            "[Voice]\n"
+            "MaxRecordingSeconds=12.5\n";
+        config::merge_extended_text(cfg, mcm_ini);
+        CHECK(cfg.hotkeys.recent_context == 60);
+        CHECK(cfg.hotkeys.interact == 61);
+        CHECK(cfg.hotkeys.configure_npc == 62);
+        CHECK(cfg.hotkeys.release_orders == 63);
+        CHECK(cfg.hotkeys.utilities == 64);
+        CHECK(cfg.extended.activation_overrides_present);
+        CHECK(cfg.extended.activate_humanoids == 0);
+        CHECK(cfg.extended.activate_ghouls == 2);
+        CHECK(cfg.extended.activate_synths == 1);
+        CHECK(cfg.extended.activate_named_only);
+        CHECK(!cfg.extended.perception_enabled);
+        CHECK(cfg.extended.seat_search_radius == 2400);
+        CHECK(cfg.extended.seat_max_height_delta == 350);
+        CHECK(std::fabs(cfg.extended.seat_duration_game_hours - 4.5) < 1e-6);
+        CHECK(cfg.extended.seat_allow_owned);
+        CHECK(!cfg.extended.seat_ground_fallback);
+        CHECK(!cfg.extended.pip_vision_gestures);
+        CHECK(std::fabs(cfg.extended.voice_max_recording_seconds - 12.5) < 1e-6);
+
+        // Extended hotkeys also parse directly from SYNTH_custom.ini [Hotkeys].
+        const auto from_custom = config::parse(
+            "[Hotkeys]\nRecentContext=59\nInteract=60\nConfigureNpc=61\nReleaseOrders=62\nUtilities=63\n");
+        CHECK(from_custom.hotkeys.recent_context == 59);
+        CHECK(from_custom.hotkeys.interact == 60);
+        CHECK(from_custom.hotkeys.configure_npc == 61);
+        CHECK(from_custom.hotkeys.release_orders == 62);
+        CHECK(from_custom.hotkeys.utilities == 63);
+
+        // Granular AutoActivate runtime filtering.
+        const core::ActorSnapshot piper{0x1001, "Piper", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                        true, false, false, false, false, 10, "HumanRace"};
+        const core::ActorSnapshot settler{0x1002, "Settler", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                          true, false, false, false, false, 10, "HumanRace"};
+        const core::ActorSnapshot hancock{0x1003, "Hancock", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                          true, false, false, false, false, 10, "GhoulRace"};
+        const core::ActorSnapshot nick{0x1004, "Nick Valentine", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                       true, false, false, false, false, 10, "SynthGen2Race"};
+        CHECK(targeting::extended_activation_allowed(piper, cfg.activation, cfg.extended, true));
+        CHECK(!targeting::extended_activation_allowed(settler, cfg.activation, cfg.extended, true));  // NamedOnly=true
+        CHECK(!targeting::extended_activation_allowed(hancock, cfg.activation, cfg.extended, false)); // Ghouls=2 (Off)
+        CHECK(!targeting::extended_activation_allowed(nick, cfg.activation, cfg.extended, true));     // Synths=1 (Manual)
+        CHECK(targeting::extended_activation_allowed(nick, cfg.activation, cfg.extended, false));     // Manual allowed
+
+        // ToggleRecentContext session-live state.
+        ui::recent_context_initialized.store(false, std::memory_order_release);
+        ui::recent_context_enabled.store(false, std::memory_order_release);
+        ui::init_recent_context_enabled(true);
+        CHECK(ui::is_recent_context_enabled());
+        CHECK(!ui::toggle_recent_context_enabled());
+        CHECK(!ui::is_recent_context_enabled());
+        ui::set_recent_context_enabled(true);
+        CHECK(ui::is_recent_context_enabled());
+
+        // Non-text DIK key classifier for safe Chat toggle-close.
+        CHECK(config::is_non_text_dik_key(0x3BU)); // DIK_F1
+        CHECK(config::is_non_text_dik_key(0x58U)); // DIK_F12
+        CHECK(config::is_non_text_dik_key(0xD2U)); // DIK_INSERT
+        CHECK(!config::is_non_text_dik_key(0x14U)); // DIK_T (typing letter)
+        CHECK(!config::is_non_text_dik_key(0x39U)); // DIK_SPACE
+    }
+
+    // 5. B-4.2: Humanoid race FormIDs include Human, Ghoul, and SynthGen1/Gen2.
+    {
+        CHECK(targeting::is_canonical_humanoid_race_form_id(0x00013746U)); // HumanRace
+        CHECK(targeting::is_canonical_humanoid_race_form_id(0x000EAFB6U)); // GhoulRace
+        CHECK(targeting::is_canonical_humanoid_race_form_id(0x000E8D09U)); // SynthGen1Race
+        CHECK(targeting::is_canonical_humanoid_race_form_id(0x0010BD65U)); // SynthGen2Race
+        CHECK(!targeting::is_canonical_humanoid_race_form_id(0x0001D698U)); // DogmeatRace
+        CHECK(!targeting::is_canonical_humanoid_race_form_id(0));
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -5271,6 +5543,7 @@ int main() {
         test_p7b_menu_pause_and_afterglow();
         test_p8_recent_context_and_afterglow();
         test_p9_hotkey_portrait_browser();
+        test_p10_client_native_p0();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

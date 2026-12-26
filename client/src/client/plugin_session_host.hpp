@@ -266,9 +266,7 @@ private:
     void worker_loop() noexcept {
         auto next_settings_probe = std::chrono::steady_clock::time_point{};
         std::optional<config::FileRevision> loaded_revision;
-#if defined(SYNTH_WITH_F4SEVR)
         config::FileRevision loaded_mcm_revision;
-#endif
         for (;;) {
             std::unique_ptr<PluginSession> retired;
             std::optional<Request> request;
@@ -303,6 +301,12 @@ private:
 #if defined(SYNTH_WITH_F4SEVR)
                     // An MCM VR page change reloads the same way as a SYNTH_custom.ini edit.
                     const auto mcm = config::inspect_file_revision(std::filesystem::current_path() / config::mcm::settings_path);
+                    if (mcm != loaded_mcm_revision) loaded_revision.reset();
+                    loaded_mcm_revision = mcm;
+#else
+                    // Flat PrismaUI Settings writes extended preferences & hotkeys to SYNTH_mcm.ini.
+                    const auto mcm = config::inspect_file_revision(
+                        std::filesystem::current_path() / "Data/F4SE/Plugins/SYNTH_mcm.ini");
                     if (mcm != loaded_mcm_revision) loaded_revision.reset();
                     loaded_mcm_revision = mcm;
 #endif

@@ -475,6 +475,7 @@ bool shown{false};
 bool asked{false};
 bool writing{false};
 bool fenced{false};
+bool js_error_logged{false};
 std::map<std::string, ListedPlugin> plugins;
 std::string form_plugin;
 std::map<std::string, std::string> form_types;
@@ -483,6 +484,7 @@ std::shared_ptr<AsyncWork> worker;
 // Callback bridge: PrismaUI invokes JS listeners/callbacks on its own thread; copy strings here for pump().
 std::mutex gate;
 std::uint64_t listening{0};
+PrismaView active_view{0};
 std::optional<std::string> version_reply;
 std::deque<std::string> pending_commands;
 
@@ -507,9 +509,11 @@ void send_state(const char* kind, const char* status, json::Value data,
 }
 
 bool create_view() {
+    const auto next_opening = ++opening;
     {
         std::scoped_lock lock{gate};
-        listening = ++opening;
+        listening = next_opening;
+        active_view = 0;
         version_reply.reset();
         pending_commands.clear();
     }
@@ -517,6 +521,7 @@ bool create_view() {
     write_receipt = 0;
     writing = false;
     fenced = false;
+    js_error_logged = false;
     plugins.clear();
     form_plugin.clear();
     form_types.clear();
@@ -526,16 +531,27 @@ bool create_view() {
         next_worker->start(next_worker);
         worker = std::move(next_worker);
     } catch (...) {
+        std::scoped_lock lock{gate};
+        listening = 0;
+        active_view = 0;
         return false;
     }
 
-    view = create_owned_view("SYNTH/plugins.html", [](PrismaView) {}, api::ViewRole::kPanel);
-    if (!view) {
+    const auto created = create_owned_view("SYNTH/plugins.html", [](PrismaView) {}, api::ViewRole::kPanel);
+    if (!created) {
         if (worker) { worker->stop(); worker.reset(); }
+        std::scoped_lock lock{gate};
+        listening = 0;
+        active_view = 0;
         return false;
     }
+    view = created;
+    {
+        std::scoped_lock lock{gate};
+        active_view = created;
+    }
     views.Hide(view);
-    shown = asked = false;
+    shown = asked = js_error_logged = false;
     deadline = Clock::now() + kLoadTimeout;
     return true;
 }
@@ -910,11 +926,12 @@ void close() noexcept {
     {
         std::scoped_lock lock{gate};
         listening = 0;
+        active_view = 0;
         version_reply.reset();
         pending_commands.clear();
     }
     ++opening;
-    shown = asked = writing = fenced = false;
+    shown = asked = writing = fenced = js_error_logged = false;
     base_url.clear();
     plugins.clear();
     form_plugin.clear();
@@ -929,138 +946,157 @@ void close() noexcept {
 
 PumpResult pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
     PumpResult result;
-    if (pending && !view) {
-        if (pending->generation != argGeneration) {
+    try {
+        if (pending && !view) {
+            if (pending->generation != argGeneration) {
+                close();
+                return result;
+            }
+            if (Clock::now() >= pending->deadline || argBlocked || !foreground()) {
+                close();
+                result.notice = "SYNTH Plugins unavailable. Try again.";
+                return result;
+            }
+            if (!available()) {
+                close();
+                result.notice = "SYNTH Plugins unavailable.";
+                return result;
+            }
+            if (flat_menu::active() || flat_server_page::active() || provider.HasAnyActiveFocus()) {
+                return result;
+            }
+            base_url = std::move(pending->base_url);
+            connect_timeout_ms = pending->connect_timeout_ms;
+            generation = pending->generation;
+            pending.reset();
+            if (!create_view()) {
+                close();
+                result.notice = "SYNTH Plugins unavailable.";
+            }
+            return result;
+        }
+        if (!view) return result;
+        if (generation != argGeneration || argBlocked || !foreground() || !available() || !views.IsValid(view)) {
             close();
             return result;
         }
-        if (Clock::now() >= pending->deadline || argBlocked || !foreground()) {
-            close();
-            result.notice = "SYNTH Plugins unavailable. Try again.";
+        const auto health = views.GetViewHealth(view);
+        if (!shown) {
+            if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= deadline ||
+                (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
+                close();
+                if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) == 0) result.notice = "SYNTH Plugins unavailable.";
+                return result;
+            }
+            if (health < api::ViewHealth::kDomReady) return result;
+            std::optional<std::string> answer;
+            {
+                std::scoped_lock lock{gate};
+                answer = std::exchange(version_reply, std::nullopt);
+            }
+            if (!answer || !asked) {
+                if (!asked) {
+                    asked = true;
+                    interop.RegisterJSListener(view, "synthPluginsCommand", [](const char* text) {
+                        try {
+                            const auto size = text ? strnlen(text, kMaxCommandBytes + 1) : 0;
+                            std::scoped_lock lock{gate};
+                            if (listening && active_view != 0 && size > 0 && size <= kMaxCommandBytes &&
+                                pending_commands.size() < 16) {
+                                pending_commands.emplace_back(text, size);
+                            }
+                        } catch (...) {}
+                    });
+                    const auto probe = "String(" + std::to_string(opening) + ") + ':' + String(window.synthPluginsVersion)";
+                    interop.Invoke(view, probe.c_str(), [](const char* text) {
+                        try {
+                            const auto size = text ? strnlen(text, 48) : 0;
+                            std::scoped_lock lock{gate};
+                            if (listening && active_view != 0) version_reply = std::string{text ? text : "", size};
+                        } catch (...) {}
+                    });
+                }
+                return result;
+            }
+            const auto expected = std::to_string(opening) + ":" + std::string{kPageVersion};
+            if (*answer != expected && *answer != "\"" + expected + "\"") {
+                close();
+                result.notice = "SYNTH Plugins view is out of date.";
+                return result;
+            }
+            if (provider.HasAnyActiveFocus() || flat_menu::active() || flat_server_page::active()) {
+                close();
+                result.notice = "SYNTH Plugins unavailable. Try again.";
+                return result;
+            }
+            const auto hue = ui::theme::css();
+            interop.InteropCall(view, "synthTheme", hue.c_str());
+            views.Show(view);
+            if (!views.Focus(view, false, false) || !views.HasFocus(view)) {
+                close();
+                result.notice = "SYNTH Plugins unavailable. Try again.";
+                return result;
+            }
+            if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(view, true);
+            shown = true;
+            const auto first = ++request_receipt;
+            send_state("list", "loading", nullptr);
+            enqueue_list_or_scan(false, first);
             return result;
         }
-        if (!available()) {
+        const bool fatal_health = health == api::ViewHealth::kLoadFailed ||
+            health == api::ViewHealth::kDomReadyTimeout || health == api::ViewHealth::kUnresponsive;
+        if (health == api::ViewHealth::kJsError && !js_error_logged) {
+            js_error_logged = true;
+        }
+        if (fatal_health || !views.HasFocus(view)) {
             close();
-            result.notice = "SYNTH Plugins unavailable.";
             return result;
         }
-        if (flat_menu::active() || flat_server_page::active() || provider.HasAnyActiveFocus()) {
-            return result;
+
+        // Drain completed HTTP calls for this opening.
+        if (worker) {
+            const auto completed = worker->take_completions();
+            for (const auto& done : completed) {
+                if (done.opening != opening) continue;
+                switch (done.kind) {
+                case AsyncWork::Kind::list:
+                case AsyncWork::Kind::scan:
+                    handle_list_completion(done, result);
+                    break;
+                case AsyncWork::Kind::form:
+                    handle_form_completion(done);
+                    break;
+                case AsyncWork::Kind::save:
+                    handle_save_completion(done, result);
+                    break;
+                case AsyncWork::Kind::toggle:
+                    handle_toggle_completion(done, result);
+                    break;
+                }
+            }
         }
-        base_url = std::move(pending->base_url);
-        connect_timeout_ms = pending->connect_timeout_ms;
-        generation = pending->generation;
-        pending.reset();
-        if (!create_view()) {
-            close();
-            result.notice = "SYNTH Plugins unavailable.";
-        }
-        return result;
-    }
-    if (!view) return result;
-    if (generation != argGeneration || argBlocked || !foreground() || !available() || !views.IsValid(view)) {
-        close();
-        return result;
-    }
-    const auto health = views.GetViewHealth(view);
-    if (!shown) {
-        if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= deadline) {
-            close();
-            result.notice = "SYNTH Plugins unavailable.";
-            return result;
-        }
-        if (health < api::ViewHealth::kDomReady) return result;
-        std::optional<std::string> answer;
+
+        // Drain incoming JS commands for this opening.
+        std::vector<std::string> commands;
         {
             std::scoped_lock lock{gate};
-            answer = std::exchange(version_reply, std::nullopt);
-        }
-        if (!answer || !asked) {
-            if (!asked) {
-                asked = true;
-                interop.RegisterJSListener(view, "synthPluginsCommand", [](const char* text) {
-                    const auto size = text ? strnlen(text, kMaxCommandBytes + 1) : 0;
-                    std::scoped_lock lock{gate};
-                    if (listening && size > 0 && size <= kMaxCommandBytes && pending_commands.size() < 16) {
-                        pending_commands.emplace_back(text, size);
-                    }
-                });
-                interop.Invoke(view, "String(window.synthPluginsVersion)", [](const char* text) {
-                    const auto size = text ? strnlen(text, 17) : 0;
-                    std::scoped_lock lock{gate};
-                    if (listening) version_reply = std::string{text ? text : "", size};
-                });
+            commands.reserve(pending_commands.size());
+            while (!pending_commands.empty()) {
+                commands.push_back(std::move(pending_commands.front()));
+                pending_commands.pop_front();
             }
-            return result;
         }
-        if (*answer != kPageVersion && *answer != "\"" + std::string{kPageVersion} + "\"") {
-            close();
-            result.notice = "SYNTH Plugins view is out of date.";
-            return result;
+        for (const auto& raw : commands) {
+            if (!view) break;
+            process_command(raw, result);
         }
-        if (provider.HasAnyActiveFocus() || flat_menu::active() || flat_server_page::active()) {
-            close();
-            result.notice = "SYNTH Plugins unavailable. Try again.";
-            return result;
-        }
-        const auto hue = ui::theme::css();
-        interop.InteropCall(view, "synthTheme", hue.c_str());
-        views.Show(view);
-        if (!views.Focus(view, false, false) || !views.HasFocus(view)) {
-            close();
-            result.notice = "SYNTH Plugins unavailable. Try again.";
-            return result;
-        }
-        if (controller.SetViewOwnsEscape) controller.SetViewOwnsEscape(view, true);
-        shown = true;
-        const auto first = ++request_receipt;
-        send_state("list", "loading", nullptr);
-        enqueue_list_or_scan(false, first);
         return result;
-    }
-    if (health >= api::ViewHealth::kLoadFailed || !views.HasFocus(view)) {
+    } catch (...) {
         close();
+        result.notice = "SYNTH Plugins unavailable. Try again.";
         return result;
     }
-
-    // Drain completed HTTP calls for this opening.
-    if (worker) {
-        const auto completed = worker->take_completions();
-        for (const auto& done : completed) {
-            if (done.opening != opening) continue;
-            switch (done.kind) {
-            case AsyncWork::Kind::list:
-            case AsyncWork::Kind::scan:
-                handle_list_completion(done, result);
-                break;
-            case AsyncWork::Kind::form:
-                handle_form_completion(done);
-                break;
-            case AsyncWork::Kind::save:
-                handle_save_completion(done, result);
-                break;
-            case AsyncWork::Kind::toggle:
-                handle_toggle_completion(done, result);
-                break;
-            }
-        }
-    }
-
-    // Drain incoming JS commands for this opening.
-    std::vector<std::string> commands;
-    {
-        std::scoped_lock lock{gate};
-        commands.reserve(pending_commands.size());
-        while (!pending_commands.empty()) {
-            commands.push_back(std::move(pending_commands.front()));
-            pending_commands.pop_front();
-        }
-    }
-    for (const auto& raw : commands) {
-        if (!view) break;
-        process_command(raw, result);
-    }
-    return result;
 }
 
 }  // namespace synth::adapters::flat_plugins_view

@@ -93,7 +93,7 @@ public:
             const auto archive = lower(entry.path().filename().string());
             const bool active = std::ranges::any_of(enabled, [&](const auto& plugin) {
                 const auto stem = std::filesystem::path{plugin}.stem().string();
-                return archive.starts_with(stem + " - ");
+                return archive == stem + ".ba2" || archive.starts_with(stem + " - ");
             });
             if (active && archives.size() < 256) archives.push_back(entry.path());
         }
@@ -191,7 +191,9 @@ private:
         const auto version = read_integer<std::uint32_t>(input);
         const auto type = read_integer<std::uint32_t>(input);
         if (type == 0x30315844U) return; // DX10 texture archives contain no voices.
-        if (version != 1 || type != 0x4C524E47U) { ++unsupported_; return; }
+        // Fallout 4 ships GNRL archives as v1 (OG) and v7/v8 (Next-Gen / Anniversary Edition),
+        // all sharing the same 24-byte header and 36-byte GNRL record layout.
+        if ((version != 1 && version != 7 && version != 8) || type != 0x4C524E47U) { ++unsupported_; return; }
         const auto count = read_integer<std::uint32_t>(input);
         const auto names = read_integer<std::uint64_t>(input);
         if (count > 1'000'000 || names < 24ULL + 36ULL * count || names >= size)

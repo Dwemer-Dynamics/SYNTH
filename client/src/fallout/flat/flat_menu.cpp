@@ -348,7 +348,7 @@ struct UtilitiesReturn {
     bool companion_orders_ready{};
 };
 std::optional<UtilitiesReturn> utilities_return;
-bool opening_utilities{}, opening_item_npc{}, opening_chat{}, opening_master{};
+bool opening_utilities{}, opening_item_npc{}, opening_chat{}, opening_master{}, opening_interact{};
 std::uint64_t settings_revision{};
 std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
 client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
@@ -1028,6 +1028,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (!utilities && !opening_chat && !untargeted() && !recipientIsObject &&
             npc_active && !npc_dead && owner->connection_ready()) {
             if (!publish(epoch, codec.interactState("available"))) return false;
+            if (opening_interact) {
+                auto& active_picker = picker.emplace();
+                active_picker.opening = codec.opening().serial;
+                active_picker.transfer_authorized = false;
+                active_picker.expires = Clock::now() + std::chrono::seconds{30};
+                active_picker.lastPump = Clock::now();
+            }
         }
         if (!objectChoices.empty() && !publish_object_choices(epoch, *scene, *owner)) return false;
         if (view && epoch == serial) {
@@ -1035,7 +1042,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             opening_item_npc = false;
             opening_chat = false;
             opening_master = false;
-            if (!utilities && !allowed.initial_chat) start_portraits(false);
+            opening_interact = false;
+            if (!utilities) start_portraits(allowed.initial_chat);
         }
         return true;
     }
@@ -2173,6 +2181,13 @@ void publish_controls(Codec::Controls state) {
 
 std::optional<Codec::ControlChange> take_control() noexcept { return std::exchange(control_change, std::nullopt); }
 
+bool is_focused() noexcept { return focused; }
+
+bool accepts_text_input() noexcept {
+    return settings_session.has_value() || startup_generation.has_value() ||
+           opening_item_npc || opening_chat || picker.has_value() || codec.in_chat();
+}
+
 bool captures_input() noexcept {
     return active() || flat_server_page::active() || flat_plugins_view::active() || !foreground() || (available() && provider.HasAnyActiveFocus());
 }
@@ -2185,6 +2200,7 @@ void close() noexcept {
     }
     wheel_npc_id = 0;
     opening_master = false;
+    opening_interact = false;
     const auto old = std::exchange(view, 0);
     if (!old && !recipient && !startup_generation && !settings_session) return;
     utilities_return.reset();
@@ -2332,6 +2348,7 @@ bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::v
     }
     runtime_id = std::move(resolved_runtime_id);
     opening_item_npc = false;
+    opening_interact = false;
     opening_chat = open_chat;
     opening_master = open_master;
     recipient = target;
@@ -2382,8 +2399,9 @@ bool open_untargeted(const core::RuntimeSnapshot& scene, const core::Cancellatio
         session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
     runtime_id.clear();
     opening_item_npc = false;
+    opening_interact = false;
     opening_chat = open_chat;
-    opening_master = false;
+    opening_master = !open_chat;
     recipient = Target{.session = session, .playthrough_id = save};
     companion_orders_ready = false;
     native_choices.clear();
@@ -2394,6 +2412,69 @@ bool open_untargeted(const core::RuntimeSnapshot& scene, const core::Cancellatio
     frozen.clear();
     rows.clear();
     return create_view();
+}
+
+bool open_utilities(const core::RuntimeSnapshot& scene, const core::CancellationToken& session) {
+    const auto& save = scene.player().playthrough_id();
+    if (!available() || captures_input() || !scene.world() || !scene.world()->scene ||
+        !scene.world()->scene->valid(scene.world()->interior) || session.is_cancelled() ||
+        session.generation() != scene.generation() || save.empty() || save == "unknown") return false;
+    runtime_id.clear();
+    opening_item_npc = false;
+    opening_interact = false;
+    opening_chat = false;
+    opening_master = false;
+    opening_utilities = true;
+    recipient = Target{.session = session, .playthrough_id = save};
+    companion_orders_ready = false;
+    native_choices.clear();
+    scene_id = scene.world()->scene;
+    objectChoices.clear();
+    selectedObjectIndex = 0;
+    recipientIsObject = false;
+    frozen.clear();
+    rows.clear();
+    if (!create_view()) {
+        opening_utilities = false;
+        return false;
+    }
+    return true;
+}
+
+bool open_interact(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby, bool companion_orders) {
+    if (!open(scene, target, nearby, companion_orders, false, false)) return false;
+    opening_interact = true;
+    return true;
+}
+
+bool open_configure_npc(client::PluginSession& owner, const core::RuntimeSnapshot& scene, const Target& target,
+                        const std::vector<Target>& nearby) {
+    if (!available() || captures_input() || target.display_name.empty() || target.form_id == 0 ||
+        !scene.world() || !scene.world()->scene || target.session.is_cancelled() ||
+        target.session.generation() != scene.generation()) return false;
+    std::vector<Target> dir_frozen{target};
+    std::vector<Codec::Row> dir_rows{{target.form_id, target.display_name, {}, true, 0}};
+    for (const auto& other : nearby) {
+        if (other.display_name.empty() || other.form_id == 0 || other.form_id == target.form_id) continue;
+        if (dir_rows.size() >= 16) break;
+        if (std::ranges::any_of(scene.actors(), [&](const auto& actor) { return other.matches(actor); })) {
+            dir_frozen.push_back(other);
+            dir_rows.push_back({other.form_id, other.display_name, {}, true, 0});
+        }
+    }
+    client::NpcDirectory<client::SynthClient::ContextReceipt> directory;
+    if (const auto receipt = owner.menu_receipt(target.session)) {
+        directory.capture(receipt, scene, dir_rows, dir_frozen);
+    }
+    settings_session = target.session;
+    utilities_return = UtilitiesReturn{target, scene.world()->scene, {}, false};
+    settings_open_npc = directory.active();
+    npcDirectory = std::move(directory);
+    if (!create_view()) {
+        close();
+        return false;
+    }
+    return true;
 }
 
 bool open_item_npc(const core::RuntimeSnapshot& scene, const core::CancellationToken& session) {
@@ -2842,6 +2923,10 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
         return fallback;
     };
     if (!available() || !views.IsValid(view)) return failure();
+    if (!focused && (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
+        close();
+        return {};
+    }
     if (!focused ? provider.HasAnyActiveFocus() : !views.HasFocus(view)) {
         REX::INFO("SYNTH flat_menu_focus_lost site=pump_view focused={} any_focus={} view_focus={} settings={} startup={}",
             focused, provider.HasAnyActiveFocus(), views.HasFocus(view),

@@ -1324,6 +1324,10 @@ public:
             const auto key = actor_key(identity(actor));
             if (!permit_deactivated && is_deactivated(key)) return false;
             if (on_cooldown(key, now)) return false;
+            if (configuration_.extended.activation_overrides_present &&
+                !targeting::extended_activation_allowed(actor, configuration_.activation, configuration_.extended, automatic)) {
+                return false;
+            }
             if (!automatic || configuration_.activation.include_creatures) return true;
             return targeting::automatic_actor_class_supported(actor.race(), false);
         };

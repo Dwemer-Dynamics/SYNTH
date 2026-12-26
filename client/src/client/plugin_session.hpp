@@ -450,6 +450,9 @@ public:
                        [this](const std::string& key) {
                            rechat_.forget(key);
                            reading_.clear();
+                       },
+                       [this](const std::string& key) {
+                           on_npc_managed(key, {});
                        }}},
           diary_{{configuration_, client_, network_, context_, terminal_, runtime_paused_, halting_, cancellation_.token(),
                   // VR passes its observer quest's rest edges here; flat its native rest hooks.
@@ -1463,6 +1466,9 @@ public:
     void cancel_transport() noexcept { client_.cancel_for_process_exit(); }
 
     void import_voice_samples() { voice_samples_.request_all(); }
+    void set_known_voice_types(std::vector<std::string> voice_types) {
+        voice_samples_.set_known_voice_types(std::move(voice_types));
+    }
     [[nodiscard]] std::optional<diagnostics::ConversationRecord> take_conversation_trace() { return trace_->take(); }
     [[nodiscard]] std::uint64_t dropped_conversation_traces() const noexcept { return trace_->dropped(); }
     void cancel_voice_samples() { voice_samples_.cancel(); }
@@ -4128,8 +4134,11 @@ public:
         config::detail::validate(fallback);
         return fallback;
 #else
+        const auto extended_mcm = root / "Data/F4SE/Plugins/SYNTH_mcm.ini";
         if (readable) {
-            return config::load(defaults, custom);
+            auto loaded = config::load(defaults, custom);
+            config::merge_extended_file(loaded, extended_mcm);
+            return loaded;
         }
         config::Config fallback;
         config::detail::merge_text(fallback, config::DefaultIni::text(), "built-in defaults");
@@ -4137,6 +4146,7 @@ public:
             config::detail::merge_text(fallback, config::detail::read_file(custom), custom.string());
         }
         config::detail::validate(fallback);
+        config::merge_extended_file(fallback, extended_mcm);
         return fallback;
 #endif
     }

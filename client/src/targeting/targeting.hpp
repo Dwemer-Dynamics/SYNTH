@@ -90,6 +90,64 @@ namespace synth::targeting {
            race.find("sentrybot") != std::string::npos;
 }
 
+// Canonical Fallout 4 humanoid race FormID check (HumanRace, GhoulRace, SynthGen1Race, SynthGen2Race)
+// shared with tests and native humanoid animation/gesture checks.
+[[nodiscard]] inline bool is_canonical_humanoid_race_form_id(std::uint32_t form_id) noexcept {
+    return form_id == 0x00013746U || form_id == 0x000EAFB6U ||
+           form_id == 0x000E8D09U || form_id == 0x0010BD65U;
+}
+
+// Applies granular SYNTH_mcm.ini [AutoActivate] category overrides (0=Auto, 1=Manual, 2=Off, NamedOnly)
+// when present; falls back cleanly to automatic_actor_class_supported when no extended overrides are set.
+[[nodiscard]] inline bool extended_activation_allowed(const core::ActorSnapshot& actor,
+                                                      const config::ActivationConfig& activation,
+                                                      const config::ExtendedMcmConfig& extended,
+                                                      bool automatic) {
+    if (!extended.activation_overrides_present) {
+        return !automatic || automatic_actor_class_supported(actor.race(), activation.include_creatures);
+    }
+    const auto allows_mode = [automatic](std::uint8_t mode) noexcept {
+        if (mode == 0) return true;        // Auto
+        if (mode == 1) return !automatic;  // Manual
+        return false;                      // Off
+    };
+    std::string race{actor.race()};
+    std::ranges::transform(race, race.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string name{actor.name()};
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (automatic && extended.activate_named_only) {
+        if (name.empty() || name == "settler" || name == "raider" || name == "gunner" ||
+            name == "scavenger" || name == "resident" || name == "provisioner" || name == "minuteman" ||
+            name.find("security") != std::string::npos || name.find("guard") != std::string::npos) {
+            return false;
+        }
+    }
+    if (name.find("guard") != std::string::npos || name.find("security") != std::string::npos) {
+        if (!allows_mode(extended.activate_guards)) return false;
+    }
+    if (race.find("feral") != std::string::npos) {
+        return allows_mode(extended.activate_creatures_mode);
+    }
+    if (race.find("ghoul") != std::string::npos) {
+        return allows_mode(extended.activate_ghouls);
+    }
+    if (race.find("synth") != std::string::npos) {
+        return allows_mode(extended.activate_synths);
+    }
+    if (race.find("supermutant") != std::string::npos) {
+        return allows_mode(extended.activate_super_mutants);
+    }
+    if (race.find("robot") != std::string::npos || race.find("handy") != std::string::npos ||
+        race.find("protectron") != std::string::npos || race.find("assaultron") != std::string::npos ||
+        race.find("eyebot") != std::string::npos || race.find("sentrybot") != std::string::npos) {
+        return allows_mode(extended.activate_robots);
+    }
+    if (race.find("human") != std::string::npos) {
+        return allows_mode(extended.activate_humanoids);
+    }
+    return allows_mode(extended.activate_creatures_mode);
+}
+
 struct Ray final {
     core::Vec3 origin;
     core::UnitVector3 direction;

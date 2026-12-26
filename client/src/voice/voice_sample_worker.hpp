@@ -164,6 +164,54 @@ struct VoiceTypesReportResult final {
     return bulk && initial.supported && failed == 0 && !cancelled;
 }
 
+inline constexpr std::array<std::uint32_t, 3> voice_retry_backoff_ms{1000, 3000, 8000};
+inline constexpr std::size_t voice_max_consecutive_service_failures = 3;
+
+[[nodiscard]] inline bool is_transient_voice_status(std::uint32_t status) noexcept {
+    return status == 408 || status == 409 || status == 429 || status >= 500;
+}
+
+[[nodiscard]] inline std::uint32_t voice_request_failure_backoff_seconds(std::uint32_t failures) noexcept {
+    if (failures <= 1) return 15;
+    if (failures == 2) return 60;
+    return 300;
+}
+
+[[nodiscard]] inline std::uint64_t compute_unavailable_voice_count(
+    const std::vector<std::string>& known_voice_types,
+    const SampleIndex::Samples& samples) {
+    std::set<std::string> unavailable;
+    for (const auto& raw : known_voice_types) {
+        auto id = lower(raw);
+        if (!safe_component(id)) continue;
+        if (!samples.contains(id)) unavailable.insert(std::move(id));
+    }
+    return static_cast<std::uint64_t>(unavailable.size());
+}
+
+enum class VoiceExchangeOutcome : unsigned char {
+    succeeded,
+    not_found,
+    transient_failure,
+    cancelled,
+};
+
+template <class AttemptFn, class SleepFn>
+[[nodiscard]] inline VoiceExchangeOutcome retry_voice_exchange(
+    AttemptFn&& attempt,
+    const client::Cancelled& cancelled,
+    SleepFn&& sleep_ms) {
+    for (std::size_t index = 0;; ++index) {
+        if (cancelled && cancelled()) return VoiceExchangeOutcome::cancelled;
+        const auto outcome = attempt(index);
+        if (outcome != VoiceExchangeOutcome::transient_failure) return outcome;
+        if (index >= voice_retry_backoff_ms.size()) return VoiceExchangeOutcome::transient_failure;
+        if (cancelled && cancelled()) return VoiceExchangeOutcome::cancelled;
+        sleep_ms(voice_retry_backoff_ms[index]);
+        if (cancelled && cancelled()) return VoiceExchangeOutcome::cancelled;
+    }
+}
+
 #if defined(_WIN32)
 
 // Owns a separate connection and worker: bulk cloning cannot occupy dialogue/speech lanes.
@@ -184,6 +232,11 @@ public:
     void configure(std::vector<std::string> plugins) {
         std::scoped_lock lock{mutex_};
         plugins_ = std::move(plugins);
+    }
+
+    void set_known_voice_types(std::vector<std::string> voice_types) {
+        std::scoped_lock lock{mutex_};
+        known_voice_types_ = std::move(voice_types);
     }
 
     void request(std::string voice, std::string actor) {
@@ -214,6 +267,7 @@ public:
         const bool had_jobs = active_ || !jobs_.empty();
         jobs_.clear();
         attempted_.clear();
+        failure_counts_.clear();
         bulk_queued_ = false;
         if (!had_jobs) return;
         if (active_) progress_.phase = Phase::cancelling;
@@ -254,55 +308,91 @@ private:
     };
 
     // Uploads a versioned envelope and checks ownership before accepting a saved/ready result.
+    // Retries transient transport/server failures with bounded exponential backoff.
     bool exchange(const Sample& sample, const std::string& actor, bool probe,
                   const client::Cancelled& cancelled) {
-        const auto request_id = "voice:" + std::to_string(generation_.generation().value()) + ":" +
-                                std::to_string(++sequence_);
-        const auto metadata = json::write(json::Value::Object{
-            {"schema", "synth.voice_sample.v2"}, {"request_id", request_id},
-            {"session_id", session_id_}, {"generation", generation_.generation().value()},
-            {"actor_name", actor}, {"original_name", sample.original_name},
-            {"voice_id", sample.voice_id}, {"game", "fo4"},
-            {"mode", probe ? "probe" : "import"},
-            {"compression", sample.compressed ? "zlib" : "none"},
-            {"unpacked_bytes", static_cast<std::uint64_t>(sample.unpacked_bytes)}});
-        const auto boundary = "SYNTHVoiceBoundary" + std::to_string(GetCurrentProcessId()) +
-                              std::to_string(sequence_);
-        std::string body = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n" + metadata + "\r\n";
-        if (!probe) {
-            const auto bytes = SampleIndex::read(sample);
-            body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n";
-            body += bytes;
-            body += "\r\n";
+        std::string last_service_error;
+        const auto bytes = probe ? std::string{} : SampleIndex::read(sample);
+        const auto outcome = retry_voice_exchange(
+            [&](std::size_t) -> VoiceExchangeOutcome {
+                const auto request_id = "voice:" + std::to_string(generation_.generation().value()) + ":" +
+                                        std::to_string(++sequence_);
+                const auto metadata = json::write(json::Value::Object{
+                    {"schema", "synth.voice_sample.v2"}, {"request_id", request_id},
+                    {"session_id", session_id_}, {"generation", generation_.generation().value()},
+                    {"actor_name", actor}, {"original_name", sample.original_name},
+                    {"voice_id", sample.voice_id}, {"game", "fo4"},
+                    {"mode", probe ? "probe" : "import"},
+                    {"compression", sample.compressed ? "zlib" : "none"},
+                    {"unpacked_bytes", static_cast<std::uint64_t>(sample.unpacked_bytes)}});
+                const auto boundary = "SYNTHVoiceBoundary" + std::to_string(GetCurrentProcessId()) +
+                                      std::to_string(sequence_);
+                std::string body = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"metadata\"\r\n\r\n" + metadata + "\r\n";
+                if (!probe) {
+                    body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+                    body += bytes;
+                    body += "\r\n";
+                }
+                body += "--" + boundary + "--\r\n";
+                if (cancelled()) return VoiceExchangeOutcome::cancelled;
+                const auto result = transport_.send(client::HttpRequest{
+                    .method = client::HttpMethod::post, .target = "/vsx.php",
+                    .content_type = "multipart/form-data; boundary=" + boundary,
+                    .body = std::move(body), .timeout_ms = 35'000,
+                    .accept = "application/json", .maximum_response_bytes = 16'384}, cancelled);
+                if (cancelled()) return VoiceExchangeOutcome::cancelled;
+                if (!result.delivered()) {
+                    last_service_error = "Voice server unavailable or timed out";
+                    return VoiceExchangeOutcome::transient_failure;
+                }
+                if (is_transient_voice_status(result.response.status)) {
+                    std::string err_text;
+                    try {
+                        const auto parsed = json::parse(result.response.body);
+                        if (const auto* field = parsed.find("error"); field && field->is_string()) {
+                            err_text = field->as_string().substr(0, 180);
+                        }
+                    } catch (...) {}
+                    last_service_error = "Voice service busy (" + std::to_string(result.response.status) + "): " + err_text;
+                    return VoiceExchangeOutcome::transient_failure;
+                }
+                const auto response = json::parse(result.response.body);
+                const auto text = [&](const char* key) {
+                    const auto* field = response.find(key);
+                    return field && field->is_string() ? field->as_string() : std::string{};
+                };
+                const auto* generation = response.find("generation");
+                if (text("schema") != "synth.voice_sample.response.v2" || text("request_id") != request_id ||
+                    !generation || !generation->is_number() ||
+                    generation->as_double() != static_cast<double>(generation_.generation().value()))
+                    throw std::runtime_error{"Voice response ownership mismatch"};
+                if (probe && result.response.status == 404) return VoiceExchangeOutcome::not_found;
+                const auto* ok = response.find("ok");
+                if (result.response.status != 200 || !ok || !ok->is_bool() || !ok->as_bool())
+                    throw std::runtime_error{"Voice import rejected: " + text("error").substr(0, 180)};
+                const auto* ready = response.find("ready");
+                if (!ready || !ready->is_bool() || !ready->as_bool()) {
+                    last_service_error = "Sample saved; voice backend is not ready (retry from Tools)";
+                    return VoiceExchangeOutcome::transient_failure;
+                }
+                return VoiceExchangeOutcome::succeeded;
+            },
+            cancelled,
+            [&](std::uint32_t delay_ms) {
+                const auto wake_at = std::chrono::steady_clock::now() + std::chrono::milliseconds{delay_ms};
+                std::unique_lock lock{mutex_};
+                while (!cancelled() && std::chrono::steady_clock::now() < wake_at) {
+                    const auto remaining = wake_at - std::chrono::steady_clock::now();
+                    const auto step = std::min(remaining, std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                        std::chrono::milliseconds{100}));
+                    changed_.wait_for(lock, step, [&] { return cancelled(); });
+                }
+            });
+        if (outcome == VoiceExchangeOutcome::cancelled) return false;
+        if (outcome == VoiceExchangeOutcome::not_found) return false;
+        if (outcome == VoiceExchangeOutcome::transient_failure) {
+            throw ServiceError{last_service_error.empty() ? "Voice server unavailable or timed out" : last_service_error};
         }
-        body += "--" + boundary + "--\r\n";
-        if (cancelled()) return false;
-        const auto result = transport_.send(client::HttpRequest{
-            .method = client::HttpMethod::post, .target = "/vsx.php",
-            .content_type = "multipart/form-data; boundary=" + boundary,
-            .body = std::move(body), .timeout_ms = 35'000,
-            .accept = "application/json", .maximum_response_bytes = 16'384}, cancelled);
-        if (cancelled()) return false;
-        if (!result.delivered()) throw ServiceError{"Voice server unavailable or timed out"};
-        const auto response = json::parse(result.response.body);
-        const auto text = [&](const char* key) {
-            const auto* field = response.find(key);
-            return field && field->is_string() ? field->as_string() : std::string{};
-        };
-        const auto* generation = response.find("generation");
-        if (text("schema") != "synth.voice_sample.response.v2" || text("request_id") != request_id ||
-            !generation || !generation->is_number() ||
-            generation->as_double() != static_cast<double>(generation_.generation().value()))
-            throw std::runtime_error{"Voice response ownership mismatch"};
-        if (probe && result.response.status == 404) return false;
-        if (result.response.status >= 500 || result.response.status == 409)
-            throw ServiceError{"Voice service stopped: " + text("error").substr(0, 180)};
-        const auto* ok = response.find("ok");
-        if (result.response.status != 200 || !ok || !ok->is_bool() || !ok->as_bool())
-            throw std::runtime_error{"Voice import rejected: " + text("error").substr(0, 180)};
-        const auto* ready = response.find("ready");
-        if (!ready || !ready->is_bool() || !ready->as_bool())
-            throw ServiceError{"Sample saved; voice backend is not ready (retry from Tools)"};
         return true;
     }
 
@@ -313,6 +403,7 @@ private:
             Job job;
             Progress current;
             std::vector<std::string> plugins;
+            std::vector<std::string> known_voice_types;
             std::uint64_t epoch{};
             {
                 std::unique_lock lock{mutex_};
@@ -324,6 +415,7 @@ private:
                 job = std::move(jobs_.front());
                 jobs_.pop_front();
                 plugins = plugins_;
+                known_voice_types = known_voice_types_;
                 epoch = epoch_.load(std::memory_order_acquire);
                 active_ = true;
                 current = progress_ = {indexed ? Phase::running : Phase::discovering, job.all};
@@ -362,11 +454,13 @@ private:
                 auto& failed = current.failed;
                 current.total = job.all ? index.samples().size() : (index.samples().contains(job.voice) ? 1 : 0);
                 const auto total = current.total;
+                const auto unavailable = compute_unavailable_voice_count(known_voice_types, index.samples());
                 std::string last_failure;
                 const auto voice_ids = job.all ? collect_voice_ids(index.samples()) : std::vector<std::string>{};
                 const auto initial_report = (job.all && !cancelled())
-                    ? post_voice_types(transport_, voice_ids, false, 0, cancelled)
+                    ? post_voice_types(transport_, voice_ids, false, unavailable, cancelled)
                     : VoiceTypesReportResult{};
+                std::size_t consecutive_service_failures{};
                 for (const auto& [voice, sample] : index.samples()) {
                     if (!job.all && voice != job.voice) continue;
                     if (cancelled()) break;
@@ -383,19 +477,37 @@ private:
                             if (cancelled()) break;
                             (void)exchange(sample, job.actor, false, cancelled);
                         }
-                        if (!cancelled()) ++complete;
-                    } catch (const ServiceError&) {
-                        // Stop promptly on backend/session failure, but skip individual bad recordings.
-                        throw;
+                        if (!cancelled()) {
+                            ++complete;
+                            consecutive_service_failures = 0;
+                            std::scoped_lock lock{mutex_};
+                            failure_counts_.erase(voice);
+                        }
+                    } catch (const ServiceError& error) {
+                        ++failed;
+                        ++consecutive_service_failures;
+                        last_failure = voice + ": " + error.what();
+                        status(last_failure);
+                        if (!job.all) {
+                            std::scoped_lock lock{mutex_};
+                            const auto count = ++failure_counts_[voice];
+                            attempted_[voice] = std::chrono::steady_clock::now() +
+                                std::chrono::seconds{voice_request_failure_backoff_seconds(count)};
+                            throw;
+                        }
+                        if (consecutive_service_failures >= voice_max_consecutive_service_failures) {
+                            throw;
+                        }
                     } catch (const std::exception& error) {
                         ++failed;
+                        consecutive_service_failures = 0;
                         last_failure = voice + ": " + error.what();
                         status(error.what());
                         if (!job.all) throw;
                     }
                 }
                 if (should_finalize_voice_types(job.all, initial_report, failed, cancelled())) {
-                    (void)post_voice_types(transport_, voice_ids, true, 0, cancelled, initial_report.style);
+                    (void)post_voice_types(transport_, voice_ids, true, unavailable, cancelled, initial_report.style);
                 }
                 current.phase = failed ? Phase::failed : (complete ? Phase::complete : Phase::empty);
                 if (std::chrono::steady_clock::now() >= job_deadline) current.phase = Phase::timeout;
@@ -404,7 +516,8 @@ private:
                 else if (cancelled()) status("Voice import cancelled; saved samples are kept.");
                 else if (!job.all && complete == 0) status("No supported sample found for " + job.voice + ". Use TTS Studio to upload one.");
                 else status("Voice samples: " + std::to_string(complete) + " ready, " + std::to_string(failed) +
-                            " failed; " + std::to_string(index.unsupported_archives()) + " unsupported archives. " +
+                            " failed" + (unavailable ? ", " + std::to_string(unavailable) + " unavailable" : "") +
+                            "; " + std::to_string(index.unsupported_archives()) + " unsupported archives. " +
                             (last_failure.empty() ? "Preview in TTS Studio." : "Last failure: " + last_failure));
             } catch (const std::exception& error) {
                 const auto now = std::chrono::steady_clock::now();
@@ -435,7 +548,9 @@ private:
     std::condition_variable changed_;
     std::deque<Job> jobs_;
     std::vector<std::string> plugins_;
+    std::vector<std::string> known_voice_types_;
     std::map<std::string, std::chrono::steady_clock::time_point> attempted_;
+    std::map<std::string, std::uint32_t> failure_counts_;
     std::string status_{"Voices import automatically when you speak to an NPC."};
     Progress progress_{Phase::idle};
     bool active_{};

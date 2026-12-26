@@ -2531,7 +2531,12 @@ inline void reset_flat_capture_cache() noexcept {
 
     // Only the audited inventory collector is enabled, never deep faction/package reads.
     // No cross-frame inventory cache: every dialogue owns a fresh observation or explicit unavailability.
-    auto player_state = actor_snapshot(*player, playthrough, player, (dialogue || player_inventory) && !menu_mode_active(), false);
+    // Under SYNTHPause (Prisma Chatbox), external_menu_mode_active() is false while menu_mode_active() is true,
+    // so Prisma Chat turns still capture the player's live inventory without capturing during external game menus.
+    const bool allow_player_inventory = (dialogue || player_inventory) && !external_menu_mode_active();
+    auto player_state = allow_player_inventory && menu_mode_active()
+        ? actor_snapshot(*player, playthrough, player, true, false)
+        : actor_snapshot(*player, playthrough, player, (dialogue || player_inventory) && !menu_mode_active(), false);
     // Dialogue only: the player's condition, the same bounded read the responder gets. Faction, combat, awareness
     // and package reads stay off for the player.
     if (dialogue) {
@@ -2672,7 +2677,7 @@ inline void reset_vr_capture_cache() noexcept {
     return {actor_pose(*player), hmd_pose,
             left == nullptr ? std::nullopt : std::optional{pose(left->world)},
             right == nullptr ? std::nullopt : std::optional{pose(right->world)},
-            actor_snapshot(*player, playthrough, player, dialogue && !menu_mode_active(), !bootstrap && !isolated),
+            actor_snapshot(*player, playthrough, player, dialogue && !external_menu_mode_active(), !bootstrap && !isolated),
             std::move(actors.actors),
             ticks, std::move(world), vr_capture_cache.loaded_plugins,
             vr_capture_cache.active_quests.quests,

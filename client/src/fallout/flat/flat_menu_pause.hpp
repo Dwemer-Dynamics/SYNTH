@@ -24,9 +24,8 @@ class FlatMenuPause final {
 
 public:
     // Called on every engine-update pump, including while menus pause world simulation.
+    // Uses only public CommonLibF4 UI registration and message queue APIs (no hardcoded RVAs).
     static void sync(bool open) {
-        if (REX::FModule::GetExecutingModule().GetFileVersion().pack() !=
-            REL::Version{1, 11, 240, 0}.pack()) return;
         auto* ui = RE::UI::GetSingleton();
         auto* queue = RE::UIMessageQueue::GetSingleton();
         if (!ui || !queue) return;

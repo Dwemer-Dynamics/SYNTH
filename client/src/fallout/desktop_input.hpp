@@ -46,15 +46,59 @@ public:
         return code < pressed_.size() && std::exchange(pressed_[code], false) && current();
     }
 
-    [[nodiscard]] PressGestureEvent pip_vision(std::uint32_t code, bool blocked) noexcept {
+    [[nodiscard]] PressGestureEvent pip_vision(std::uint32_t code, bool blocked, bool gestures_enabled = true) noexcept {
         if (blocked || !code || code >= down_.size() || !current()) {
             pip_vision_.reset();
             pip_held_ = false;
             return PressGestureEvent::none;
         }
+        if (!gestures_enabled) {
+            pip_vision_.reset();
+            pip_held_ = false;
+            return pressed(code) ? PressGestureEvent::hold : PressGestureEvent::none;
+        }
         // A held level is meaningful only after an admitted press, including after a menu or rebind.
         pip_held_ = pressed(code) || (pip_held_ && down_[code]);
         return pip_vision_.update(pip_held_, last_poll_);
+    }
+
+    // Detects a fresh press of SYNTHControl or TalkToNPC while flat_menu is open so hotkeys toggle-close
+    // the active Prisma menu (matching CHIM 4 toggleFromKey). When text_input_active is true (Chat/Settings),
+    // only non-text keys (F1-F15, Insert, Home, etc.) toggle-close so typing letters never dismisses Chat.
+    [[nodiscard]] bool poll_menu_toggle(const config::HotkeysConfig& keys, bool text_input_active) noexcept {
+        if (!available()) {
+            reset_menu_toggle();
+            return false;
+        }
+        const auto check = [&](std::uint32_t code, bool& was_down) -> bool {
+            if (code == 0 || code >= 256) {
+                was_down = false;
+                return false;
+            }
+            const auto scan = (code & 0x80U) != 0 ? 0xE000U | (code & 0x7FU) : code;
+            const auto vk = MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
+            const bool now_down = vk != 0 && (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0;
+            const bool edge = now_down && !was_down;
+            was_down = now_down;
+            if (!edge) return false;
+            return !text_input_active || config::is_non_text_dik_key(code);
+        };
+        if (!menu_toggle_primed_) {
+            menu_toggle_primed_ = true;
+            // Prime as down so holding the key that opened the menu never closes it on the next frame.
+            menu_toggle_control_down_ = true;
+            menu_toggle_chat_down_ = true;
+            return false;
+        }
+        const bool control_hit = check(keys.synth_control, menu_toggle_control_down_);
+        const bool chat_hit = check(keys.talk_to_npc, menu_toggle_chat_down_);
+        return control_hit || chat_hit;
+    }
+
+    void reset_menu_toggle() noexcept {
+        menu_toggle_primed_ = false;
+        menu_toggle_control_down_ = true;
+        menu_toggle_chat_down_ = true;
     }
 
     [[nodiscard]] bool pip_vision_pending() const noexcept { return pip_vision_.pending(); }
@@ -104,7 +148,9 @@ private:
         pressed_.fill(false);
         for (const auto code : {keys.toggle_voice, keys.open_mic_mute, keys.talk_to_npc, keys.write_diary,
                                 keys.synth_control, keys.cancel_conversation, keys.continue_speaking,
-                                keys.chat_status, keys.item_npc, keys.hard_halt, keys.pip_vision, keys.manual_activate}) {
+                                keys.chat_status, keys.item_npc, keys.hard_halt, keys.pip_vision, keys.manual_activate,
+                                keys.recent_context, keys.interact, keys.configure_npc, keys.release_orders,
+                                keys.utilities}) {
             if (code == 0 || code >= down_.size()) continue;
             // Restore DirectInput's extended-key bit as the Windows 0xE0 scan-code prefix.
             const auto scan = (code & 0x80U) != 0 ? 0xE000U | (code & 0x7FU) : code;
@@ -176,6 +222,9 @@ private:
     std::array<bool, 256> pressed_{};
     PressGesture pip_vision_;
     bool pip_held_{};
+    bool menu_toggle_primed_{};
+    bool menu_toggle_control_down_{true};
+    bool menu_toggle_chat_down_{true};
 };
 
 }  // namespace synth::input

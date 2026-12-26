@@ -111,6 +111,14 @@ public:
         }
     }
 
+    // Stops the current vanilla dialogue sound of an explicitly held actor (e.g., pre-reply voice hold
+    // armed while waiting for an LLM/TTS reply) through the audited index-0 dialogue sound handle.
+    [[nodiscard]] static bool silence_actor(const runtime::RuntimeActorIdentity& identity) {
+        if (!supported()) return false;
+        if (owner_ && identity.form_id == owner_->speaker.form_id) return true;
+        return silence(identity);
+    }
+
     // An allocated dialogue sound (even pending), an unreadable slot or a mute hold vetoes a dub.
     [[nodiscard]] static bool permits_dub(RE::Actor& actor) {
         if (!dialogue_check_available() || !actor.currentProcess || owner_) return false;
