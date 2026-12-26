@@ -55,6 +55,8 @@ final class TurnModelCall
         ], $outputWasValid ? "info" : "warn");
 
         if (!$outputWasValid) {
+            // A failed stream can already have sent a partial line or a fallback error message.
+            $turn->extensionReplyContext = null;
             \Logger::warn("LLM returned invalid output.");
             if (!TurnState::current()->replyStarted && empty($talkedSoFar) && empty($alreadysent)
                 && \Synth\Bootstrap::has('LLM_RETRY_FNCT')) {

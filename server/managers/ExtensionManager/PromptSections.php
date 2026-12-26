@@ -60,7 +60,6 @@ final class PromptSections
         'in_sight',
         'adventuring_party',
         'points_of_interest',
-        'history_timestamps',
         'context_guidance',
         'player_character',
         'group',

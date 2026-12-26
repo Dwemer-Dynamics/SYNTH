@@ -91,7 +91,7 @@ counted as an extension failure, and the value continues unchanged. Events only 
 | `save.loaded` (1.1) | event, inline | after the `init` event is committed (the game announced a loaded save) | `session_id`, `generation`. |
 | `plugin.settings.changed` (1.4) | event, inline, owner-only | `ExtensionManager::saveSettings()`, only to the owning enabled extension after its new values are persisted | `changed` (list of changed keys in manifest order, including secret names), `old` and `new` (maps of non-secret changed values only). |
 | `game.context.received` | event, deferrable | `synth_protocol_claim_request` after a `context` event is committed | `session_id`, `snapshot_sequence`, `world`. |
-| `dialogue.reply.completed` | event, deferrable | `DialogueManager::run`, after the reply completed | `request_id`, `character_key`, `npc_name`, `player_name`, `lines`, `world`. |
+| `dialogue.reply.completed` | event, deferrable | `TurnResponse::emit` and `DialogueManager::run`, once after a successful model reply with delivered lines from the addressed NPC. Replay, cancellation and partial failure do not publish. | `request_id`, `character_key`, `npc_name`, `player_name`, `lines`, `world`. |
 | `playthrough.started` | event, deferrable | first committed context for a playthrough across sessions and generations | `playthrough_id`, `gamets` (zero if unavailable) |
 | `game.event.recorded` | event, deferrable | each stored v2 observation in the admitted context, in history order | `event_id` (context event row), `playthrough_id`, `event_type`, `gamets`, `characters_present` (names), `payload` (`data`, `location`) |
 | `npc.registered` | event, deferrable | a runtime actor registration commits a new character | `playthrough_id`, `runtime_actor_id`, `actor_ref` |
@@ -120,6 +120,7 @@ An extension lists every hook it uses in `hooks`; registering an unlisted hook s
 The game dialogue route inserts sections by key after history. The inventory and character anchors
 place notes at the start of the live context to preserve the first system message. Empty anchors
 keep their positions. The existing list of strings used by `talk-awareness` goes last.
+History Time Labels reserves `history_timestamps` only while enabled.
 Section lines are escaped as XML. Compact prompts also escape Markdown headings.
 Short prompts without a section map put the block before the final turn or in the second system message.
 

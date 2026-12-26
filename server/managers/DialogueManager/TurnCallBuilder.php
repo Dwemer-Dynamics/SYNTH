@@ -47,11 +47,15 @@ final class TurnCallBuilder
         require_once dirname(__DIR__) . '/ExtensionManager/ExtensionManager.php';
         $wantsContextSections = ExtensionManager::wants(Hooks::DIALOGUE_CONTEXT_SECTIONS);
         $wantsPromptMessages = ExtensionManager::wants(Hooks::DIALOGUE_PROMPT_MESSAGES);
-        if ($wantsContextSections || $wantsPromptMessages) {
+        $wantsCompletion = ExtensionManager::wants(Hooks::DIALOGUE_REPLY_COMPLETED);
+        if ($wantsContextSections || $wantsPromptMessages || $wantsCompletion) {
             $extensionContext = self::extensionContext($turn, $systemPrompt);
         }
+        $turn->extensionReplyContext = $wantsCompletion ? $extensionContext : null;
         if ($wantsContextSections) {
-            $extensionSections = ExtensionManager::dialogueContextSections($extensionContext);
+            // Rough and exact history labels share this switch. With both off the name stays available.
+            $reserved = !empty(\Synth\Bootstrap::config('PROMPT_TIMESTAMP')) ? ['history_timestamps'] : [];
+            $extensionSections = ExtensionManager::dialogueContextSections($extensionContext, $reserved);
             if ($extensionSections !== []) {
                 $core = $systemPrompt->volatileSections;
                 if ($core === [] && $volatileSystemMessages !== []) {
@@ -60,7 +64,7 @@ final class TurnCallBuilder
                 }
                 $markdown = $systemPrompt->markdownEnabled
                     ?? filter_var(\Synth\Bootstrap::config('PROMPT_HEAD_MARKDOWN_ENABLED') ?? true, FILTER_VALIDATE_BOOLEAN);
-                $merged = PromptSections::withExtensionSections($core, $extensionSections, [], $markdown);
+                $merged = PromptSections::withExtensionSections($core, $extensionSections, $reserved, $markdown);
                 $extensionSectionsBlock = implode("\n\n", array_diff_key($merged, $core));
                 if ($extensionSectionsBlock !== '') {
                     $volatileSystemMessages = [['role' => 'system', 'content' => TurnSystemPrompt::joinSections($merged)]];

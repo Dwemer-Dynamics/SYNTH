@@ -77,6 +77,7 @@ final class PromptSectionRenderingBoundaryTest extends TestCase
         self::assertNull(PromptSections::normalizeEntry(['lines' => ['missing-after']]));
         self::assertNull(PromptSections::normalizeEntry(['after' => null, 'lines' => ['null-after']]));
 
+        self::assertArrayHasKey('extension:history_timestamps', PromptSections::withExtensionSections($system, $extensions));
         $xmlResult = PromptSections::withExtensionSections($system, $extensions, ['history_timestamps'], false);
         $keys = array_keys($xmlResult);
 
