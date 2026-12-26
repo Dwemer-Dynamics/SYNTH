@@ -23,14 +23,18 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -279,7 +283,7 @@ public:
         if (filler_.load() != admission) return;
         if (const auto turn = admission->request.load()) {
             turn->play(playback_, current, generation, live_eligible && !terminal_.load() && !session_.is_cancelled()
-                && current.child_of(session_) && !jobs_active() && playback_idle() && captions_idle()
+                && current.child_of(session_) && !jobs_active() && playback_idle() && captions_idle_for_filler()
                 && !failed_playback_caption_, audio_.voice_volume_percent / 100.0F);
         }
     }
@@ -290,6 +294,7 @@ public:
         }
         playback_.cancel_filler();
     }
+    void warm_engine() noexcept { playback_.warm_engine(); }
     void prepare_dubs() noexcept { playback_.prepare_dubs(); }
     void stop_dub() noexcept { playback_.stop_dub(); }
     void start_dub(const core::CancellationToken& turn, const std::vector<std::int16_t>& samples) {
@@ -352,6 +357,7 @@ public:
     [[nodiscard]] bool jobs_active() const noexcept { return speech_jobs_.load(std::memory_order_acquire) != 0; }
     [[nodiscard]] bool playback_idle() const noexcept { return playback_.idle() && rechat_voice_.idle(); }
     [[nodiscard]] bool captions_idle() { return captions_.idle(); }
+    [[nodiscard]] bool captions_idle_for_filler() { return captions_.idle_for_filler(); }
     [[nodiscard]] std::optional<audio::PlaybackFrame> playback_frame() const noexcept {
         // Fallout presents a single mouth/subtitle at a time. The new audible voice owns both.
         if (auto incoming = rechat_voice_.active_frame()) return incoming;
@@ -621,6 +627,30 @@ public:
         return speech_receipts_->settled(generation, request_id, line_id);
     }
 
+    // Instant local typed player echo (0ms on Send): enqueues a short 2s preview subtitle and records it
+    // so the server's later silent_player_echo for the same turn & text is deduplicated cleanly.
+    void show_typed_echo(std::uint64_t generation, std::string speaker, std::string text,
+                         core::CancellationToken owner) {
+        if (text.empty() || text.size() > 8192 || owner.is_cancelled() ||
+            terminal_.load(std::memory_order_acquire)) return;
+        auto caption = std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
+            .generation = generation,
+            .speaker = speaker.empty() ? std::string{"Player"} : std::move(speaker),
+            .text = text,
+            .cancellation = owner,
+            .silent_player_echo = true,
+            .echo_holds_reply = false});
+        {
+            std::scoped_lock lock{player_mutex_};
+            std::erase_if(typed_echoes_, [](const TypedEcho& entry) {
+                return entry.owner.is_cancelled();
+            });
+            if (typed_echoes_.size() >= 16) typed_echoes_.pop_front();
+            typed_echoes_.push_back(TypedEcho{std::move(owner), std::move(text), LineTiming::Clock::now()});
+        }
+        captions_.enqueue(std::move(caption));
+    }
+
     // Text-only and failed speech go straight to captions; ready/pending speech joins the ordered lane.
     void deliver(const protocol_native::Line& line, const protocol_native::Dialogue& dialogue,
                  const Snapshot& snapshot, const core::CancellationToken& cancellation,
@@ -632,11 +662,39 @@ public:
             if (caption) caption->mark_delivery(presentation::DialogueDelivery::discarded);
             return;
         }
+        const bool is_player_speaker = snapshot &&
+            std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
+            wire_actor_key(std::get<protocol_native::Identity>(dialogue.speaker)) == wire_actor_key(wire_identity(snapshot->player()));
         if (!dialogue.speech || dialogue.speech->status == "failed") {
-            if (caption && caption->echo_holds_reply && !caption->hide_subtitle) {
-                line_timing_.holdPlayerEcho(LineTiming::Clock::now() + LineTiming::readingTime(caption->text));
+            const auto local_sent_at = (caption && caption->silent_player_echo)
+                ? consume_typed_echo(cancellation, caption->text)
+                : std::nullopt;
+            if (local_sent_at && !caption->echo_holds_reply) {
+                // Player already saw their exact typed line at 0ms: complete cleanly without double-displaying.
+                caption->mark_delivery(presentation::DialogueDelivery::text_complete);
+            } else {
+                if (caption && caption->echo_holds_reply && !caption->hide_subtitle) {
+                    const auto base = local_sent_at.value_or(LineTiming::Clock::now());
+                    line_timing_.holdPlayerEcho(base + LineTiming::readingTime(caption->text));
+                }
+                if (local_sent_at && caption && caption->echo_holds_reply &&
+                    LineTiming::Clock::now() >= *local_sent_at + LineTiming::readingTime(caption->text)) {
+                    caption->mark_delivery(presentation::DialogueDelivery::text_complete);
+                } else {
+                    if (local_sent_at && caption) {
+                        // Compute reading expiration from Send time (avoiding a doubled hold) and prevent
+                        // VR HUD from reposting the exact line already posted on Send.
+                        caption->started_at = *local_sent_at;
+                        caption->posted->store(true, std::memory_order_release);
+                    }
+                    captions_.enqueue(caption);
+                }
             }
-            captions_.enqueue(caption);
+        } else if (is_player_speaker && caption && !caption->hide_subtitle) {
+            // Voiced player clip for a typed line already shown locally on Send: prevent VR HUD double-post.
+            if (consume_typed_echo(cancellation, caption->text).has_value()) {
+                caption->posted->store(true, std::memory_order_release);
+            }
         }
         if (dialogue.speech) {
             queue_speech(line, dialogue, snapshot, cancellation, caption, prefetch);
@@ -730,11 +788,14 @@ private:
                 captions_.enqueue(caption);
             }
         };
+        const auto initial_wake_epoch = client_.wake_signal().epoch();
+        auto order_ticket = make_speech_order_ticket();
         // The lane silently drops expired tasks. Keep the media deadline inside the FIFO caption owner.
         const auto accepted = speech_.try_submit(
             "speech", tasks::TaskClass::current_turn, tasks::TaskLanes::Deadline::max(), cancellation,
             tasks::TaskLanes::track_activity(speech_jobs_,
-            [this, line, dialogue, snapshot, deadline, caption, prefetch, fallback](const core::CancellationToken& cancellation) {
+            [this, line, dialogue, snapshot, deadline, caption, prefetch, fallback, initial_wake_epoch,
+             order_ticket = std::move(order_ticket)](const core::CancellationToken& cancellation) {
                 if (stopped(cancellation) || session_.is_cancelled() ||
                     line.generation != cancellation.generation().value() || line.generation != session_.generation().value()) return;
                 if (caption && caption->scene_rejected()) {
@@ -749,8 +810,12 @@ private:
                         // An engaged null pointer means preparation failed. Do not fetch the result again.
                         if (prefetch) prepared = prefetch->prepared_media(line.line_id, &animation);
                         if (stopped(cancellation)) return;
-                        bytes = prepared ? *prepared : prepare_speech_media(line, *dialogue.speech, cancellation, deadline);
+                        bytes = prepared ? *prepared : prepare_speech_media(line, *dialogue.speech, cancellation, deadline, initial_wake_epoch);
                     }
+                    if (stopped(cancellation)) return;
+                    // Wait until all earlier lines in arrival order have committed or failed, so parallel
+                    // media preparation across 2 workers never reorders playback or fallback captions.
+                    if (!wait_speech_order(*order_ticket, cancellation)) return;
                     if (stopped(cancellation)) return;
                     if (tasks::TaskLanes::Clock::now() >= deadline || !bytes) {
                         if (caption && caption->admission && caption->admission->start_by &&
@@ -769,6 +834,8 @@ private:
                                             std::move(animation), prefetch ? prefetch->timed_parent() : nullptr);
                 } catch (const std::exception& error) {
                     if (stopped(cancellation)) return;
+                    (void)wait_speech_order(*order_ticket, cancellation);
+                    if (stopped(cancellation)) return;
                     trace_->record(diagnostics::ConversationStage::media_failed,
                         line.generation,line.context_sequence,line.request_id,line.line_id);
                     fallback(std::string{"SYNTH voice unavailable; delivering text only: "} +
@@ -783,13 +850,22 @@ private:
     // Waits for the queued result of one line and takes it once. The first fetch of a completed message returns it and the
     // server never returns it again (with message.outbox, not after the acknowledgement), so a result is kept or dropped here,
     // never fetched twice. A `message_available` hint
-    // ends the wait at once; without a live channel the loop polls every 100 ms, with one it keeps a slow safety poll. A
+    // ends the wait at once; without a live channel the loop polls every 100 ms, with one it keeps a 250 ms safety poll. A
     // result of another session or generation, or of another line, is stale and dropped. Returns true with speech.media set
     // when the line's audio is ready; false for text only (failed, stale, cancelled, expired, already delivered, deadline).
     [[nodiscard]] bool await_queued_speech(const protocol_native::Line& line, protocol_native::Speech& speech,
                                            const core::CancellationToken& cancellation,
-                                           tasks::TaskLanes::Clock::time_point deadline) {
+                                           tasks::TaskLanes::Clock::time_point deadline,
+                                           std::optional<std::uint64_t> initial_wake_epoch = std::nullopt) {
         const auto cancelled = [this, cancellation] { return stopped(cancellation); };
+        // When TTS is still pending and the WS wake channel is live, wait briefly for the push hint
+        // instead of firing an immediate guaranteed-409-pending HTTP round-trip. Ready speech fetches at 0ms.
+        if (speech.status == "pending" && client_.wake_signal().connected() &&
+            !stopped(cancellation) && tasks::TaskLanes::Clock::now() < deadline) {
+            const auto seen = initial_wake_epoch.value_or(client_.wake_signal().epoch());
+            (void)client_.wake_signal().wait_until(
+                std::min(deadline, tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{200}), seen);
+        }
         while (!stopped(cancellation) && tasks::TaskLanes::Clock::now() < deadline) {
             // Read before the fetch: a hint that lands during it ends the wait below at once.
             const auto wake_epoch = client_.wake_signal().epoch();
@@ -824,13 +900,14 @@ private:
     // Poll and verify immutable WAV bytes on a worker; this never presents text/audio or executes actions.
     [[nodiscard]] RechatPrefetch::MediaBytes prepare_speech_media(
         const protocol_native::Line& line, protocol_native::Speech speech,
-        const core::CancellationToken& cancellation, tasks::TaskLanes::Clock::time_point deadline) {
+        const core::CancellationToken& cancellation, tasks::TaskLanes::Clock::time_point deadline,
+        std::optional<std::uint64_t> initial_wake_epoch = std::nullopt) {
         trace_->record(diagnostics::ConversationStage::media_prepare_started,
             line.generation,line.context_sequence,line.request_id,line.line_id);
         // A queued line (the server named a message id and this session offered message.queue) is fetched by id; any other
         // line, and any server that does not queue, keeps the status poll below.
         if (speech.message_id != 0 && client_.message_queue_enabled()) {
-            if (!await_queued_speech(line, speech, cancellation, deadline)) return {};
+            if (!await_queued_speech(line, speech, cancellation, deadline, initial_wake_epoch)) return {};
         }
         while (!stopped(cancellation) &&
                tasks::TaskLanes::Clock::now() < deadline && speech.status != "ready") {
@@ -868,10 +945,9 @@ private:
             response.response.body.size() != media.size) {
             throw std::runtime_error{"native TTS media fetch failed"};
         }
-        media_fetch::Bytes bytes;
-        bytes.reserve(response.response.body.size());
-        for (const auto value : response.response.body) {
-            bytes.push_back(static_cast<std::byte>(static_cast<unsigned char>(value)));
+        media_fetch::Bytes bytes(response.response.body.size());
+        if (!bytes.empty()) {
+            std::memcpy(bytes.data(), response.response.body.data(), bytes.size());
         }
         if (media_fetch::sha256_hex(bytes) != media.sha256) {
             throw std::runtime_error{"native TTS media hash mismatch"};
@@ -1111,15 +1187,88 @@ private:
     mutable std::mutex resolver_mutex_;
     ObjectSpeakerResolver object_speaker_resolver_;
     ObjectLineEndedHook object_line_ended_hook_;
+    struct TypedEcho final {
+        core::CancellationToken owner;
+        std::string text;
+        LineTiming::Clock::time_point sent_at{};
+    };
+
+    [[nodiscard]] std::optional<LineTiming::Clock::time_point> consume_typed_echo(
+        const core::CancellationToken& cancellation, std::string_view text) {
+        std::scoped_lock lock{player_mutex_};
+        std::erase_if(typed_echoes_, [](const TypedEcho& entry) {
+            return entry.owner.is_cancelled();
+        });
+        const auto found = std::ranges::find_if(typed_echoes_, [&](const TypedEcho& entry) {
+            return entry.text == text &&
+                (cancellation.same_owner(entry.owner) || cancellation.child_of(entry.owner));
+        });
+        if (found == typed_echoes_.end()) return std::nullopt;
+        const auto sent_at = found->sent_at;
+        typed_echoes_.erase(found);
+        return sent_at;
+    }
+
+    struct SpeechOrderState final {
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::set<std::uint64_t> active;
+        std::uint64_t next_seq{1};
+    };
+
+    struct SpeechOrderTicket final {
+        std::shared_ptr<SpeechOrderState> state;
+        std::uint64_t seq{};
+        ~SpeechOrderTicket() { release(); }
+        void release() noexcept {
+            if (!state || seq == 0) return;
+            {
+                std::scoped_lock lock{state->mutex};
+                state->active.erase(seq);
+            }
+            state->cv.notify_all();
+            seq = 0;
+        }
+    };
+
+    [[nodiscard]] std::shared_ptr<SpeechOrderTicket> make_speech_order_ticket() {
+        auto ticket = std::make_shared<SpeechOrderTicket>();
+        ticket->state = speech_order_;
+        std::scoped_lock lock{speech_order_->mutex};
+        ticket->seq = speech_order_->next_seq++;
+        speech_order_->active.insert(ticket->seq);
+        return ticket;
+    }
+
+    [[nodiscard]] bool wait_speech_order(const SpeechOrderTicket& ticket,
+                                         const core::CancellationToken& cancellation) {
+        auto wake = [state = ticket.state] {
+            {
+                std::scoped_lock lock{state->mutex};
+            }
+            state->cv.notify_all();
+        };
+        auto reg_turn = cancellation.on_cancel(wake);
+        auto reg_session = session_.on_cancel(wake);
+        std::unique_lock lock{ticket.state->mutex};
+        ticket.state->cv.wait(lock, [&] {
+            return stopped(cancellation) || session_.is_cancelled() ||
+                ticket.state->active.empty() || *ticket.state->active.begin() == ticket.seq;
+        });
+        return !stopped(cancellation) && !session_.is_cancelled();
+    }
+
     std::mutex player_mutex_;
     std::vector<std::weak_ptr<const presentation::DialogueCaption>> queued_players_;
+    std::deque<TypedEcho> typed_echoes_;
     presentation::DialogueCaptions captions_;
     presentation::DialogueCaptions::Caption failed_playback_caption_;
     PoseClock primary_pose_, rechat_pose_;
     std::uint64_t last_generation_{}; // Game thread only.
     bool mixing_{}; // Game thread only.
-    // A single delivery worker preserves streamed sentence order while network/control work continues independently.
-    tasks::TaskLanes speech_{{tasks::LaneConfig{"speech", 16, 4, 3}}, 1};
+    std::shared_ptr<SpeechOrderState> speech_order_{std::make_shared<SpeechOrderState>()};
+    // Two delivery workers overlap sentence downloads while SpeechOrderTicket preserves strict playback order.
+    tasks::TaskLanes speech_{{tasks::LaneConfig{"speech", 16, 4, 3}}, 2};
 };
 
 }  // namespace synth::client

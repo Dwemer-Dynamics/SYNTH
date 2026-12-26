@@ -44,7 +44,7 @@ struct SceneAdmission final {
         if (!snapshot) return Stage::presentation_missing_capture;
         if (!original || rejected.load(std::memory_order_acquire) || snapshot->generation() != original->generation() ||
             snapshot->variant() != original->variant()) return Stage::presentation_owner_changed;
-        if (now < snapshot->captured_at() || now - snapshot->captured_at() >= std::chrono::milliseconds{250} ||
+        if (now < snapshot->captured_at() || now - snapshot->captured_at() >= std::chrono::milliseconds{750} ||
             snapshot->captured_at() < original->captured_at()) return Stage::presentation_stale_capture;
         if (companion_speaker_form_id != 0 && (snapshot->player().in_combat() ||
             std::ranges::any_of(snapshot->actors(), [](const auto& actor) { return actor.teammate() && actor.in_combat(); }) ||
@@ -91,7 +91,7 @@ struct SceneAdmission final {
     }
     void accept(Clock::time_point captured) noexcept {
         verified_until.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
-            (captured + std::chrono::milliseconds{250}).time_since_epoch()).count(),std::memory_order_release);
+            (captured + std::chrono::milliseconds{750}).time_since_epoch()).count(),std::memory_order_release);
     }
 };
 

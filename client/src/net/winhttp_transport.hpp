@@ -22,6 +22,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -82,10 +83,66 @@ private:
     HINTERNET value_{};
 };
 
+// Loopback, RFC1918 LAN, link-local, .local, and unqualified LAN hostnames bypass Windows WPAD
+// auto-proxy detection (which can stall WinHTTP requests by 50-250ms per connection).
+[[nodiscard]] inline bool is_direct_host(std::wstring_view host) noexcept {
+    if (host.empty()) return true;
+    auto lower = [](wchar_t ch) noexcept -> wchar_t {
+        return (ch >= L'A' && ch <= L'Z') ? static_cast<wchar_t>(ch - L'A' + L'a') : ch;
+    };
+    auto eq_ci = [&](std::wstring_view a, std::wstring_view b) noexcept {
+        if (a.size() != b.size()) return false;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            if (lower(a[i]) != lower(b[i])) return false;
+        }
+        return true;
+    };
+    auto starts_ci = [&](std::wstring_view s, std::wstring_view prefix) noexcept {
+        return s.size() >= prefix.size() && eq_ci(s.substr(0, prefix.size()), prefix);
+    };
+    auto ends_ci = [&](std::wstring_view s, std::wstring_view suffix) noexcept {
+        return s.size() >= suffix.size() && eq_ci(s.substr(s.size() - suffix.size()), suffix);
+    };
+    if (eq_ci(host, L"localhost") || host == L"::1" || host == L"[::1]") return true;
+    if (host.starts_with(L"127.") || host.starts_with(L"10.") ||
+        host.starts_with(L"192.168.") || host.starts_with(L"169.254.") ||
+        starts_ci(host, L"fe80:") || starts_ci(host, L"[fe80:")) return true;
+    if (host.starts_with(L"172.")) {
+        const auto dot = host.find(L'.', 4);
+        if (dot != std::wstring_view::npos && dot > 4 && dot <= 6) {
+            unsigned octet{};
+            bool valid = true;
+            for (std::size_t i = 4; i < dot; ++i) {
+                if (host[i] < L'0' || host[i] > L'9') { valid = false; break; }
+                octet = octet * 10U + static_cast<unsigned>(host[i] - L'0');
+            }
+            if (valid && octet >= 16U && octet <= 31U) return true;
+        }
+    }
+    if (ends_ci(host, L".local") || ends_ci(host, L".localhost")) return true;
+    if (host.find(L'.') == std::wstring_view::npos && host.find(L':') == std::wstring_view::npos) return true;
+    return false;
+}
+
 // Owns the callback state until HANDLE_CLOSING, including cancelled operations.
 class AsyncRequest final {
 public:
-    explicit AsyncRequest(HINTERNET handle) : handle_{handle} {
+    explicit AsyncRequest(HINTERNET handle, const core::CancellationToken& cancellation = {})
+        : state_{std::make_shared<State>()}, handle_{handle} {
+        // Register cancellation hook BEFORE installing the WinHTTP status callback so any
+        // allocation failure exits cleanly without leaving a callback pointing at `this`.
+        if (cancellation.generation().valid()) {
+            has_token_wakeup_ = true;
+            cancel_registration_ = cancellation.on_cancel([weak = std::weak_ptr<State>{state_}] {
+                if (auto state = weak.lock()) {
+                    {
+                        std::scoped_lock lock{state->mutex};
+                        state->cancel_requested = true;
+                    }
+                    state->changed.notify_all();
+                }
+            });
+        }
         DWORD_PTR context = reinterpret_cast<DWORD_PTR>(this);
         if (!WinHttpSetOption(handle_.get(), WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)))
             throw std::runtime_error{"WinHTTP request context setup failed"};
@@ -96,72 +153,86 @@ public:
     }
 
     ~AsyncRequest() {
+        cancel_registration_.reset();
         // All API invocations have returned before destruction. Closing cancels any
         // pending async operation, but its buffers and context must survive callbacks.
         WinHttpCloseHandle(handle_.release());
-        std::unique_lock lock{mutex_};
-        changed_.wait(lock, [this] { return closed_; });
+        std::unique_lock lock{state_->mutex};
+        state_->changed.wait(lock, [this] { return state_->closed; });
     }
     AsyncRequest(const AsyncRequest&) = delete;
     AsyncRequest& operator=(const AsyncRequest&) = delete;
     void begin() {
-        std::scoped_lock lock{mutex_};
-        completed_ = error_ = bytes_ = 0;
+        std::scoped_lock lock{state_->mutex};
+        state_->completed = state_->error = state_->bytes = 0;
     }
 
     // Worker-only wait: cancellation never closes a handle from the game thread.
+    // A CancellationToken wakeup notifies changed immediately (0ms poll lag), letting the
+    // worker return ERROR_WINHTTP_OPERATION_CANCELLED and close the handle in ~AsyncRequest().
     [[nodiscard]] DWORD wait(DWORD expected, const Cancelled& cancelled,
                              std::chrono::steady_clock::time_point deadline) {
-        std::unique_lock lock{mutex_};
-        while (completed_ != expected && error_ == 0) {
-            if (cancelled && cancelled()) return ERROR_WINHTTP_OPERATION_CANCELLED;
+        const auto poll_slice = has_token_wakeup_
+            ? std::chrono::milliseconds{250}
+            : std::chrono::milliseconds{25};
+        std::unique_lock lock{state_->mutex};
+        while (state_->completed != expected && state_->error == 0) {
+            if (state_->cancel_requested || (cancelled && cancelled())) return ERROR_WINHTTP_OPERATION_CANCELLED;
             const auto now = std::chrono::steady_clock::now();
             if (now >= deadline) return ERROR_WINHTTP_TIMEOUT;
-            changed_.wait_until(lock, std::min(deadline, now + std::chrono::milliseconds{25}));
+            state_->changed.wait_until(lock, std::min(deadline, now + poll_slice));
         }
-        if (cancelled && cancelled()) return ERROR_WINHTTP_OPERATION_CANCELLED;
+        if (state_->cancel_requested || (cancelled && cancelled())) return ERROR_WINHTTP_OPERATION_CANCELLED;
         if (std::chrono::steady_clock::now() >= deadline) return ERROR_WINHTTP_TIMEOUT;
-        return error_;
+        return state_->error;
     }
 
     [[nodiscard]] DWORD bytes() const {
-        std::scoped_lock lock{mutex_};
-        return bytes_;
+        std::scoped_lock lock{state_->mutex};
+        return state_->bytes;
     }
 
 private:
+    struct State final {
+        mutable std::mutex mutex;
+        std::condition_variable changed;
+        DWORD completed{};
+        DWORD error{};
+        DWORD bytes{};
+        bool closed{};
+        bool cancel_requested{};
+    };
+
     static void CALLBACK callback(HINTERNET, DWORD_PTR context, DWORD status,
                                    void* information, DWORD length) noexcept {
         if (context == 0) return;
         auto& self = *reinterpret_cast<AsyncRequest*>(context);
-        std::scoped_lock lock{self.mutex_};
+        auto& state = *self.state_;
+        std::scoped_lock lock{state.mutex};
         if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING) {
-            self.closed_ = true;
+            state.closed = true;
         } else if (status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR &&
                    information != nullptr && length == sizeof(WINHTTP_ASYNC_RESULT)) {
-            self.error_ = static_cast<WINHTTP_ASYNC_RESULT*>(information)->dwError;
+            state.error = static_cast<WINHTTP_ASYNC_RESULT*>(information)->dwError;
         } else if (status == WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE &&
                    information != nullptr && length == sizeof(DWORD)) {
-            self.completed_ = status;
-            self.bytes_ = *static_cast<DWORD*>(information);
+            state.completed = status;
+            state.bytes = *static_cast<DWORD*>(information);
         } else if (status == WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE ||
                    status == WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE ||
                    status == WINHTTP_CALLBACK_STATUS_READ_COMPLETE) {
-            self.completed_ = status;
-            self.bytes_ = length;
+            state.completed = status;
+            state.bytes = length;
         }
         // Notify under the lock: the final callback must not touch state after the
-        // destructor observes closed_ and destroys its condition variable.
-        self.changed_.notify_all();
+        // destructor observes closed and destroys its condition variable.
+        state.changed.notify_all();
     }
 
+    std::shared_ptr<State> state_;
     InternetHandle handle_;
-    mutable std::mutex mutex_;
-    std::condition_variable changed_;
-    DWORD completed_{};
-    DWORD error_{};
-    DWORD bytes_{};
-    bool closed_{};
+    core::CancellationRegistration cancel_registration_;
+    bool has_token_wakeup_{};
 };
 
 }  // namespace detail
@@ -174,7 +245,10 @@ public:
             throw std::invalid_argument{"WinHTTP transport requires a base URL and timeout"};
         }
         crack_base_url();
-        session_.reset(WinHttpOpen(L"SYNTH/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        const DWORD access_type = detail::is_direct_host(host_)
+            ? WINHTTP_ACCESS_TYPE_NO_PROXY
+            : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
+        session_.reset(WinHttpOpen(L"SYNTH/1", access_type,
                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
         if (!session_) throw std::runtime_error{"WinHttpOpen failed"};
         WinHttpSetTimeouts(session_.get(), static_cast<int>(connect_timeout_ms_),
@@ -386,7 +460,7 @@ private:
             nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
             secure_ ? WINHTTP_FLAG_SECURE : 0);
         if (handle == nullptr) return failure_from_last_error(epoch);
-        detail::AsyncRequest active{handle};
+        detail::AsyncRequest active{handle, request.cancellation};
         // Non-streamed or slow LLM replies can stay quiet while the model thinks; keep WinHTTP's per-read
         // receive timeout at least 120 s on non-direct calls while AsyncRequest::wait enforces request.timeout_ms.
         const auto receive_timeout_ms = direct ? request.timeout_ms : std::max<std::uint32_t>(request.timeout_ms, 120'000U);

@@ -109,6 +109,8 @@ struct DialogueCaption final {
     bool silent_player_echo{}; // Text-only player echo (no TTS audio).
     bool echo_holds_reply{};   // speak_player_lines=true: hold echo for full reading time and gate NPC replies.
     bool hide_subtitle{};      // Cheat Mode / compliance direction: never display as an in-world subtitle.
+    // Optional origin timestamp when a local typed echo already began displaying at Send (avoids doubling hold).
+    mutable std::optional<std::chrono::steady_clock::time_point> started_at{};
 
     // Both playback and captions check this without blocking the game thread or the media worker.
     [[nodiscard]] bool waiting_for_player() const noexcept {
@@ -273,11 +275,25 @@ public:
         const auto delta = last_frame_ == Clock::time_point{} || now < last_frame_
                              ? Clock::duration{} : now - last_frame_;
         last_frame_ = now;
+        // A voiced reply preempting a silent player echo retires the echo immediately so it never
+        // re-flashes after the NPC finishes and captions_idle() unblocks Rechat prefetch.
+        if (!paused && valid(spoken) && active_ && active_->silent_player_echo) {
+            active_->mark_delivery(DialogueDelivery::text_complete);
+            active_.reset();
+        }
         if (paused || valid(spoken)) {
             if (active_) expires_ += delta;
             return (paused || (spoken && spoken->hide_subtitle)) ? Caption{} : spoken;
         }
         if (active_ && !active_->scene_ready(now)) { expires_ += delta; return {}; }
+        // A ready non-echo reply or a server-confirmed echo_holds_reply preempts a non-holding silent player echo
+        // immediately so text-only replies never stall and held echoes take over cleanly.
+        if (active_ && active_->silent_player_echo && !active_->echo_holds_reply &&
+            !pending_.empty() && (!pending_.front()->silent_player_echo || pending_.front()->echo_holds_reply) &&
+            pending_.front()->scene_ready(now)) {
+            active_->mark_delivery(DialogueDelivery::text_complete);
+            active_.reset();
+        }
         if (active_ && now >= expires_) {
             active_->mark_delivery(DialogueDelivery::text_complete);
             active_.reset();
@@ -287,7 +303,13 @@ public:
             pending_.pop_front();
             active_->mark_delivery(DialogueDelivery::reading);
             // Byte count is conservative for non-ASCII; preserve the complete text.
-            expires_ = now + reading_duration();
+            const auto start_base = (active_->started_at && *active_->started_at <= now)
+                ? *active_->started_at : now;
+            expires_ = start_base + reading_duration();
+            if (now >= expires_) {
+                active_->mark_delivery(DialogueDelivery::text_complete);
+                active_.reset();
+            }
         }
         if (active_ && active_->gesture) {
             active_->reading_fraction = std::clamp(1.0 - std::chrono::duration<double, std::milli>(expires_ - now).count()
@@ -302,14 +324,31 @@ public:
         return lock.owns_lock() && !active_ && pending_.empty();
     }
 
+    // Filler admission treats active or queued non-holding silent player echo previews
+    // as idle so instant local typed echo never cancels FillerTurn before or after subtitle_frame().
+    [[nodiscard]] bool idle_for_filler() {
+        std::unique_lock lock{mutex_, std::try_to_lock};
+        if (!lock.owns_lock()) return false;
+        const auto non_holding_echo = [](const Caption& caption) noexcept {
+            return caption && caption->silent_player_echo && !caption->echo_holds_reply;
+        };
+        if (active_ && !non_holding_echo(active_)) return false;
+        for (const auto& queued : pending_) {
+            if (!non_holding_echo(queued)) return false;
+        }
+        return true;
+    }
+
 private:
     // Keep optional silent mouth movement on the same timer as the active caption.
     // A silent player echo with speak_player_lines off keeps a short 2-second timer and does not hold replies.
+    // With echo_holds_reply on, align the lower clamp to 2000ms to match LineTiming::readingTime().
     [[nodiscard]] std::chrono::milliseconds reading_duration() const noexcept {
         if (active_->silent_player_echo && !active_->echo_holds_reply) {
             return std::chrono::milliseconds{2000};
         }
-        return std::chrono::milliseconds{std::clamp<std::size_t>(1500 + active_->text.size() * 55, 3000, 30000)};
+        const std::size_t min_ms = active_->echo_holds_reply ? 2000U : 3000U;
+        return std::chrono::milliseconds{std::clamp<std::size_t>(1500 + active_->text.size() * 55, min_ms, 30000)};
     }
 
     // A late player fallback must precede any text already waiting for that same player.

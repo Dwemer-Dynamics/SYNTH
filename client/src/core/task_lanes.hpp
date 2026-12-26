@@ -87,9 +87,12 @@ public:
 
     TaskLanes(std::vector<LaneConfig> configs,
               std::size_t worker_count,
-              NowFunction now = [] { return Clock::now(); })
-        : now_{std::move(now)} {
-        if (configs.empty() || !now_) {
+              NowFunction now = [] { return Clock::now(); },
+              std::size_t reserved_current_turn_workers = 0)
+        : now_{std::move(now)},
+          reserved_current_turn_workers_{reserved_current_turn_workers} {
+        if (configs.empty() || !now_ || reserved_current_turn_workers > worker_count ||
+            (worker_count > 0 && reserved_current_turn_workers >= worker_count)) {
             throw std::invalid_argument{"task lanes require configurations and a clock"};
         }
 
@@ -105,8 +108,10 @@ public:
         }
 
         workers_.reserve(worker_count);
+        const auto general_workers = worker_count - reserved_current_turn_workers;
         for (std::size_t index = 0; index < worker_count; ++index) {
-            workers_.emplace_back([this] { worker_loop(); });
+            const bool current_turn_only = index >= general_workers;
+            workers_.emplace_back([this, current_turn_only] { worker_loop(current_turn_only); });
         }
     }
 
@@ -152,8 +157,13 @@ public:
         auto& queue = task_class == TaskClass::current_turn ? lane.current_turn : lane.background;
         queue.push_back(Item{deadline, std::move(cancellation), std::move(task)});
         ++lane.accepted;
+        const bool wake_all = reserved_current_turn_workers_ > 0;
         lock.unlock();
-        condition_.notify_one();
+        if (wake_all) {
+            condition_.notify_all();
+        } else {
+            condition_.notify_one();
+        }
         return SubmitResult::accepted;
     }
 
@@ -291,25 +301,25 @@ private:
         Item item{};
     };
 
-    [[nodiscard]] bool has_pending_locked() const noexcept {
+    [[nodiscard]] bool has_pending_locked(bool current_turn_only = false) const noexcept {
         for (const auto& lane : lanes_) {
-            if (!lane.background.empty() || !lane.current_turn.empty()) {
+            if (!lane.current_turn.empty() || (!current_turn_only && !lane.background.empty())) {
                 return true;
             }
         }
         return false;
     }
 
-    [[nodiscard]] bool take_next_locked(Work& work) {
+    [[nodiscard]] bool take_next_locked(Work& work, bool current_turn_only = false) {
         for (std::size_t offset = 0; offset < lanes_.size(); ++offset) {
             const auto index = (next_lane_ + offset) % lanes_.size();
             auto& lane = lanes_[index];
-            if (lane.background.empty() && lane.current_turn.empty()) {
+            if (lane.current_turn.empty() && (current_turn_only || lane.background.empty())) {
                 continue;
             }
 
             const auto choose_background =
-                !lane.background.empty() &&
+                !current_turn_only && !lane.background.empty() &&
                 (lane.current_turn.empty() ||
                  lane.current_turn_streak >= lane.config.maximum_current_turn_burst);
             auto& queue = choose_background ? lane.background : lane.current_turn;
@@ -362,13 +372,15 @@ private:
         }
     }
 
-    void worker_loop() noexcept {
+    void worker_loop(bool current_turn_only) noexcept {
         for (;;) {
             Work work;
             {
                 std::unique_lock lock{mutex_};
-                condition_.wait(lock, [this] { return !accepting_ || has_pending_locked(); });
-                if (!take_next_locked(work)) {
+                condition_.wait(lock, [this, current_turn_only] {
+                    return !accepting_ || has_pending_locked(current_turn_only);
+                });
+                if (!take_next_locked(work, current_turn_only)) {
                     if (!accepting_) {
                         return;
                     }
@@ -380,6 +392,7 @@ private:
     }
 
     NowFunction now_;
+    std::size_t reserved_current_turn_workers_{};
     std::vector<Lane> lanes_;
     std::unordered_map<std::string, std::size_t> lane_indices_;
     std::vector<std::thread> workers_;

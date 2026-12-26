@@ -4,10 +4,13 @@
 #include "net/notify_wake.hpp"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace synth::client {
 
@@ -31,15 +34,23 @@ public:
 
     ~WinHttpNotifyConnection() override {
         abort();
-        // The thread that owns this object is the only receiver, so no receive can still be using a handle here.
+        std::unique_lock lock{socket_mutex_};
+        send_done_cv_.wait(lock, [this] { return active_sends_ == 0; });
+        const HINTERNET remaining = std::exchange(socket_, nullptr);
+        lock.unlock();
+        if (remaining != nullptr) WinHttpCloseHandle(remaining);
     }
 
     [[nodiscard]] transport::ReceiveResult receive(std::string& frame) override {
         frame.clear();
         std::array<char, 1024> buffer;
         for (;;) {
-            const HINTERNET socket = socket_.load(std::memory_order_acquire);
-            if (socket == nullptr) return transport::ReceiveResult::closed;
+            HINTERNET socket{};
+            {
+                std::scoped_lock lock{socket_mutex_};
+                if (aborted_ || socket_ == nullptr) return transport::ReceiveResult::closed;
+                socket = socket_;
+            }
             DWORD read{};
             WINHTTP_WEB_SOCKET_BUFFER_TYPE type{};
             const auto error = WinHttpWebSocketReceive(socket, buffer.data(), static_cast<DWORD>(buffer.size()), &read, &type);
@@ -52,24 +63,61 @@ public:
         }
     }
 
-    // Game RPC replies: one UTF-8 text frame, sent by the thread that owns the receive loop. Anything unusual reports false.
+    // Game RPC replies and hello frames: one UTF-8 text frame. May be called from the reader thread or the
+    // dedicated RPC worker (serialized by LiveConnection::send_mutex); active_sends_ defers WinHttpCloseHandle
+    // from abort() until WinHttpWebSocketSend returns so the handle is never closed under an active send.
     [[nodiscard]] bool send(std::string_view frame) override {
         if (frame.empty() || frame.size() > transport::maximum_rpc_frame_bytes) return false;
-        const HINTERNET socket = socket_.load(std::memory_order_acquire);
-        if (socket == nullptr) return false;
+        HINTERNET socket{};
+        {
+            std::scoped_lock lock{socket_mutex_};
+            if (aborted_ || socket_ == nullptr) return false;
+            socket = socket_;
+            ++active_sends_;
+        }
+        struct SendGuard final {
+            WinHttpNotifyConnection& self;
+            ~SendGuard() {
+                HINTERNET to_close{};
+                {
+                    std::scoped_lock lock{self.socket_mutex_};
+                    if (--self.active_sends_ == 0) {
+                        if (self.aborted_ && self.socket_ != nullptr) {
+                            to_close = std::exchange(self.socket_, nullptr);
+                        }
+                        self.send_done_cv_.notify_all();
+                    }
+                }
+                if (to_close != nullptr) WinHttpCloseHandle(to_close);
+            }
+        } guard{*this};
         return WinHttpWebSocketSend(socket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
                                     const_cast<char*>(frame.data()), static_cast<DWORD>(frame.size())) == ERROR_SUCCESS;
     }
 
-    // Closing the socket handle makes a receive blocked on another thread return with an error.
+    // Closes the socket handle when no send is active (waking a blocked receive immediately); if a send is
+    // currently inside WinHttpWebSocketSend, marks aborted_ so SendGuard closes the handle the moment it returns.
     void abort() noexcept override {
-        if (const HINTERNET socket = socket_.exchange(nullptr, std::memory_order_acq_rel)) WinHttpCloseHandle(socket);
+        HINTERNET to_close{};
+        {
+            std::scoped_lock lock{socket_mutex_};
+            if (aborted_) return;
+            aborted_ = true;
+            if (active_sends_ == 0 && socket_ != nullptr) {
+                to_close = std::exchange(socket_, nullptr);
+            }
+        }
+        if (to_close != nullptr) WinHttpCloseHandle(to_close);
     }
 
 private:
     detail::InternetHandle session_;
     detail::InternetHandle connection_;
-    std::atomic<HINTERNET> socket_;
+    std::mutex socket_mutex_;
+    std::condition_variable send_done_cv_;
+    HINTERNET socket_{};
+    bool aborted_{};
+    std::size_t active_sends_{};
 };
 
 class WinHttpNotifyTransport final : public transport::INotifyTransport {

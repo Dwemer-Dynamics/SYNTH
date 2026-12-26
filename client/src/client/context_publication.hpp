@@ -768,13 +768,15 @@ public:
                 const core::CancellationToken& cancellation) {
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                 try {
-                    const auto context_turn = client_.begin_context_turn();
+                    auto context_turn = client_.begin_context_turn();
                     if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                     const auto context_outcome = publish(snapshot, target, cancellation);
                     if (context_outcome.status != RequestStatus::complete) {
                         notify_("SYNTH profile context failed: " + context_outcome.detail);
                         return;
                     }
+                    // Release dialogue_turn_mutex_ before the background profile refresh HTTP call.
+                    context_turn.unlock();
                     const auto outcome = client_.refresh_dynamic_profiles(actors, include_narrator, context_outcome.context_binding, requested);
                     if (outcome.status != RequestStatus::complete) {
                         notify_("SYNTH dynamic profile refresh failed: " + outcome.detail);
