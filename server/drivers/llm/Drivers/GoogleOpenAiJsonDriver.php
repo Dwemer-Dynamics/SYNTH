@@ -127,6 +127,7 @@ class GoogleOpenAiJsonDriver
         }
 
         $pb=[];
+        $pb["system"]="";
         $pb["user"]="";
         
         $contextDataOrig=array_values(synth_provider_dialogue_context($contextData));

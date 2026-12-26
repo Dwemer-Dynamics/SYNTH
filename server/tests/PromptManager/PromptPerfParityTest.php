@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Synth\Bootstrap;
+use Synth\Drivers\Llm\Drivers\GoogleOpenAiJsonDriver;
 use Synth\Drivers\Llm\Drivers\OpenRouterJsonDriver;
 use Synth\Managers\ContextManager\NpcPerception;
 use Synth\Managers\DialogueManager\DialogueManager;
@@ -23,6 +24,7 @@ require_once dirname(__DIR__, 2) . '/managers/PromptManager/Native/synth_equipme
 require_once dirname(__DIR__, 2) . '/managers/PromptManager/Native/prompt_composition.php';
 require_once dirname(__DIR__, 2) . '/managers/PromptManager/Native/chat_text.php';
 require_once dirname(__DIR__, 2) . '/managers/MessageHandler/Native/synth_protocol_state.php';
+require_once dirname(__DIR__, 2) . '/drivers/llm/Drivers/GoogleOpenAiJsonDriver.php';
 require_once dirname(__DIR__, 2) . '/drivers/llm/Drivers/OpenRouterJsonDriver.php';
 
 /**
@@ -345,6 +347,93 @@ final class PromptPerfParityTest extends TestCase
         self::assertSame(0, $systemPositions[0]);
         self::assertGreaterThan(2, $systemPositions[1], 'Volatile system message must stay after examples and history');
         self::assertStringNotContainsString(':online', (string) ($driver->capturedData['model'] ?? ''), 'Volatile system message must never trigger :online websearch');
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testGoogleOpenAiJsonDriverPreservesLeadingSystemAndRewritesVolatileSystemWithoutWarnings(): void
+    {
+        ini_set('error_log', '/dev/null');
+        $logPath = dirname(__DIR__, 2) . '/log/context_sent_to_llm.log';
+        $hadLog = is_file($logPath);
+        $priorLogSize = $hadLog ? (int) filesize($logPath) : 0;
+
+        $unexpectedWarnings = [];
+        set_error_handler(static function (int $severity, string $message) use (&$unexpectedWarnings): bool {
+            if (str_contains($message, 'Request to google_openaijson connector failed:')) {
+                return true;
+            }
+            $unexpectedWarnings[] = $message;
+            return true;
+        });
+
+        ob_start();
+        try {
+            Bootstrap::set('DBDRIVER', 'postgresql');
+            Bootstrap::set('db', null);
+            Bootstrap::set('SYNTH_NAME', 'Piper');
+            Bootstrap::set('PLAYER_NAME', 'Nate');
+            Bootstrap::set('SYNTH_PERS', 'Piper Wright, journalist.');
+            Bootstrap::set('FUNCTIONS_ARE_ENABLED', false);
+            Bootstrap::set('responseTemplate', ['character' => 'Piper', 'mood' => 'default', 'message' => 'dialogue']);
+            Bootstrap::set('CONNECTOR', [
+                'google_openaijson' => [
+                    'model' => 'gemini-2.0-flash',
+                    'url' => 'php://memory',
+                    'API_KEY' => 'test-key',
+                    'max_tokens' => 256,
+                    'temperature' => 0.7,
+                    'top_p' => 0.95,
+                ],
+            ]);
+
+            $driver = new GoogleOpenAiJsonDriver();
+            $messages = [
+                ['role' => 'system', 'content' => 'STABLE_PREFIX_ROLEPLAY_AND_BIO'],
+                ['role' => 'user', 'content' => 'Nate: Earlier question about Diamond City.'],
+                ['role' => 'system', 'content' => 'VOLATILE_WORLD_STATE'],
+                ['role' => 'user', 'content' => 'Nate: What do you think?'],
+            ];
+
+            $driver->open($messages, ['MAX_TOKENS' => 256]);
+        } finally {
+            ob_end_clean();
+            restore_error_handler();
+            if ($hadLog) {
+                $fh = @fopen($logPath, 'c+');
+                if (is_resource($fh)) {
+                    ftruncate($fh, $priorLogSize);
+                    fclose($fh);
+                }
+            } elseif (is_file($logPath)) {
+                @unlink($logPath);
+            }
+        }
+
+        self::assertSame([], $unexpectedWarnings, 'GoogleOpenAiJsonDriver::open() must not emit PHP warnings such as undefined $pb["system"]');
+
+        $sentData = Bootstrap::config('DEBUG_DATA')['full'] ?? null;
+        self::assertIsArray($sentData);
+        $sentMessages = $sentData['messages'] ?? [];
+        self::assertNotEmpty($sentMessages);
+
+        // Leading messages[0] MUST remain role=system with the stable prefix.
+        self::assertSame('system', $sentMessages[0]['role'] ?? null);
+        self::assertSame('STABLE_PREFIX_ROLEPLAY_AND_BIO', $sentMessages[0]['content'] ?? null);
+
+        // Only 1 system role message overall; volatile 2nd system message is rewritten to user data.
+        $systemCount = 0;
+        $foundVolatileUser = false;
+        foreach ($sentMessages as $msg) {
+            if (($msg['role'] ?? '') === 'system') {
+                $systemCount++;
+            }
+            if (($msg['role'] ?? '') === 'user' && str_contains((string) ($msg['content'] ?? ''), "[Live Scene Context]\nVOLATILE_WORLD_STATE")) {
+                $foundVolatileUser = true;
+            }
+        }
+        self::assertSame(1, $systemCount, 'GoogleOpenAiJsonDriver must emit exactly 1 leading system message');
+        self::assertTrue($foundVolatileUser, 'Volatile post-history system message must be rewritten to [Live Scene Context] user data');
     }
 
     public function testZeroShuffleCallsInPromptAndSchemaBuilders(): void
