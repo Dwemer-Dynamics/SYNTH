@@ -503,12 +503,19 @@ namespace Synth\Drivers\Tts\Drivers {
 		}
 
 
-		if (is_array(\Synth\Bootstrap::config("TTS_FFMPEG_FILTERS"))) {
+		$soundcacheDir = SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache";
+		if (!is_dir($soundcacheDir)) {
+			@mkdir($soundcacheDir, 0775, true);
+			@chmod($soundcacheDir, 0775);
+		}
+
+		$configuredFilters = \Synth\Bootstrap::config("TTS_FFMPEG_FILTERS");
+		$hasCustomFilters = is_array($configuredFilters) && count($configuredFilters) > 0;
+		if ($hasCustomFilters) {
 			\Synth\Bootstrap::setAt('TTS_FFMPEG_FILTERS', "adelay", "adelay=150|150");
 			$FFMPEG_FILTER='-af "'.implode(",",\Synth\Bootstrap::config("TTS_FFMPEG_FILTERS")).'"';
-			
 		} else {
-			$FFMPEG_FILTER='-filter:a "adelay=150|150"';
+			$FFMPEG_FILTER='';
 		}
 		
 		if (isset(\Synth\Bootstrap::config('TTS')["POCKETTTS"]["RESET"]) && \Synth\Bootstrap::config("TTS")["POCKETTTS"]["RESET"]) {
@@ -519,24 +526,27 @@ namespace Synth\Drivers\Tts\Drivers {
 		if ($response !== false ) {
 			// Handle the successful response
 			$size=strlen($response);
-			$fname=SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".wav";
+			$fname=$soundcacheDir . "/" . md5(trim($stringforhash)) . ".wav";
 			$startTimeTrans = microtime(true);
-			$ffmpegCandidates = array_filter([
-				getenv('FFMPEG_PATH') ?: '',
-				'C:\\Program Files\\ShareX\\ffmpeg.exe',
-				'ffmpeg',
-			]);
-			$ffmpegPath = 'ffmpeg';
-			foreach ($ffmpegCandidates as $candidate) {
-				if ($candidate === 'ffmpeg' || file_exists($candidate)) {
-					$ffmpegPath = $candidate;
-					break;
+			$publishedDirectly = !$hasCustomFilters && synth_publish_speech_cache($response, $fname);
+			if (!$publishedDirectly) {
+				$ffmpegCandidates = array_filter([
+					getenv('FFMPEG_PATH') ?: '',
+					'C:\\Program Files\\ShareX\\ffmpeg.exe',
+					'ffmpeg',
+				]);
+				$ffmpegPath = 'ffmpeg';
+				foreach ($ffmpegCandidates as $candidate) {
+					if ($candidate === 'ffmpeg' || file_exists($candidate)) {
+						$ffmpegPath = $candidate;
+						break;
+					}
 				}
-			}
-			$filter=is_array(\Synth\Bootstrap::config('TTS_FFMPEG_FILTERS')) ? implode(',',\Synth\Bootstrap::config('TTS_FFMPEG_FILTERS')) : 'adelay=150|150';
-			if (!synth_transcode_speech_cache($response,$fname,$filter,$ffmpegPath)) {
-				Logger::error('PocketTTS audio conversion or owned cache publication failed');
-				return false;
+				$filter=$hasCustomFilters ? implode(',',\Synth\Bootstrap::config('TTS_FFMPEG_FILTERS')) : 'adelay=150|150';
+				if (!synth_transcode_speech_cache($response,$fname,$filter,$ffmpegPath)) {
+					Logger::error('PocketTTS audio conversion or owned cache publication failed');
+					return false;
+				}
 			}
 			$endTimeTrans = microtime(true)-$startTimeTrans;
 			
@@ -544,12 +554,12 @@ namespace Synth\Drivers\Tts\Drivers {
 			$textString.=PHP_EOL.print_r($http_response_header,true);
 			
             if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
-            file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".txt", trim($textString) . "\n$FFMPEG_FILTER\n\rtotal call time:" . (microtime(true) - $starTime) . " ms\n\rffmpeg transcoding: $endTimeTrans secs\n\rsize of wav ($size)\n\rfunction tts($textString,$mood=\"cheerful\",$stringforhash)");
+            file_put_contents($soundcacheDir . "/" . md5(trim($stringforhash)) . ".txt", trim($textString) . "\n$FFMPEG_FILTER\n\rtotal call time:" . (microtime(true) - $starTime) . " ms\n\rffmpeg transcoding: $endTimeTrans secs\n\rsize of wav ($size)\n\rfunction tts($textString,$mood=\"cheerful\",$stringforhash)");
             }
 			\Synth\Bootstrap::append('DEBUG_DATA', (microtime(true) - $starTime)." secs in pockettts call");
 
 			if (\Synth\Bootstrap::has('DEVELOP_STORE_AUDIO_FOR_TRANING') && \Synth\Bootstrap::config("DEVELOP_STORE_AUDIO_FOR_TRANING")) {
-				$rootPath=SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" ;
+				$rootPath=$soundcacheDir . "/" ;
 				$tfolder=$rootPath."/$voice";
 				@mkdir($tfolder);
 				copy($fname,$tfolder."/".basename($fname));
@@ -561,7 +571,7 @@ namespace Synth\Drivers\Tts\Drivers {
 			$textString.=PHP_EOL.print_r($options,true);
 			$textString.=PHP_EOL.print_r(isset($http_response_header) ? $http_response_header : 'No HTTP response headers available',true);
 			if (!\Synth\Bootstrap::config('SYNTH_OMIT_TTS_PAYLOAD_LOGS', false)) {
-			file_put_contents(SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "soundcache/" . md5(trim($stringforhash)) . ".err", trim($textString));
+			file_put_contents($soundcacheDir . "/" . md5(trim($stringforhash)) . ".err", trim($textString));
 			}
             return false;
 			

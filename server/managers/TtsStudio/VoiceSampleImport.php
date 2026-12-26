@@ -32,6 +32,7 @@ final class VoiceSampleImport
             $voice = $metadata['voice_id'];
             $voiceDir = $path . 'data/voices';
             if (!is_dir($voiceDir) && !mkdir($voiceDir, 0775, true) && !is_dir($voiceDir)) throw new \RuntimeException('Voice directory unavailable');
+            @chmod($voiceDir, 0750);
             $wav = $voiceDir . '/' . $voice . '.wav';
             $lock = fopen($voiceDir . '/.' . $voice . '.lock', 'c');
             if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) throw new \RuntimeException('This voice is already being imported; retry shortly', 423);
@@ -56,7 +57,12 @@ final class VoiceSampleImport
             if (!$probe && (!$available || $metadata['schema'] === 'synth.voice_sample.v1')) {
                 $bytes = synth_voice_sample_unpack(file_get_contents($upload['tmp_name']), $metadata);
                 $ext = strtolower(pathinfo(str_replace('\\', '/', $metadata['original_name']), PATHINFO_EXTENSION));
-                $stem = tempnam($path . 'soundcache', '_vsx_');
+                $soundcacheDir = $path . 'soundcache';
+                if (!is_dir($soundcacheDir)) {
+                    @mkdir($soundcacheDir, 0775, true);
+                    @chmod($soundcacheDir, 0775);
+                }
+                $stem = tempnam($soundcacheDir, '_vsx_');
                 if ($stem === false) throw new \RuntimeException('Voice staging directory unavailable');
                 $temporary[] = $stem;
                 $source = $stem . '.' . $ext;
@@ -76,7 +82,9 @@ final class VoiceSampleImport
                 self::checkSession($metadata);
                 $staged = $voiceDir . '/.' . $voice . '.' . bin2hex(random_bytes(8)) . '.wav';
                 $temporary[] = $staged;
-                if (!copy($converted, $staged) || !rename($staged, $wav)) throw new \RuntimeException('Voice sample could not be committed');
+                if (!copy($converted, $staged)) throw new \RuntimeException('Voice sample could not be committed');
+                @chmod($staged, 0640);
+                if (!rename($staged, $wav)) throw new \RuntimeException('Voice sample could not be committed');
                 $sidecar = $voiceDir . '/.' . $voice . '.' . bin2hex(random_bytes(8)) . '.json';
                 $temporary[] = $sidecar;
                 $details = [
@@ -85,8 +93,9 @@ final class VoiceSampleImport
                     'game' => 'fo4', 'sha256' => hash_file('sha256', $wav), 'bytes' => filesize($wav),
                     'source_sha256' => hash('sha256', $bytes), 'selection' => 'automatic_candidate', 'updated_at' => gmdate('c'),
                 ];
-                if (file_put_contents($sidecar, json_encode($details, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) === false
-                    || !rename($sidecar, $voiceDir . '/' . $voice . '.json')) throw new \RuntimeException('Sample saved but metadata commit failed');
+                if (file_put_contents($sidecar, json_encode($details, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) === false) throw new \RuntimeException('Sample saved but metadata commit failed');
+                @chmod($sidecar, 0640);
+                if (!rename($sidecar, $voiceDir . '/' . $voice . '.json')) throw new \RuntimeException('Sample saved but metadata commit failed');
             }
             $runtime = synth_voice_clone_sync_runtime(['root' => $path, 'actor_name' => $metadata['actor_name']]);
             $ready = synth_sync_voice_clone_sample($voice, $wav, ['root' => $path, 'actor_name' => $metadata['actor_name']]);
