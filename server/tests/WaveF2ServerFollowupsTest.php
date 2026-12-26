@@ -16,7 +16,6 @@ use Synth\Drivers\Tts\TtsProviderRegistry;
 use Synth\Lib\Logger;
 use Synth\Lib\RequestBody;
 use Synth\Managers\CharacterManager\FillerMedia;
-use Synth\Managers\PromptManager\PromptManager;
 
 final class WaveF2ServerFollowupsTest extends TestCase
 {
@@ -37,12 +36,10 @@ final class WaveF2ServerFollowupsTest extends TestCase
         parent::setUp();
         $this->tempRoot = rtrim(sys_get_temp_dir(), '/\\') . '/synth-f2-followups-' . bin2hex(random_bytes(6));
         mkdir($this->tempRoot, 0755, true);
-        PromptManager::clearCommandPromptRenderState();
     }
 
     protected function tearDown(): void
     {
-        PromptManager::clearCommandPromptRenderState();
         Logger::unsetCustomLog();
         if ($this->tempRoot !== '' && is_dir($this->tempRoot)) {
             $this->removeDirectory($this->tempRoot);
@@ -171,9 +168,25 @@ final class WaveF2ServerFollowupsTest extends TestCase
         ];
         self::assertSame('', $connector->genderDefaultVoiceId($legacyAudioCpp, 'male'));
         self::assertSame('', $connector->genderDefaultVoiceId($legacyAudioCpp, 'female'));
-        self::assertSame('', $connector->getFallbackVoiceForGender($legacyAudioCpp, 'male'));
-        self::assertSame('', $connector->getFallbackVoiceForGender($legacyAudioCpp, 'female'));
+        self::assertSame('', $connector->genderDefaultVoiceId($legacyAudioCpp, 'male'));
+        self::assertSame('', $connector->genderDefaultVoiceId($legacyAudioCpp, 'female'));
         self::assertTrue($connector->hasSeededLegacyFallbacks($legacyAudioCpp));
+
+        // Custom operator fallback_male/fallback_female values are migrated into default_*_voice_id without overwriting explicit defaults.
+        $customLegacy = [
+            'driver' => 'pockettts',
+            'metadata' => json_encode([
+                'fallback_male' => 'marius',
+                'fallback_female' => 'femaleadult02',
+                'default_female_voice_id' => 'alba',
+            ]),
+        ];
+        self::assertTrue($connector->hasSeededLegacyFallbacks($customLegacy));
+        $migrated = $connector->repairSchemaSeedMetadata('pockettts', json_decode($customLegacy['metadata'], true));
+        self::assertSame('marius', $migrated['default_male_voice_id'] ?? null);
+        self::assertSame('alba', $migrated['default_female_voice_id'] ?? null);
+        self::assertArrayNotHasKey('fallback_male', $migrated);
+        self::assertArrayNotHasKey('fallback_female', $migrated);
 
         $maleResolved = $connector->resolveNpcVoiceForConnector(
             ['npc_name' => 'Settler', 'voiceid' => '', 'gender' => 'Male', 'race' => 'Human'],
@@ -292,78 +305,41 @@ final class WaveF2ServerFollowupsTest extends TestCase
         self::assertStringContainsString('Filler offer fwrite failed:', $logContents);
     }
 
-    public function testExplicitCommandPromptRenderStatePreservesActiveTextOnRepeatedAndUpdatedPrompts(): void
+    public function testOpenRouterCapturesUsageBeforeRejectingNonStringDeltaContent(): void
     {
-        $character = new PlacedCharacter(
-            'pt-f2:Fallout4.esm:0x00002F1F',
-            ['display_name' => 'Piper', 'form_id' => '0x00002F1F', 'origin_plugin' => 'Fallout4.esm', 'playthrough_id' => 'pt-f2'],
-            101,
-            ['id' => 10, 'npc_name' => 'Piper', 'personality' => 'Sharp reporter.'],
-            ['id' => 1],
-            ['id' => 1, 'driver' => 'openrouterjson']
-        );
+        $recordedAudit = [];
+        $fakeDb = new class($recordedAudit) {
+            public function __construct(public array &$rows) {}
+            public function escape(string $value): string { return addslashes($value); }
+            public function fetchOne(string $query = ''): array { return []; }
+            public function fetchAll(string $query = ''): array { return []; }
+            public function insert(string $table, array $row): bool
+            {
+                $this->rows[] = [$table, $row];
+                return true;
+            }
+        };
 
-        $pm = new PromptManager();
-
-        // 1. PromptManager renders <general_instructions> and records explicit render state.
-        $cmd1 = 'Use Talk and stay in character.';
-        $messages1 = $pm->messages($character, ['location' => 'Diamond City'], [], 'Hello Piper.', '', '', '', '', '', '', $cmd1);
-        self::assertStringContainsString("<general_instructions>\n{$cmd1}\n</general_instructions>", $messages1[0]['content']);
-        $state1 = $pm->lastCommandPromptState();
-        self::assertTrue($state1['rendered']);
-        self::assertSame($cmd1, $state1['text']);
-        self::assertSame(hash('sha256', $cmd1), $state1['hash']);
-
-        // Identical active COMMAND_PROMPT already rendered in $messages1 -> nothing pending (no duplicate append).
-        self::assertSame('', PromptManager::pendingCommandPrompt($cmd1, $messages1));
-
-        // 2. Repeated prompt with UPDATED COMMAND_PROMPT even though $messages1 already has <general_instructions> heading.
-        $cmd2 = 'Combat alert: prioritize defensive orders.';
-        self::assertSame($cmd2, PromptManager::pendingCommandPrompt($cmd2, $messages1));
-
-        // 3. Fresh messages that do NOT contain $cmd1 even while global render state still holds $cmd1 -> must NOT skip!
-        $freshMessages = [['role' => 'system', 'content' => 'Base system prompt without command instructions.']];
-        self::assertSame($cmd1, PromptManager::pendingCommandPrompt($cmd1, $freshMessages));
-
-        // 4. Subsequent messages() call with blank commandPrompt clears render state.
-        $messagesEmpty = $pm->messages($character, ['location' => 'Diamond City'], [], 'Second turn.');
-        self::assertStringNotContainsString('<general_instructions>', $messagesEmpty[0]['content']);
-        self::assertFalse($pm->lastCommandPromptState()['rendered']);
-        self::assertSame($cmd1, PromptManager::pendingCommandPrompt($cmd1, $messagesEmpty));
-
-        // 5. OpenRouterJsonDriver::open() honors explicit render state end-to-end: skips exact duplicate, appends updated text.
-        $capturedBodies = [];
         $this->withMockOpenRouterEnv(
-            static function (string $url, $context) use (&$capturedBodies) {
-                $opts = stream_context_get_options($context);
-                $capturedBodies[] = json_decode((string) ($opts['http']['content'] ?? '{}'), true);
+            static function () {
                 $stream = fopen('php://memory', 'r+');
-                fwrite($stream, "data: {\"id\":\"gen-cmd\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"{\\\"character\\\":\\\"Piper\\\",\\\"message\\\":\\\"Copy that.\\\"}\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+                fwrite($stream, "data: {\"id\":\"gen-nonstring\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[\"bad\"]}}],\"usage\":{\"prompt_tokens\":14,\"completion_tokens\":2,\"total_tokens\":16}}\n\n");
                 rewind($stream);
                 return $stream;
             },
-            function () use ($pm, $character, $cmd1, $cmd2, &$capturedBodies): void {
+            static function () use (&$recordedAudit): void {
                 $driver = new OpenRouterJsonDriver();
+                $driver->open([['role' => 'system', 'content' => 'System.']], []);
+                self::assertSame(-1, $driver->process());
+                $driver->close('nonstring_usage_check');
 
-                // Already rendered exact COMMAND_PROMPT -> must NOT be duplicated onto messages[0].
-                $rendered = $pm->messages($character, ['location' => 'Diamond City'], [], 'First.', '', '', '', '', '', '', $cmd1);
-                Bootstrap::set('FUNCTIONS_ARE_ENABLED', true);
-                Bootstrap::set('COMMAND_PROMPT', $cmd1);
-                $driver->open($rendered, []);
-                $driver->close('cmd_rendered_same');
-
-                // Updated COMMAND_PROMPT on repeated messages containing old <general_instructions> -> MUST append new text.
-                Bootstrap::set('COMMAND_PROMPT', $cmd2);
-                $driver->open($rendered, []);
-                $driver->close('cmd_updated_text');
-
-                self::assertCount(2, $capturedBodies);
-                $firstSystem = (string) ($capturedBodies[0]['messages'][0]['content'] ?? '');
-                $secondSystem = (string) ($capturedBodies[1]['messages'][0]['content'] ?? '');
-                self::assertSame(1, substr_count($firstSystem, $cmd1), 'Already-rendered COMMAND_PROMPT must not be duplicated.');
-                self::assertStringContainsString($cmd2, $secondSystem, 'Updated COMMAND_PROMPT must never be dropped by a heading check.');
+                $auditRows = array_values(array_filter($recordedAudit, static fn (array $r): bool => $r[0] === 'core_audit_request'));
+                self::assertNotEmpty($auditRows);
+                $last = $auditRows[count($auditRows) - 1][1];
+                $usage = json_decode((string) ($last['usage'] ?? ''), true);
+                self::assertSame(16, $usage['total_tokens'] ?? null);
             },
-            $this->makeFakeDb()
+            $fakeDb
         );
     }
 

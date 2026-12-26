@@ -546,13 +546,7 @@ class OpenRouterJsonDriver
         }
 
         if (\Synth\Bootstrap::has('FUNCTIONS_ARE_ENABLED') && \Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
-            $pendingCommandPrompt = \Synth\Managers\PromptManager\PromptManager::pendingCommandPrompt(
-                (string) (\Synth\Bootstrap::config("COMMAND_PROMPT") ?? ''),
-                $contextData
-            );
-            if ($pendingCommandPrompt !== '' && isset($contextData[0]["content"])) {
-                $contextData[0]["content"] .= $pendingCommandPrompt;
-            }
+            $contextData[0]["content"].=\Synth\Bootstrap::config("COMMAND_PROMPT");
         }
         
         if (\Synth\Bootstrap::has('PATCH_PROMPT_ENFORCE_ACTIONS') && \Synth\Bootstrap::config("PATCH_PROMPT_ENFORCE_ACTIONS")) {
@@ -1214,6 +1208,9 @@ class OpenRouterJsonDriver
             $this->_privateFinishReason = $data["choices"][0]["finish_reason"];
         }
 
+        if (isset($data["usage"]) && is_array($data["usage"]) && $data["usage"] !== []) {
+            $this->_streamUsage = $data["usage"];
+        }
         $content = $data["choices"][0]["delta"]["content"] ?? "";
         if (!is_string($content)) {
             $this->_forcedClose = true;
@@ -1222,9 +1219,6 @@ class OpenRouterJsonDriver
         if ($content !== "") {
             $this->_buffer .= $content;
             $this->_lastStreamedObject = $data;
-        }
-        if (isset($data["usage"]) && is_array($data["usage"]) && $data["usage"] !== []) {
-            $this->_streamUsage = $data["usage"];
         }
 
         $finalData = $this->replyStream->snapshot((string)$this->_buffer, $this->isDone(), $this->_extractedbuffer);

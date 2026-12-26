@@ -674,7 +674,7 @@ SynthUi.page('tts-studio', ctx => {
             const field = (name, placeholder) => h('input', {type: 'text', maxlength: 128, autocomplete: 'off', spellcheck: 'false', placeholder,
                 value: textOf(metadata[name]), 'aria-label': connectorName(connector) + ' ' + name.replaceAll('_', ' ')});
             // [metadata name, caption]. The race voices win over the two gender voices; blank ones do not apply.
-            const genders = [['fallback_male', 'Male fallback', 'maleadult02'], ['fallback_female', 'Female fallback', 'femaleadult02']];
+            const genders = [['default_male_voice_id', 'Default Male Voice', 'Provider default'], ['default_female_voice_id', 'Default Female Voice', 'Provider default']];
             const races = [['fallback_child_male', 'Boy'], ['fallback_child_female', 'Girl'], ['fallback_ghoul_male', 'Ghoul, male'],
                 ['fallback_ghoul_female', 'Ghoul, female'], ['fallback_supermutant', 'Super Mutant'], ['fallback_synth', 'Gen 1 or 2 synth'], ['fallback_robot', 'Robot']];
             const inputs = new Map([...genders, ...races].map(([name, , placeholder]) => [name, field(name, placeholder || 'By gender')]));

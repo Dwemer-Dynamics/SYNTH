@@ -392,8 +392,8 @@ class TTSConnector
     }
 
     /**
-     * Returns true when a connector row still carries unmodified legacy seeded fallback_male/fallback_female
-     * defaults (maleadult02 / femaleadult02).
+     * Returns true when a connector row carries legacy fallback_male/fallback_female metadata
+     * (either unmodified seeded defaults to strip or custom operator values to migrate).
      */
     public function hasSeededLegacyFallbacks($row): bool
     {
@@ -401,9 +401,8 @@ class TTSConnector
             return false;
         }
         $metadata = $this->decodeMetadata($row['metadata'] ?? '{}');
-        foreach (self::SEEDED_LEGACY_FALLBACKS as $key => $legacyVoice) {
-            $value = $metadata[$key] ?? null;
-            if (is_string($value) && strcasecmp(trim($value), $legacyVoice) === 0) {
+        foreach (array_keys(self::SEEDED_LEGACY_FALLBACKS) as $key) {
+            if (array_key_exists($key, $metadata)) {
                 return true;
             }
         }
@@ -412,9 +411,10 @@ class TTSConnector
     }
 
     /**
-     * Repairs only schema-shaped entries and unmodified legacy fallback defaults in stored connector
-     * metadata while preserving every valid scalar and non-schema associative value, filling defaults only
-     * for missing or removed fields.
+     * Repairs schema-shaped entries and migrates/strips legacy fallback_male/fallback_female
+     * metadata while preserving every valid scalar and non-schema associative value. Custom
+     * non-seeded fallback_male/fallback_female values are copied into default_male_voice_id /
+     * default_female_voice_id when those keys are empty; unmodified legacy seeds are removed.
      */
     public function repairSchemaSeedMetadata($driver, array $metadata): array
     {
@@ -424,9 +424,27 @@ class TTSConnector
                 unset($metadata[$key]);
             }
         }
-        foreach (self::SEEDED_LEGACY_FALLBACKS as $key => $legacyVoice) {
-            if (isset($metadata[$key]) && is_string($metadata[$key]) && strcasecmp(trim($metadata[$key]), $legacyVoice) === 0) {
-                unset($metadata[$key]);
+        $legacyToDefault = [
+            'fallback_male' => 'default_male_voice_id',
+            'fallback_female' => 'default_female_voice_id',
+        ];
+        foreach (self::SEEDED_LEGACY_FALLBACKS as $legacyKey => $legacySeed) {
+            if (!array_key_exists($legacyKey, $metadata)) {
+                continue;
+            }
+            $raw = $metadata[$legacyKey];
+            unset($metadata[$legacyKey]);
+            if (!is_string($raw)) {
+                continue;
+            }
+            $trimmed = trim($raw);
+            if ($trimmed === '' || strcasecmp($trimmed, $legacySeed) === 0) {
+                continue;
+            }
+            $targetKey = $legacyToDefault[$legacyKey];
+            $existingTarget = $metadata[$targetKey] ?? null;
+            if (!is_string($existingTarget) || trim($existingTarget) === '') {
+                $metadata[$targetKey] = $trimmed;
             }
         }
         $metadata = $this->mergeMissingMetadataDefaults($metadata, self::$sharedMetadataDefaultMap);
@@ -454,20 +472,6 @@ class TTSConnector
         }
 
         return $metadata;
-    }
-
-    public function getConnectorMetadataFieldSchema(): array
-    {
-        return [
-            'default_male_voice_id' => [
-                'type' => 'string',
-                'description' => 'Explicit male default VoiceID when an NPC has no spoken voice sample. Blank uses the provider default.',
-            ],
-            'default_female_voice_id' => [
-                'type' => 'string',
-                'description' => 'Explicit female default VoiceID when an NPC has no spoken voice sample. Blank uses the provider default.',
-            ],
-        ];
     }
 
     /**
@@ -569,13 +573,6 @@ class TTSConnector
         }
 
         return false;
-    }
-
-    public function getFallbackVoiceForGender($connectorData, $gender): string
-    {
-        $normalizedGender = \Synth\Drivers\Tts\NpcVoiceFallback::knownGender($gender) ?? 'male';
-
-        return $this->genderDefaultVoiceId($connectorData, $normalizedGender);
     }
 
     private function resolveFallbackVoiceMetadata($value, string $default): string

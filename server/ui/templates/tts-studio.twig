@@ -65,7 +65,7 @@
 {% elseif studio_tab == 'fallbacks' %}
 <section class="synth-card tts-section" aria-labelledby="tts-fallback-title">
     <h2 class="tts-section-title" id="tts-fallback-title">Fallback Voices</h2>
-    <p class="synth-muted">The voice each TTS connector speaks for an NPC with no saved voice, or when the provider rejects that voice. Leave a field blank to use the built-in voice (<code>maleadult02</code>, <code>femaleadult02</code>). Under By Race, a voice for ghouls, children, super mutants, synths or robots wins over the gender voice.</p>
+    <p class="synth-muted">The voice each TTS connector speaks for an NPC with no saved voice, or when the provider rejects that voice. Leave a field blank to use the provider default. Under By Race, a voice for ghouls, children, super mutants, synths or robots wins over the gender voice when supported by the connector.</p>
     <div class="tts-fallbacks" data-fallbacks>Loading connectors…</div>
 </section>
 {% else %}

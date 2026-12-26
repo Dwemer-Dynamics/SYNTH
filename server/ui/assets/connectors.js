@@ -504,8 +504,8 @@ SynthUi.page('connectors', ctx => {
         driverSelect.addEventListener('change', () => { dirty = true; drawDriver(); });
         urlField.input.addEventListener('input', drawDriver);
         drawDriver();
-        // TTS: the fallback voices an NPC without a usable voice speaks with (metadata fallback_male / fallback_female).
-        const fallbacks = tab === 'ttscfg' ? [['fallback_male', 'Default Male Voice'], ['fallback_female', 'Default Female Voice']]
+        // TTS: the default voices an NPC without a usable voice speaks with (metadata default_male_voice_id / default_female_voice_id).
+        const fallbacks = tab === 'ttscfg' ? [['default_male_voice_id', 'Default Male Voice'], ['default_female_voice_id', 'Default Female Voice']]
             .map(([name, caption]) => ({field: {name}, ...control('meta-' + name, 'string', storedValue(metadata[name]), {label: caption, nullable: true})})) : [];
         const advanced = fields().map(field => ({field,
             ...control(field.name, typeOf(field), record[field.name], {nullable: field.nullable, decimal: field.db_type === 'decimal',
