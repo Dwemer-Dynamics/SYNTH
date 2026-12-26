@@ -28,11 +28,34 @@ public:
     // At most this many locations are remembered as tried in one session; a longer session simply stops trying.
     static constexpr std::size_t MAX_TRIED = 512;
 
+    // Diagnostic reason why a place capture is or is not due at `now` (pure STL, engine-free).
+    enum class Status : unsigned char {
+        due,
+        unnamed,
+        limit_reached,
+        tried,
+        known,
+        settling_arrival,
+        settling_cell,
+    };
+
+    [[nodiscard]] static constexpr std::string_view status_name(Status value) noexcept {
+        switch (value) {
+        case Status::due: return "due";
+        case Status::unnamed: return "unnamed";
+        case Status::limit_reached: return "limit_reached";
+        case Status::tried: return "tried";
+        case Status::known: return "known";
+        case Status::settling_arrival: return "settling_arrival";
+        case Status::settling_cell: return "settling_cell";
+        }
+        return "unknown";
+    }
+
     // Notes the snapshot's location and cell. An unnamed location is never due.
     void observe(const core::RuntimeSnapshot& snapshot, Clock::time_point now) {
         const auto& world = snapshot.world();
-        const auto named = world ? key(world->location) : std::string{};
-        const auto location = named.empty() ? std::string{} : key(world->worldspace) + "|" + named;
+        const auto location = place_key(snapshot);
         const auto cell = world ? world->cell : std::string{};
         if (location.empty()) {
             location_.clear();
@@ -71,10 +94,23 @@ public:
         if (!location.empty() && captured_.size() < MAX_TRIED) captured_.insert(location);
     }
 
+    // Exact diagnostic state for the current location at `now`.
+    [[nodiscard]] Status status(Clock::time_point now) const noexcept {
+        if (location_.empty()) return Status::unnamed;
+        if (tried_.size() >= MAX_TRIED) return Status::limit_reached;
+        if (tried_.contains(location_)) return Status::tried;
+        if (known_.contains(location_)) return Status::known;
+        if (now - arrived_ < ARRIVAL_SETTLE) return Status::settling_arrival;
+        if (now - cell_changed_ < CELL_SETTLE) return Status::settling_cell;
+        return Status::due;
+    }
+
+    // Current normalized place key ("worldspace|location"), or empty when unnamed.
+    [[nodiscard]] const std::string& current_key() const noexcept { return location_; }
+
     // True when the current location has settled, was not tried and has no look yet; the caller then calls mark_tried().
     [[nodiscard]] bool due(Clock::time_point now) const {
-        return !location_.empty() && tried_.size() < MAX_TRIED && !tried_.contains(location_) && !known_.contains(location_) &&
-               now - arrived_ >= ARRIVAL_SETTLE && now - cell_changed_ >= CELL_SETTLE;
+        return status(now) == Status::due;
     }
 
     // The current location is tried for the rest of this session, whatever the capture's outcome.
@@ -83,11 +119,19 @@ public:
     }
 
 private:
+    // Matches server VisionLooks::isUnknownPlaceToken() / WorldManager::isUnknown().
+    [[nodiscard]] static bool is_unknown_token(std::string_view token) noexcept {
+        return token.empty() || token == "unknown" || token == "unknown location" || token == "none" || token == "null";
+    }
+
     // The server's place key for a snapshot (worldspace|location), empty for an unnamed location.
     static std::string place_key(const core::RuntimeSnapshot& snapshot) {
         const auto& world = snapshot.world();
         const auto named = world ? key(world->location) : std::string{};
-        return named.empty() ? std::string{} : key(world->worldspace) + "|" + named;
+        if (is_unknown_token(named)) return {};
+        auto worldspace = key(world->worldspace);
+        if (is_unknown_token(worldspace)) worldspace.clear();
+        return worldspace + "|" + named;
     }
 
     // ASCII lowercase, matching the server's place key for the names Fallout 4 uses.

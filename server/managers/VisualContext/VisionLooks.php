@@ -110,7 +110,7 @@ final class VisionLooks
         if ($npcId === null) {
             return 'npc_unknown';
         }
-        if (VisionLook::npcKnown((string) $npcId, $playthroughId, self::limit(self::NPC_REFRESH_SETTING, 720))) {
+        if (VisionLook::npcKnown((string) $npcId, trim($playthroughId), self::limit(self::NPC_REFRESH_SETTING, 720))) {
             return 'npc_known';
         }
 
@@ -139,12 +139,33 @@ final class VisionLooks
         return is_numeric($value) ? max(0, min($max, (int) $value)) : 0;
     }
 
+    /** True when the vision model answered blank or UNSEEN (subject not clearly visible). */
+    public static function isUnseenResponse(string $text): bool
+    {
+        $trimmed = trim($text, " \t\r\n.!\"'");
+
+        return $trimmed === '' || strcasecmp($trimmed, 'UNSEEN') === 0;
+    }
+
+    /** Whether a worldspace or location token represents an unknown/empty game name. */
+    private static function isUnknownPlaceToken(string $token): bool
+    {
+        return $token === '' || $token === 'unknown' || $token === 'unknown location' || $token === 'none' || $token === 'null';
+    }
+
     /** The key of a place look, '' when the location is unknown. */
     public static function placeKey(string $worldspace, string $location): string
     {
         $location = mb_strtolower(trim($location));
+        if (self::isUnknownPlaceToken($location)) {
+            return '';
+        }
+        $worldspace = mb_strtolower(trim($worldspace));
+        if (self::isUnknownPlaceToken($worldspace)) {
+            $worldspace = '';
+        }
 
-        return $location === '' ? '' : mb_strtolower(trim($worldspace)) . '|' . $location;
+        return $worldspace . '|' . $location;
     }
 
     /**
@@ -252,21 +273,123 @@ final class VisionLooks
     {
         $key = self::placeKey($worldspace, $location);
         $description = self::clean(mb_substr($description, 0, self::MAX_TEXT_CHARS));
-        if ($key === '' || $description === '') {
+        if ($key === '' || self::isUnseenResponse($description)) {
             return;
         }
         try {
-            VisionLook::describe('location', $key, '', trim($location), $description, '', $captureId);
+            $stored = VisionLook::describe('location', $key, '', trim($location), $description, '', $captureId);
+            if (class_exists(\Synth\Lib\Logger::class)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'pipvision', $stored
+                    ? sprintf('place look stored: place=%s chars=%d capture_id=%d', $key, mb_strlen($description), $captureId)
+                    : sprintf('place look skipped (locked): place=%s capture_id=%d', $key, $captureId));
+            }
         } catch (\Throwable $error) {
-            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'place look not stored: ' . get_class($error));
+            if (class_exists(\Synth\Lib\Logger::class)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'place look not stored: ' . get_class($error));
+            }
         }
     }
 
     /** Stores the described appearance of an NPC in a playthrough unless its look is locked; false when locked. */
     public static function recordNpc(int $npcId, string $playthroughId, string $name, string $description, string $worn, int $captureId): bool
     {
-        return VisionLook::describe('npc', (string) $npcId, $playthroughId, $name, self::clean(mb_substr($description, 0, self::MAX_TEXT_CHARS)),
+        $playthroughId = trim($playthroughId);
+        $cleanDescription = self::clean(mb_substr($description, 0, self::MAX_TEXT_CHARS));
+        if ($npcId < 1 || self::isUnseenResponse($cleanDescription)) {
+            return false;
+        }
+        $stored = VisionLook::describe('npc', (string) $npcId, $playthroughId, trim($name), $cleanDescription,
             self::clean(mb_substr($worn, 0, self::MAX_WORN_CHARS)), $captureId);
+        if (class_exists(\Synth\Lib\Logger::class)) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'pipvision', $stored
+                ? sprintf('npc look stored: npc_id=%d playthrough=%s chars=%d capture_id=%d', $npcId, $playthroughId, mb_strlen($cleanDescription), $captureId)
+                : sprintf('npc look skipped (locked): npc_id=%d playthrough=%s capture_id=%d', $npcId, $playthroughId, $captureId));
+        }
+
+        return $stored;
+    }
+
+    /**
+     * Reads the active stored look of a place (authored text wins over described text), or null when none exists.
+     *
+     * @return array{key: string, name: string, text: string, is_authored: bool}|null
+     */
+    public static function placeLook(string $worldspace, string $location, int $maxChars = 1024): ?array
+    {
+        $placeKey = self::placeKey($worldspace, $location);
+        if ($placeKey === '') {
+            return null;
+        }
+        try {
+            $rows = VisionLook::forPrompt($placeKey, null, '');
+        } catch (\Throwable $error) {
+            if (class_exists(\Synth\Lib\Logger::class)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'place look not read: ' . get_class($error));
+            }
+
+            return null;
+        }
+        foreach ($rows as $row) {
+            if (($row['subject_kind'] ?? '') !== 'location') {
+                continue;
+            }
+            $text = mb_substr(trim((string) ($row['text'] ?? '')), 0, max(1, $maxChars));
+            if ($text === '') {
+                continue;
+            }
+            $authored = $row['is_authored'] ?? false;
+
+            return [
+                'key' => $placeKey,
+                'name' => mb_substr(trim((string) ($row['subject_name'] ?? $location)), 0, 120),
+                'text' => $text,
+                'is_authored' => $authored === true || $authored === 't' || $authored === 1 || $authored === '1',
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Reads the active stored look of an NPC in a playthrough (authored text wins over described text), or null.
+     *
+     * @return array{npc_id: int, name: string, text: string, worn: string, is_authored: bool}|null
+     */
+    public static function npcLook(int $npcId, string $playthroughId, int $maxChars = 1024): ?array
+    {
+        if ($npcId < 1) {
+            return null;
+        }
+        $playthroughId = trim($playthroughId);
+        try {
+            $rows = VisionLook::forPrompt('', (string) $npcId, $playthroughId);
+        } catch (\Throwable $error) {
+            if (class_exists(\Synth\Lib\Logger::class)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'npc look not read: ' . get_class($error));
+            }
+
+            return null;
+        }
+        foreach ($rows as $row) {
+            if (($row['subject_kind'] ?? '') !== 'npc') {
+                continue;
+            }
+            $text = mb_substr(trim((string) ($row['text'] ?? '')), 0, max(1, $maxChars));
+            if ($text === '') {
+                continue;
+            }
+            $authored = $row['is_authored'] ?? false;
+
+            return [
+                'npc_id' => $npcId,
+                'name' => mb_substr(trim((string) ($row['subject_name'] ?? '')), 0, 120),
+                'text' => $text,
+                'worn' => trim((string) ($row['worn'] ?? '')),
+                'is_authored' => $authored === true || $authored === 't' || $authored === 1 || $authored === '1',
+            ];
+        }
+
+        return null;
     }
 
     /** Makes a capture's description the authored, locked look of its place. @throws InvalidArgumentException without a place or text. */
@@ -324,15 +447,42 @@ final class VisionLooks
     /**
      * The prompt lines for the place's look and the speaking NPC's look; '' when neither has text. Never throws.
      *
+     * Prefers an explicit $speakerNpcId, then the turn's bound core_npc row, then exact actor identity, and falls back
+     * to case-insensitive name lookup so duplicate display names (e.g. Settler) still read the exact stored NPC look.
+     *
      * @param array<string, mixed> $world the turn's world payload (worldspace, location)
+     * @param array<string, mixed>|null $speakerIdentity optional v2 actor identity {form_id, origin_plugin, playthrough_id}
      */
-    public static function promptSection(array $world, string $speakerName, string $playthroughId, int $maxChars): string
-    {
+    public static function promptSection(
+        array $world,
+        string $speakerName,
+        string $playthroughId,
+        int $maxChars,
+        ?int $speakerNpcId = null,
+        ?array $speakerIdentity = null
+    ): string {
         $placeKey = self::placeKey((string) ($world['worldspace'] ?? ''), (string) ($world['location'] ?? ''));
+        $playthroughId = trim($playthroughId);
+        if ($playthroughId === '' && is_array($speakerIdentity) && is_string($speakerIdentity['playthrough_id'] ?? null)) {
+            $playthroughId = trim($speakerIdentity['playthrough_id']);
+        }
+        if ($playthroughId === '' && class_exists(\Synth\Bootstrap::class)) {
+            $playerIdentity = \Synth\Bootstrap::config('SYNTH_PLAYER_IDENTITY');
+            if (is_array($playerIdentity) && is_string($playerIdentity['playthrough_id'] ?? null)) {
+                $playthroughId = trim($playerIdentity['playthrough_id']);
+            }
+        }
         try {
-            $npc = $speakerName === '' ? null : \Synth\Core\DbManager\Dao\NpcDao::current()->rowByNameIgnoreCase($speakerName);
-            $rows = VisionLook::forPrompt($placeKey, $npc === null ? null : (string) $npc['id'], $playthroughId);
+            $npcKey = self::resolveSpeakerNpcKey($speakerName, $speakerNpcId, $speakerIdentity);
+            if ($placeKey === '' && $npcKey === null) {
+                return '';
+            }
+            $rows = VisionLook::forPrompt($placeKey, $npcKey, $playthroughId);
         } catch (\Throwable $error) {
+            if (class_exists(\Synth\Lib\Logger::class)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'prompt looks not read: ' . get_class($error));
+            }
+
             return '';
         }
         $lines = [];
@@ -358,6 +508,53 @@ final class VisionLooks
 
         return "\n# KEPT LOOKS\n" . $body . "\nA look describes how a place or person appeared when PipVision saw them. "
             . 'Current observed equipment supersedes any clothing or gear named in a look.';
+    }
+
+    /**
+     * Resolves the exact core_npc.id string for the speaking NPC, avoiding ambiguous display-name collisions.
+     *
+     * @param array<string, mixed>|null $speakerIdentity
+     */
+    private static function resolveSpeakerNpcKey(string $speakerName, ?int $speakerNpcId, ?array $speakerIdentity): ?string
+    {
+        if ($speakerNpcId !== null && $speakerNpcId > 0) {
+            return (string) $speakerNpcId;
+        }
+        $trimmedName = trim($speakerName);
+        if (class_exists(\Synth\Bootstrap::class)) {
+            $currentNpc = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA');
+            if (is_array($currentNpc) && isset($currentNpc['id']) && is_numeric($currentNpc['id']) && (int) $currentNpc['id'] > 0) {
+                $boundName = trim((string) ($currentNpc['npc_name'] ?? ''));
+                if ($trimmedName === '' || $boundName === '' || strcasecmp($boundName, $trimmedName) === 0) {
+                    return (string) (int) $currentNpc['id'];
+                }
+            }
+            if ($speakerIdentity === null) {
+                $targetIdentity = \Synth\Bootstrap::config('SYNTH_INPUT_TARGET_IDENTITY');
+                if (is_array($targetIdentity)) {
+                    $speakerIdentity = $targetIdentity;
+                }
+            }
+        }
+        if (is_array($speakerIdentity) && !empty($speakerIdentity['form_id']) && !empty($speakerIdentity['origin_plugin'])
+            && !empty($speakerIdentity['playthrough_id']) && function_exists('synth_protocol_actor_identity_id')) {
+            $db = class_exists(\Synth\Bootstrap::class) ? (\Synth\Bootstrap::db() ?? null) : null;
+            if (is_object($db)) {
+                $identityId = synth_protocol_actor_identity_id($db, $speakerIdentity);
+                if ($identityId > 0) {
+                    $npc = \Synth\Core\DbManager\Dao\NpcDao::current($db)->rowByActorIdentity($identityId);
+                    if (is_array($npc) && isset($npc['id']) && is_numeric($npc['id']) && (int) $npc['id'] > 0) {
+                        return (string) (int) $npc['id'];
+                    }
+                }
+            }
+        }
+        if ($trimmedName === '') {
+            return null;
+        }
+        $npc = \Synth\Core\DbManager\Dao\NpcDao::current()->rowByNameIgnoreCase($trimmedName);
+
+        return is_array($npc) && isset($npc['id']) ? (string) $npc['id'] : null;
     }
 
     private static function clean(string $text): string

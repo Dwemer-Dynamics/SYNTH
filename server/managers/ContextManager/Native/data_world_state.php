@@ -925,6 +925,316 @@ function synthDescribeConditionStat(string $kind, float $cur, float $max): strin
     return "Spent";
 }
 
+function synthCleanSceneObservationName($text, int $limit = 80): string
+{
+    if (!is_string($text) || !mb_check_encoding($text, 'UTF-8')) {
+        return '';
+    }
+    $line = preg_replace(['/\p{Cf}+/u', '/[\s\p{Z}\p{Cc}]+/u'], ['', ' '], $text);
+    if (!is_string($line)) {
+        return '';
+    }
+    $clean = trim(mb_substr(trim($line), 0, max(1, $limit), 'UTF-8'));
+
+    return $clean;
+}
+
+/**
+ * Finds one actor row in v2 actor_states by exact identity (form_id, origin_plugin, playthrough_id),
+ * falling back to display_name when the identity has no form_id.
+ *
+ * @param list<array<string, mixed>> $actorStates
+ * @param array<string, mixed> $identity
+ * @return array<string, mixed>|null
+ */
+function synthMatchActorState(array $actorStates, array $identity, string $fallbackName = ''): ?array
+{
+    $wantForm = strtoupper(trim((string) ($identity['form_id'] ?? '')));
+    $wantPlugin = strtolower(trim((string) ($identity['origin_plugin'] ?? '')));
+    $wantPlaythrough = trim((string) ($identity['playthrough_id'] ?? ''));
+    $wantName = mb_strtolower(trim((string) ($identity['display_name'] ?? $fallbackName)), 'UTF-8');
+
+    foreach (array_slice($actorStates, 0, 16) as $state) {
+        if (!is_array($state) || !is_array($state['actor'] ?? null)) {
+            continue;
+        }
+        $actor = $state['actor'];
+        if ($wantForm !== '' && $wantPlugin !== '') {
+            $form = strtoupper(trim((string) ($actor['form_id'] ?? '')));
+            $plugin = strtolower(trim((string) ($actor['origin_plugin'] ?? '')));
+            $playthrough = trim((string) ($actor['playthrough_id'] ?? ''));
+            if ($form === $wantForm && $plugin === $wantPlugin
+                && ($wantPlaythrough === '' || $playthrough === '' || $playthrough === $wantPlaythrough)) {
+                return $state;
+            }
+        } elseif ($wantName !== '') {
+            $name = mb_strtolower(trim((string) ($actor['display_name'] ?? '')), 'UTF-8');
+            if ($name !== '' && $name === $wantName) {
+                return $state;
+            }
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Words what an actor is physically doing from a live v2 actor_state (CHIM 4 SceneObservation::activityText parity),
+ * adapted for Fallout 4 (Power Armor, conversation_held restraint distinction, furniture, posture, sneaking, combat).
+ *
+ * @param array<string, mixed> $state
+ */
+function synthDescribeLiveActorActivity(array $state, bool $secondPerson = true): string
+{
+    $parts = [];
+    $lifeState = strtolower(trim((string) ($state['life_state'] ?? '')));
+    $alive = ($state['alive'] ?? true) !== false;
+    $conversationHeld = ($state['conversation_held'] ?? false) === true;
+    $waitHeld = ($state['wait_held'] ?? false) === true;
+
+    if (!$alive || $lifeState === 'dead' || $lifeState === 'dying') {
+        $parts[] = $secondPerson ? 'You are dead.' : 'dead';
+    } elseif ($lifeState === 'unconscious' || ($state['unconscious'] ?? false) === true) {
+        $parts[] = $secondPerson ? 'You are unconscious.' : 'unconscious';
+    } elseif ($lifeState === 'bleedout' || $lifeState === 'essential_down' || ($state['bleeding_out'] ?? false) === true) {
+        $parts[] = $secondPerson ? 'You are down on the ground, badly hurt.' : 'down on the ground, badly hurt';
+    } elseif (($lifeState === 'restrained' || ($state['restrained'] ?? false) === true) && !$conversationHeld && !$waitHeld) {
+        $parts[] = $secondPerson ? 'You are restrained and cannot move freely.' : 'restrained';
+    }
+
+    $furniture = synthCleanSceneObservationName($state['furniture'] ?? ($state['furniture_name'] ?? null), 80);
+    $posture = strtolower(trim((string) ($state['posture'] ?? '')));
+    if ($posture === 'sleeping') {
+        if ($secondPerson) {
+            $parts[] = $furniture === '' ? 'You are asleep.' : "You are asleep ({$furniture}).";
+        } else {
+            $parts[] = $furniture === '' ? 'asleep' : "asleep ({$furniture})";
+        }
+    } elseif ($posture === 'sitting') {
+        if ($secondPerson) {
+            $parts[] = $furniture === '' ? 'You are sitting.' : "You are sitting ({$furniture}).";
+        } else {
+            $parts[] = $furniture === '' ? 'sitting' : "sitting ({$furniture})";
+        }
+    } elseif ($furniture !== '') {
+        $parts[] = $secondPerson ? "You are using this: {$furniture}." : "using {$furniture}";
+    }
+
+    if (($state['in_power_armor'] ?? false) === true) {
+        $parts[] = $secondPerson ? 'You are wearing Power Armor.' : 'in Power Armor';
+    }
+    if (($state['sneaking'] ?? false) === true) {
+        $parts[] = $secondPerson ? 'You are sneaking.' : 'sneaking';
+    }
+    $combatTargetName = '';
+    if (is_array($state['combat_target'] ?? null) && ($state['combat_target']['observation'] ?? '') === 'identified') {
+        $combatTargetName = synthCleanSceneObservationName(
+            $state['combat_target']['actor']['display_name'] ?? ($state['combat_target']['display_name'] ?? null),
+            80
+        );
+    } elseif (is_string($state['combat_target'] ?? null)) {
+        $combatTargetName = synthCleanSceneObservationName($state['combat_target'], 80);
+    }
+    if (($state['in_combat'] ?? false) === true) {
+        if ($secondPerson) {
+            $parts[] = $combatTargetName === '' ? 'You are in combat.' : "You are in combat with {$combatTargetName}.";
+        } else {
+            $parts[] = $combatTargetName === '' ? 'in combat' : "in combat with {$combatTargetName}";
+        }
+    } elseif (($state['hostile_to_player'] ?? false) === true && !$secondPerson) {
+        $parts[] = 'hostile to the player';
+    }
+    if (($state['weapon_drawn'] ?? false) === true) {
+        $parts[] = $secondPerson ? 'Your weapon is drawn and ready.' : 'weapon drawn';
+    }
+    if (($state['sprinting'] ?? false) === true) {
+        $parts[] = $secondPerson ? 'You are sprinting.' : 'sprinting';
+    }
+    if (($state['in_scene'] ?? false) === true || ($state['busy'] ?? false) === true) {
+        $parts[] = $secondPerson ? 'You are in the middle of a staged scene with others.' : 'busy in a scene';
+    }
+
+    return $secondPerson ? implode(' ', $parts) : implode(', ', $parts);
+}
+
+/**
+ * Qualitative condition lines from a live v2 actor_state (health/AP availability + actor_condition),
+ * mirroring synthBuildCurrentConditionLinesFromMetadata() for native v2 turns.
+ *
+ * @param array<string, mixed> $state
+ * @return list<string>
+ */
+function synthDescribeLiveActorCondition(array $state): array
+{
+    $lines = [];
+    if (($state['health_percent_available'] ?? false) === true && is_numeric($state['health_percent'] ?? null)) {
+        $health = synthDescribeConditionStat('health', (float) $state['health_percent'], 100.0);
+        if ($health !== 'Unknown') {
+            $lines[] = "- Health: {$health}";
+        }
+    }
+    if (($state['action_points_percent_available'] ?? false) === true && is_numeric($state['action_points_percent'] ?? null)) {
+        $ap = synthDescribeConditionStat('action_points', (float) $state['action_points_percent'], 100.0);
+        if ($ap !== 'Unknown') {
+            $lines[] = "- Action Points: {$ap}";
+        }
+    }
+    $condition = is_array($state['actor_condition'] ?? null) ? $state['actor_condition'] : null;
+    if ($condition !== null && ($condition['observation'] ?? '') === 'observed') {
+        $rad = $condition['radiation_percent'] ?? null;
+        if (is_numeric($rad) && (float) $rad >= 10.0) {
+            $lines[] = '- Radiation: ' . (int) round((float) $rad) . '% irradiated';
+        }
+        $crippled = array_values(array_filter(
+            is_array($condition['crippled_limbs'] ?? null) ? $condition['crippled_limbs'] : [],
+            static fn ($limb): bool => is_string($limb) && trim($limb) !== ''
+        ));
+        if ($crippled !== []) {
+            $labels = array_map(static fn (string $limb): string => str_replace('_', ' ', strtolower(trim($limb))), array_slice($crippled, 0, 6));
+            $lines[] = '- Crippled limbs: ' . implode(', ', $labels);
+        }
+        $addictions = [];
+        foreach (array_slice(is_array($condition['addictions'] ?? null) ? $condition['addictions'] : [], 0, 4) as $entry) {
+            $name = synthCleanSceneObservationName(is_array($entry) ? ($entry['display_name'] ?? ($entry['name'] ?? null)) : $entry, 60);
+            if ($name !== '') {
+                $addictions[] = $name;
+            }
+        }
+        if ($addictions !== []) {
+            $lines[] = '- Addictions: ' . implode(', ', $addictions);
+        }
+    }
+
+    return array_slice($lines, 0, 6);
+}
+
+/**
+ * Builds compact, zero-jitter live scene observation blocks from v2 actor_states:
+ * - speaker_activity: CHIM 4-style second-person physical activity sentences for the speaker's <activity> block
+ * - speaker_condition: qualitative condition lines for the speaker's <condition> block
+ * - scene_observation: <scene_observation> block with live player state + notable nearby actor marks (capped at 1200 chars)
+ *
+ * @param list<array<string, mixed>> $actorStates
+ * @param array<string, mixed> $playerIdentity
+ * @param array<string, mixed> $targetIdentity
+ * @return array{speaker_activity: string, speaker_condition: list<string>, scene_observation: string}
+ */
+function synthBuildLiveSceneObservation(
+    array $actorStates,
+    array $playerIdentity,
+    array $targetIdentity,
+    bool $spectating = false,
+    bool $isNarrator = false
+): array {
+    $empty = ['speaker_activity' => '', 'speaker_condition' => [], 'scene_observation' => ''];
+    if ($actorStates === []) {
+        return $empty;
+    }
+
+    $speakerActivity = '';
+    $speakerCondition = [];
+    $speakerState = !$isNarrator ? synthMatchActorState($actorStates, $targetIdentity) : null;
+    if ($speakerState !== null) {
+        $speakerActivity = synthDescribeLiveActorActivity($speakerState, true);
+        $speakerCondition = synthDescribeLiveActorCondition($speakerState);
+    }
+
+    $sceneLines = [];
+    if (!$spectating) {
+        $playerState = synthMatchActorState($actorStates, $playerIdentity);
+        if ($playerState !== null) {
+            $playerName = synthCleanSceneObservationName(
+                $playerIdentity['display_name'] ?? ($playerState['actor']['display_name'] ?? 'The player'),
+                80
+            );
+            if ($playerName === '') {
+                $playerName = 'The player';
+            }
+            $sex = strtolower(trim((string) ($playerState['sex'] ?? '')));
+            $race = synthCleanSceneObservationName($playerState['race'] ?? null, 40);
+            $identityBits = trim((in_array($sex, ['male', 'female'], true) ? $sex : '') . ' ' . $race);
+            $playerActivity = synthDescribeLiveActorActivity($playerState, false);
+            $playerCues = [];
+            if ($playerActivity !== '') {
+                $playerCues[] = $playerActivity;
+            }
+            if (($playerState['health_percent_available'] ?? false) === true && is_numeric($playerState['health_percent'] ?? null)) {
+                $hp = (float) $playerState['health_percent'];
+                if ($hp < 75.0) {
+                    $playerCues[] = strtolower(synthDescribeConditionStat('health', $hp, 100.0));
+                }
+            }
+            $pCond = is_array($playerState['actor_condition'] ?? null) ? $playerState['actor_condition'] : null;
+            if ($pCond !== null && ($pCond['observation'] ?? '') === 'observed') {
+                if (is_numeric($pCond['radiation_percent'] ?? null) && (float) $pCond['radiation_percent'] >= 20.0) {
+                    $playerCues[] = (int) round((float) $pCond['radiation_percent']) . '% irradiated';
+                }
+                $pCrippled = array_values(array_filter(
+                    is_array($pCond['crippled_limbs'] ?? null) ? $pCond['crippled_limbs'] : [],
+                    static fn ($limb): bool => is_string($limb) && trim($limb) !== ''
+                ));
+                if ($pCrippled !== []) {
+                    $playerCues[] = 'crippled ' . implode(', ', array_map(
+                        static fn (string $limb): string => str_replace('_', ' ', strtolower(trim($limb))),
+                        array_slice($pCrippled, 0, 3)
+                    ));
+                }
+            }
+            if ($identityBits !== '' || $playerCues !== []) {
+                $line = '- ' . $playerName . ($identityBits !== '' ? " ({$identityBits})" : '');
+                if ($playerCues !== []) {
+                    $line .= ': ' . implode('; ', $playerCues);
+                }
+                $sceneLines[] = $line;
+            }
+        }
+    }
+
+    $playerForm = strtoupper(trim((string) ($playerIdentity['form_id'] ?? '0x00000014')));
+    $targetForm = strtoupper(trim((string) ($targetIdentity['form_id'] ?? '')));
+    $targetPlugin = strtolower(trim((string) ($targetIdentity['origin_plugin'] ?? '')));
+    $nearbyAdded = 0;
+    foreach (array_slice($actorStates, 0, 16) as $state) {
+        if ($nearbyAdded >= 8 || !is_array($state) || !is_array($state['actor'] ?? null)) {
+            continue;
+        }
+        $actor = $state['actor'];
+        $form = strtoupper(trim((string) ($actor['form_id'] ?? '')));
+        $plugin = strtolower(trim((string) ($actor['origin_plugin'] ?? '')));
+        if ($form === '' || $form === '0X00000014' || $form === $playerForm) {
+            continue;
+        }
+        if (!$isNarrator && $targetForm !== '' && $form === $targetForm && ($targetPlugin === '' || $plugin === $targetPlugin)) {
+            continue;
+        }
+        $marks = synthDescribeLiveActorActivity($state, false);
+        if ($marks === '') {
+            continue;
+        }
+        $name = synthCleanSceneObservationName($actor['display_name'] ?? null, 80);
+        if ($name === '') {
+            continue;
+        }
+        $sceneLines[] = "- {$name}: {$marks}";
+        $nearbyAdded++;
+    }
+
+    $sceneObservation = '';
+    if ($sceneLines !== []) {
+        $body = htmlspecialchars(implode("\n", $sceneLines), ENT_QUOTES | ENT_XML1, 'UTF-8');
+        if (mb_strlen($body, 'UTF-8') > 1200) {
+            $body = rtrim(mb_substr($body, 0, 1199, 'UTF-8')) . '…';
+        }
+        $sceneObservation = "<scene_observation>\n" . $body . "\n</scene_observation>";
+    }
+
+    return [
+        'speaker_activity' => $speakerActivity,
+        'speaker_condition' => $speakerCondition,
+        'scene_observation' => $sceneObservation,
+    ];
+}
+
 function synthBuildCurrentConditionLinesFromMetadata($stats, array $metadata = [])
 {
     $lines = [];

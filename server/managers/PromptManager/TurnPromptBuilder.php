@@ -24,12 +24,10 @@ final class TurnPromptBuilder
         $spectating = \Synth\Managers\ContextManager\Spectator::npcTurn();
         $dynamicBiography = buildDynamicBiography(\Synth\Bootstrap::snapshot());
         $worldPrompt = buildWorldPrompt($gameRequest[2] ?? 0);
+        $rawWorldPayload = function_exists('synthLatestWorldContextPayload')
+            ? (synthLatestWorldContextPayload() ?: [])
+            : [];
         require_once($path . 'managers/VisualContext/Native/visual_context.php');
-        $visualContextPrompt = synthBuildVisualContextPrompt(
-            function_exists('synthLatestWorldContextPayload')
-                ? (synthLatestWorldContextPayload() ?: [])
-                : []
-        );
 
         $playerBioSection = "";
         try {
@@ -235,6 +233,36 @@ final class TurnPromptBuilder
         $turnWorldState = is_array(\Synth\Bootstrap::config('SYNTH_TURN_WORLD_STATE') ?? null)
             ? \Synth\Bootstrap::config('SYNTH_TURN_WORLD_STATE')
             : [];
+        $effectiveWorldPayload = self::mergeWorldPayload(
+            $rawWorldPayload,
+            is_array($audienceSnapshot['world'] ?? null) ? $audienceSnapshot['world'] : [],
+            $turnWorldState
+        );
+        $worldPrompt = self::enrichWorldPrompt($worldPrompt, $effectiveWorldPayload, $audienceSnapshot);
+
+        $visualContextPrompt = synthBuildVisualContextPrompt($effectiveWorldPayload);
+        if ($visualContextPrompt === '') {
+            $visualMaxChars = function_exists('synthGetGeneralSettingInt')
+                ? max(200, min(synthGetGeneralSettingInt('VISUAL_CONTEXT_PROMPT_MAX_CHARS', 1800), 12000))
+                : 1800;
+            $speakerNameForLooks = trim(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
+            $playthroughForLooks = trim(strval($playerIdentity['playthrough_id'] ?? ($targetIdentity['playthrough_id'] ?? '')));
+            $currentNpcRow = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA');
+            $speakerNpcIdForLooks = is_array($currentNpcRow) && isset($currentNpcRow['id']) && is_numeric($currentNpcRow['id'])
+                ? (int) $currentNpcRow['id']
+                : null;
+            $looksFallback = \Synth\Managers\VisualContext\VisionLooks::promptSection(
+                $effectiveWorldPayload,
+                $speakerNameForLooks,
+                $playthroughForLooks,
+                $visualMaxChars,
+                $speakerNpcIdForLooks,
+                $targetIdentity !== [] ? $targetIdentity : null
+            );
+            if ($looksFallback !== '') {
+                $visualContextPrompt = "<visual_context>{$looksFallback}\n</visual_context>";
+            }
+        }
         if ($turnWorldState !== [] && $observed('world_state')) {
             $encodedWorldState = json_encode(
                 $turnWorldState,
@@ -352,6 +380,36 @@ final class TurnPromptBuilder
         // so messages[0] stays an invariant cacheable prefix across turns (CHIM 4 2-system-message parity).
         [$staticBiography, $volatileCharacterBlocks] = self::extractVolatileCharacterBlocks((string) $dynamicBiography);
 
+        // Enrich volatile live scene state from v2 actor_states (posture, furniture, sneaking, weapon drawn,
+        // Power Armor, combat, health/radiation/crippled limbs) without touching messages[0] static prefix.
+        $sceneObservationBlock = '';
+        if ($turnActorStates !== [] && function_exists('synthBuildLiveSceneObservation')) {
+            $isNarratorTurn = function_exists('synth_protocol_response_is_narrator')
+                && synth_protocol_response_is_narrator(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
+            $liveScene = synthBuildLiveSceneObservation(
+                $turnActorStates,
+                $playerIdentity,
+                $targetIdentity,
+                $spectating,
+                $isNarratorTurn
+            );
+            $allowActivity = !function_exists('synthPromptContextSectionEnabled')
+                || synthPromptContextSectionEnabled('enabled_appearance_subsections', 'current_activity');
+            $allowCondition = !function_exists('synthPromptContextSectionEnabled')
+                || synthPromptContextSectionEnabled('enabled_appearance_subsections', 'current_condition');
+            if ($allowActivity && $liveScene['speaker_activity'] !== '' && !str_contains($volatileCharacterBlocks, '<activity>')) {
+                $volatileCharacterBlocks .= "\n\n<activity>\n#Activity\n"
+                    . htmlspecialchars($liveScene['speaker_activity'], ENT_QUOTES | ENT_XML1, 'UTF-8')
+                    . "\n</activity>";
+            }
+            if ($allowCondition && $liveScene['speaker_condition'] !== [] && !str_contains($volatileCharacterBlocks, '<condition>')) {
+                $volatileCharacterBlocks .= "\n\n<condition>\n#Condition\n"
+                    . htmlspecialchars(implode("\n", $liveScene['speaker_condition']), ENT_QUOTES | ENT_XML1, 'UTF-8')
+                    . "\n</condition>";
+            }
+            $sceneObservationBlock = $liveScene['scene_observation'];
+        }
+
         $placeholders = [
             "{PLAYER_NAME}" => $spectating ? "" : "{PLAYER_NAME}",
             "#PLAYER_NAME#" => $spectating ? "" : \Synth\Bootstrap::config("PLAYER_NAME"),
@@ -366,8 +424,9 @@ final class TurnPromptBuilder
             "\n</character>" . $paralinguisticTagsPrompt . "\n";
 
         // Post-history role: system message: ALL VOLATILE LIVE CONTEXT (clock/world, dynamic activity/condition,
-        // private thoughts, visual context, knowledge, general instructions, actions, combat, nearby/equipment/states).
+        // live scene observation, private thoughts, visual context, knowledge, general instructions, actions, combat, nearby/equipment/states).
         $volatilePromptRaw = $volatileCharacterBlocks . $privateThoughtsBlock . $worldPrompt .
+            ($sceneObservationBlock !== '' ? "\n\n" . $sceneObservationBlock : '') .
             ($visualContextPrompt !== '' ? "\n\n" . $visualContextPrompt : '') . $knowledgeSection .
             "\n\n<general_instructions>\n" . \Synth\Bootstrap::config("COMMAND_PROMPT") .
             "\n</general_instructions>" . $actionsList . $combatSection . $nearbySections . $promptBottomInjections . "\n";
@@ -377,6 +436,7 @@ final class TurnPromptBuilder
             'character' => (\Synth\Bootstrap::config('SYNTH_PERS') ?? '') . ($staticBiography ?? '') . ($latestDiaryContext ?? '') . ($objectNpcGuidance ?? '') . ($characterBottomInjections ?? ''),
             'volatile_character' => ($volatileCharacterBlocks ?? '') . ($privateThoughtsBlock ?? ''),
             'world' => $worldPrompt ?? '',
+            'scene_observation' => $sceneObservationBlock,
             'visual_context' => $visualContextPrompt ?? '',
             'knowledge' => $knowledgeSection ?? '',
             'general_instructions' => \Synth\Bootstrap::config('COMMAND_PROMPT') ?? '',
@@ -462,6 +522,128 @@ final class TurnPromptBuilder
             is_string($static) ? $static : $dynamicBiography,
             $volatile === [] ? '' : "\n\n" . implode("\n\n", $volatile),
         ];
+    }
+
+    /**
+     * Merges live world fields from primary world payload, audience snapshot world and turn world state,
+     * keeping the first non-empty value for each key so location/cell/interior/weather are always available.
+     *
+     * @param array<string, mixed> $primary
+     * @param array<string, mixed> $snapshotWorld
+     * @param array<string, mixed> $turnWorld
+     * @return array<string, mixed>
+     */
+    public static function mergeWorldPayload(array $primary, array $snapshotWorld, array $turnWorld): array
+    {
+        $merged = $primary;
+        foreach ([$snapshotWorld, $turnWorld] as $source) {
+            foreach ($source as $key => $value) {
+                if (!array_key_exists($key, $merged) || $merged[$key] === '' || $merged[$key] === null) {
+                    $merged[$key] = $value;
+                }
+            }
+        }
+
+        return $merged;
+    }
+
+    /**
+     * Enriches the <world> block with live Fallout 4 setting details (indoors/outdoors, human-readable cell/sub-area,
+     * settlement context) without duplicating any tag already present or touching the static messages[0] prefix.
+     *
+     * @param array<string, mixed> $worldPayload
+     * @param array<string, mixed>|null $audienceSnapshot
+     */
+    public static function enrichWorldPrompt(string $worldPrompt, array $worldPayload, ?array $audienceSnapshot = null): string
+    {
+        $prompt = (string) $worldPrompt;
+        if (trim($prompt) === '' && $worldPayload !== []) {
+            $prompt = \Synth\Managers\WorldManager\WorldManager::fromPayload($worldPayload)->promptBlock();
+        }
+
+        $additions = [];
+        if (is_bool($worldPayload['interior'] ?? null)
+            && !str_contains($prompt, '<interior>')
+            && !str_contains($prompt, '<setting>')) {
+            $additions['setting'] = $worldPayload['interior'] ? 'indoors' : 'outdoors';
+        }
+
+        if (!str_contains($prompt, '<area>') && !str_contains($prompt, '<cell>')) {
+            $area = self::humanReadableAreaName($worldPayload);
+            if ($area !== '') {
+                $additions['area'] = $area;
+            }
+        }
+
+        if (!str_contains($prompt, '<settlement>') && is_array($audienceSnapshot)) {
+            $settlement = \Synth\Managers\WorldManager\SettlementContext::promptLine($audienceSnapshot);
+            if ($settlement !== '') {
+                $additions['settlement'] = $settlement;
+            }
+        }
+
+        if ($additions === []) {
+            return $prompt;
+        }
+
+        $extraLines = [];
+        foreach ($additions as $tag => $value) {
+            $extraLines[] = '  <' . $tag . '>' . htmlspecialchars(trim($value), ENT_QUOTES | ENT_XML1, 'UTF-8') . '</' . $tag . '>';
+        }
+        $extraBlock = implode("\n", $extraLines);
+
+        if (str_contains($prompt, '</world>')) {
+            return (string) preg_replace('/<\/world>/', $extraBlock . "\n</world>", $prompt, 1);
+        }
+
+        return "\n\n<world>\n" . $extraBlock . "\n</world>";
+    }
+
+    /**
+     * Extracts a clean human-readable sub-area/cell label when it adds information beyond location and worldspace,
+     * skipping internal Fallout 4 cell EditorIDs (e.g. Wilderness, SanctuaryExt02).
+     *
+     * @param array<string, mixed> $worldPayload
+     */
+    private static function humanReadableAreaName(array $worldPayload): string
+    {
+        $location = trim((string) ($worldPayload['location'] ?? ''));
+        $worldspace = trim((string) ($worldPayload['worldspace'] ?? ''));
+        $cell = trim((string) ($worldPayload['cell'] ?? ''));
+        if ($cell !== ''
+            && !\Synth\Managers\WorldManager\WorldManager::isUnknown($cell)
+            && strcasecmp($cell, $location) !== 0
+            && strcasecmp($cell, $worldspace) !== 0
+            && strcasecmp($cell, 'Wilderness') !== 0
+            && !self::looksLikeInternalCellId($cell)) {
+            return mb_substr($cell, 0, 120, 'UTF-8');
+        }
+
+        $ancestry = $worldPayload['location_ancestry']['chain'] ?? null;
+        if (is_array($ancestry)) {
+            foreach (array_slice($ancestry, 1, 3) as $entry) {
+                $parent = is_array($entry) ? trim((string) ($entry['display_name'] ?? '')) : '';
+                if ($parent !== ''
+                    && !\Synth\Managers\WorldManager\WorldManager::isUnknown($parent)
+                    && strcasecmp($parent, $location) !== 0
+                    && strcasecmp($parent, $worldspace) !== 0) {
+                    return mb_substr($parent, 0, 120, 'UTF-8');
+                }
+            }
+        }
+
+        return '';
+    }
+
+    /** True for single-token Fallout 4 EditorIDs like SanctuaryExt02 or CommonwealthExt. */
+    private static function looksLikeInternalCellId(string $cell): bool
+    {
+        if (str_contains($cell, ' ')) {
+            return false;
+        }
+
+        return preg_match('/(?:Ext|Int|Cell|World)[0-9]*$/i', $cell) === 1
+            || preg_match('/[a-z][A-Z]|[A-Za-z][0-9]{2,}$/', $cell) === 1;
     }
 
     // The system prompt's XML sections and prompt context options (formerly processor/misc.php).

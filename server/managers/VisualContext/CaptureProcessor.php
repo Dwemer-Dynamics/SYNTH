@@ -95,26 +95,33 @@ final class CaptureProcessor
         // uploaded for it is then referenced by nothing, so it is dropped again (a replay of this request answers the same).
         $placeDescribe = $request['interaction_mode'] === VisionLooks::PLACE_MODE;
         if ($placeDescribe) {
+            $placeKey = VisionLooks::placeKey((string) ($request['world']['worldspace'] ?? ''), (string) ($request['world']['location'] ?? ''));
             if (!VisionLooks::backgroundPlacesEnabled()) {
+                self::logInfo('background place_describe refused: VISION_BACKGROUND_PLACES is off (place=' . ($placeKey !== '' ? $placeKey : 'unnamed') . ')');
                 throw new \SynthVisualRequestException(409, 'place_vision_disabled', 'Background place looks are off.');
             }
             $skip = VisionLooks::placeSkipReason($request['world']['worldspace'], $request['world']['location'],
                 (string) $request['session_id']);
             if ($skip !== '') {
+                self::logInfo('background place_describe skipped: reason=' . $skip . ' place=' . ($placeKey !== '' ? $placeKey : 'unnamed'));
                 self::dropPlaceUpload($enginePath, $db, $request['media']);
                 return [200, true, ['code' => $skip]];
             }
         }
         // A background NPC look (npc_describe) follows the same rule for its subject.
+        // Note: npc_portrait / player_portrait (including isolated Afterglow renders) never enter this gate.
         $npcDescribe = $request['interaction_mode'] === VisionLooks::NPC_MODE;
         // A view picture (npc_view) shows what its subject sees, under its own cooldown and hourly limit.
         $npcView = $request['interaction_mode'] === NpcView::MODE;
         $lookNpc = null;
         if ($npcDescribe || $npcView) {
+            $subjectLabel = trim((string) ($request['subject']['display_name'] ?? $request['subject']['form_id'] ?? 'unknown'));
             if ($npcDescribe && !VisionLooks::backgroundNpcsEnabled()) {
+                self::logInfo('background npc_describe refused: VISION_BACKGROUND_NPCS is off (subject=' . $subjectLabel . ')');
                 throw new \SynthVisualRequestException(409, 'npc_vision_disabled', 'Background NPC looks are off.');
             }
             if ($npcView && !NpcView::enabled()) {
+                self::logInfo('background npc_view refused: NPC_VIEW_PICTURE_MODE is off (subject=' . $subjectLabel . ')');
                 throw new \SynthVisualRequestException(409, 'npc_view_disabled', 'NPC view pictures are off.');
             }
             $lookNpc = \Synth\Core\DbManager\Dao\NpcDao::current($db)
@@ -122,8 +129,9 @@ final class CaptureProcessor
             $skip = $npcView
                 ? NpcView::skipReason($lookNpc !== null, $request['subject'], (string) $request['session_id'], (int) $request['world']['game_time_ticks'])
                 : VisionLooks::npcSkipReason($lookNpc === null ? null : (int) $lookNpc['id'],
-                    (string) $request['subject']['playthrough_id'], (string) $request['session_id']);
+                    trim((string) $request['subject']['playthrough_id']), (string) $request['session_id']);
             if ($skip !== '') {
+                self::logInfo('background ' . $request['interaction_mode'] . ' skipped: reason=' . $skip . ' subject=' . $subjectLabel);
                 self::dropPlaceUpload($enginePath, $db, $request['media']);
                 return [200, true, ['code' => $skip]];
             }
@@ -254,6 +262,7 @@ final class CaptureProcessor
                         PlayerPortraitMeta::recordAutomatic($playthroughId, $recordId, (string) $portraitMedia['media_id']);
                     }
                 });
+            self::logInfo('portrait stored: mode=player_portrait perspective=' . $request['perspective'] . ' record_id=' . $recordId);
             \Logger::phaseEnd('itt', ['capture_id' => $request['capture_id'], 'record_id' => $recordId]);
             return [200, true, $extra];
         }
@@ -300,6 +309,7 @@ final class CaptureProcessor
                     throw new \RuntimeException('NPC portrait metadata update failed.');
                 }
             });
+            self::logInfo('portrait stored: mode=npc_portrait perspective=' . $request['perspective'] . ' actor=' . ($subjectName !== '' ? $subjectName : $actorIdentityId) . ' record_id=' . $recordId);
             \Logger::phaseEnd('itt', ['capture_id' => $request['capture_id'], 'record_id' => $recordId]);
             return [200, true, $extra];
         }
@@ -313,6 +323,8 @@ final class CaptureProcessor
         }
         if ($placeDescribe) {
             // The place alone: no subject, no people and no reaction afterwards.
+            $placeKey = VisionLooks::placeKey((string) $world['worldspace'], (string) $world['location']);
+            self::logInfo('background place_describe triggered: place=' . $placeKey . ' capture_id=' . $request['capture_id']);
             try {
                 $result = \Synth\Drivers\Llm\ModelSlot::during(\Synth\Drivers\Llm\ModelSlot::AMBIENT,
                     static fn () => VisionLooks::describe($media['path'], [
@@ -324,23 +336,31 @@ final class CaptureProcessor
                 synth_visual_validate_runtime($db, $request);
                 $extra = ['record_id' => $recordId, 'code' => 'model_busy'];
                 self::complete($request, $recordId, 200, true, $extra);
+                self::logInfo('background place_describe deferred: reason=model_busy place=' . $placeKey);
                 \Logger::phaseEnd('itt', $extra);
                 return [200, true, $extra];
             }
             synth_visual_validate_runtime($db, $request);
-            $description = $result['description'];
+            // Guard against UNSEEN responses (CHIM 4 BackgroundVision parity) so UNSEEN is never stored as a place look.
+            $unseen = VisionLooks::isUnseenResponse((string) ($result['description'] ?? ''));
+            $description = $unseen ? '' : $result['description'];
             $provider = $result['provider'];
             $model = $result['model'];
+            if ($unseen) {
+                self::logInfo('background place_describe skipped: reason=place_unseen place=' . $placeKey);
+            }
         } elseif ($npcDescribe || $npcView) {
             // The subject alone, through its own vision connector, with the gear the game saw it wear. No reaction afterwards.
             // A view picture is of what the subject sees, so it names no subject or gear.
             $name = $subjectName !== '' ? $subjectName : trim((string) $lookNpc['npc_name']);
+            self::logInfo('background ' . $request['interaction_mode'] . ' triggered: subject=' . $name . ' capture_id=' . $request['capture_id']);
             $context = $npcView ? null : \Synth\Core\DbManager\Dao\RuntimeContextDao::current($db)
                 ->payload($request['session_id'], $request['generation'], $request['context_sequence']);
             $worn = is_array($context) ? VisionLooks::worn($context, $subject) : '';
             try {
                 $vision = \Synth\Core\Entities\System\Profile::visionOverride(\Synth\Core\Entities\System\Profile::npcMetadata($lookNpc));
             } catch (\InvalidArgumentException $error) {
+                self::logInfo('background ' . $request['interaction_mode'] . ' refused: reason=no_vision_connector subject=' . $name);
                 throw new \SynthVisualRequestException(409, 'no_vision_connector', $error->getMessage());
             }
             try {
@@ -357,15 +377,19 @@ final class CaptureProcessor
                 synth_visual_validate_runtime($db, $request);
                 $extra = ['record_id' => $recordId, 'code' => 'model_busy'];
                 self::complete($request, $recordId, 200, true, $extra);
+                self::logInfo('background ' . $request['interaction_mode'] . ' deferred: reason=model_busy subject=' . $name);
                 \Logger::phaseEnd('itt', $extra);
                 return [200, true, $extra];
             }
             synth_visual_validate_runtime($db, $request);
             // Not in the picture after all: the call still counts toward the limits, and no look is written.
-            $unseen = strcasecmp(trim((string) $result['description'], " .\t\n"), 'UNSEEN') === 0;
+            $unseen = VisionLooks::isUnseenResponse((string) ($result['description'] ?? ''));
             $description = $unseen ? '' : $result['description'];
             $provider = $result['provider'];
             $model = $result['model'];
+            if ($unseen) {
+                self::logInfo('background ' . $request['interaction_mode'] . ' skipped: reason=' . ($npcView ? 'view_unseen' : 'npc_unseen') . ' subject=' . $name);
+            }
         } elseif (in_array($request['interaction_mode'], ['describe', \Synth\Managers\ActionsManager\UsePipVision::MODE], true)) {
             $connectorMetadata = [
                 'worldspace' => $world['worldspace'],
@@ -410,6 +434,8 @@ final class CaptureProcessor
         $extra = ['record_id' => $recordId];
         if ($description !== '') {
             $extra += ['description' => $description, 'provider' => $provider, 'model' => $model];
+        } elseif ($placeDescribe) {
+            $extra['code'] = 'place_unseen';
         } elseif ($npcDescribe || $npcView) {
             $extra['code'] = $npcView ? 'view_unseen' : 'npc_unseen';
         }
@@ -424,7 +450,7 @@ final class CaptureProcessor
         if ($npcDescribe) {
             if ($description !== '') {
                 try {
-                    VisionLooks::recordNpc((int) $lookNpc['id'], (string) $subject['playthrough_id'], $name, $description, $worn, $recordId);
+                    VisionLooks::recordNpc((int) $lookNpc['id'], trim((string) $subject['playthrough_id']), $name, $description, $worn, $recordId);
                 } catch (\Throwable $error) {
                     // The capture and its description are stored; only the look is missing.
                     \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'NPC look not written: ' . get_class($error));
@@ -556,5 +582,18 @@ final class CaptureProcessor
             'extra' => $extra,
         ];
         synthVisualContextCompleteOwned($request, $recordId, $fields, $persistPortrait);
+    }
+
+    /** Concise operational diagnostics for background vision and portrait captures; never throws. */
+    private static function logInfo(string $message): void
+    {
+        try {
+            if (class_exists(\Logger::class)) {
+                \Logger::info('[pipvision] ' . $message);
+            } elseif (class_exists(\Synth\Lib\Logger::class)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'pipvision', $message);
+            }
+        } catch (\Throwable) {
+        }
     }
 }
