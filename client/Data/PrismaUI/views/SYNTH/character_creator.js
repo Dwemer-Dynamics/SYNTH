@@ -958,8 +958,10 @@ function createCharacterCreator(byId, send, back) {
             } catch (error) {
                 if (root.isConnected) {
                     try { await load(); } catch {}
+                    report(error);
+                    status.scrollIntoView({block: 'nearest'});
                 }
-                throw error;
+                return;
             }
             saved = result;
             for (let i = 0; i < 4 && !saved.confirmed && root.isConnected; i++) {
@@ -970,9 +972,7 @@ function createCharacterCreator(byId, send, back) {
             status.textContent = (saved.confirmed ? 'Character is in your game.' : 'Spawn not confirmed. Press Retry Spawn.') +
                 (result.complete ? '' : ' Some placement steps could not be verified.') +
                 (result.background_unsupported && result.background_note ? ' ' + result.background_note : '');
-            if (!saved.confirmed || !result.complete || result.background_unsupported) {
-                status.scrollIntoView({block: 'nearest'});
-            }
+            status.scrollIntoView({block: 'nearest'});
         }
         const save = button('Save', () => run(saveDraft));
         const spawn = button('Spawn Character', () => run(spawnSaved));
