@@ -467,6 +467,7 @@ public:
             if (dubs_.enabled()) speech_.prepare_dubs();
         }
         portraits_.enable(variant == core::RuntimeVariant::flat && configuration_.behavior.auto_portraits);
+        conversation_holds_.set_post_speech_release(std::chrono::seconds{configuration_.audio.head_tracking_release_seconds});
         dialogue_.route_object_npcs({
             [this](const core::RuntimeSnapshot& snapshot, bool* is_private) {
                 return object_npcs_.aimed(snapshot, is_private);
@@ -2590,6 +2591,10 @@ public:
     [[nodiscard]] bool connection_ready() const noexcept { return client_.ready() && !terminal_.load(std::memory_order_acquire); }
     [[nodiscard]] bool halting() const noexcept {
         return halting_.load(std::memory_order_acquire);
+    }
+
+    void set_post_speech_release(std::chrono::seconds duration) {
+        conversation_holds_.set_post_speech_release(duration);
     }
 
     void pump(std::uint64_t generation, runtime::IFalloutRuntime& runtime) {

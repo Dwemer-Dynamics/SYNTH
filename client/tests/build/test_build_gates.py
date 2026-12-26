@@ -1742,12 +1742,22 @@ class WaitPackageGates(unittest.TestCase):
                           'voice_target_.reset()', 'external_owner_.end("")'):
             self.assertIn(operation, cancellation)
 
-    def test_conversation_does_not_acquire_wait_package(self):
+    def test_conversation_holds_in_place_via_wait_package_without_explicit_wait_command(self):
         package = read('src/fallout/flat/flat_wait_package.hpp')
         speech = package.split('static void update_conversation(', 1)[1].split('static runtime::RuntimeActionResult apply(', 1)[0]
         self.assertNotIn('RuntimeActionName::wait_here', speech)
         self.assertNotIn('apply(*actor', speech)
-        self.assertIn('if(lease.conversational&&lease.actor)close(lease,', speech)
+        self.assertIn('slot->conversational=true', speech)
+        self.assertIn('capture_conversation_hold(', speech)
+        self.assertIn('close_conversational(', speech)
+        self.assertIn('SYNTH conversation hold: begin', speech)
+        self.assertIn('SYNTH conversation hold: release', package)
+        # Wire invariant: conversation_held only reports true when legacy restrained, and wait_observation
+        # does not misclassify an active conversational Wait hold as an untracked explicit Wait.
+        held_fn = package.split('static bool conversation_held(', 1)[1].split('static void update_conversation(', 1)[0]
+        self.assertIn('state.held()&&state.restrained', held_fn)
+        obs_fn = package.split('static std::optional<bool> wait_observation(', 1)[1].split('static bool conversation_actions_ready(', 1)[0]
+        self.assertIn('lease.conversational', obs_fn)
         cleanup=package.split('static void close(',1)[1].split('static void complete_command(',1)[0]
         self.assertIn('lease.waiting=false', cleanup)
         self.assertIn('job_->receipt.revoke_install()', cleanup)
@@ -1822,7 +1832,19 @@ class ConversationApproachGates(unittest.TestCase):
         self.assertLess(locks[1],queue.index('queue.front().serial != *front) return Pump::blocked;'))
         self.assertLess(queue.index('queue.front().serial != *front'),queue.index('queue.pop_front()'))
         modes=read('src/client/conversation_holds.hpp')
-        self.assertIn('entry.hold.approach_player=entry.hold.approach_player || approach_player',modes)
+        self.assertIn('entry.hold.approach_player = entry.hold.approach_player || approach_player',modes)
+        # CHIM 4 ConversationManners parity: routine conversation modes & chat/PTT holds stay in place
+        # (never setting approach_player=true for 0xB10 follow), with 45s reply hold, 10s post-speech release,
+        # and 1024u walk-away release.
+        mode_fn=modes.split('conversation_approach_mode(',1)[1].split('}',1)[0]
+        self.assertIn('return false;',mode_fn)
+        self.assertIn('REPLY_HOLD = std::chrono::seconds{45}',modes)
+        self.assertIn('POST_SPEECH_RELEASE = std::chrono::seconds{10}',modes)
+        self.assertIn('WALK_AWAY_DISTANCE = 1024.0',modes)
+        chat_fn=modes.split('void hold_for_chat(',1)[1].split('void hold_for_ptt(',1)[0]
+        ptt_fn=modes.split('void hold_for_ptt(',1)[1].split('void on_chat_closed(',1)[0]
+        self.assertNotIn('approach_player = true',chat_fn)
+        self.assertNotIn('approach_player = true',ptt_fn)
 
     def test_vm_timeout_does_not_drop_undrained_alias_ownership(self):
         source=read('src/fallout/flat/flat_conversation_approach.hpp')

@@ -211,7 +211,10 @@ public:
 
 private:
     // Player input only: registers the exact copied identity; the game thread applies the frame.
+    // CHIM 4 parity: normal conversation modes hold the NPC in place (approach_player=false);
+    // Narrator / Injection Log lines never hold an NPC.
     void hold_conversation_actor(const protocol_native::Identity& actor,core::CancellationToken cancellation,std::string_view mode) {
+        if (mode == "NARRATOR" || mode == "INJECTION_LOG") return;
         std::uint32_t form{};
         if (actor.form_id.size()!=10 || !actor.form_id.starts_with("0x")) return;
         const auto parsed=std::from_chars(actor.form_id.data()+2,actor.form_id.data()+actor.form_id.size(),form,16);

@@ -147,7 +147,7 @@ public:
         return !recovery_requested_ && !job_ && controller_.idle() && FlatWaitPackage::conversation_actions_ready();
     }
     static void update(std::span<const runtime::RuntimeConversationHold> holds,bool discard) {
-        FlatWaitPackage::update_conversation(holds,discard); // Drain older conversational restraints by their original ownership.
+        FlatWaitPackage::update_conversation(holds,discard); // CHIM 4 parity: hold conversation listeners in place via Wait.
         if (discard) {retire();return;}
         if (menu_mode_active() && !holds.empty()) return;
         std::vector<runtime::ConversationApproachCandidate> candidates;

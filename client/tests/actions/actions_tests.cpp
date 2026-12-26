@@ -100,9 +100,93 @@ int main() {
             runtime::ConversationApproachCandidate candidate{{{0x15,"Fallout4.esm","save-a"},turn.token(),true},
                 {0x14,"Fallout4.esm","save-a"},500,true,true,true,false,false};
             CHECK(candidate.eligible());
-            for (const auto* mode:{"STANDARD","WHISPER","CLOSE","SHOUT"}) CHECK(client::conversation_approach_mode(mode));
-            for (const auto* mode:{"NARRATOR","DIRECTOR","INJECTION_LOG","INJECTION_CHAT","CHEATMODE","","standard"})
+            // CHIM 4 ConversationManners parity: routine speech modes NEVER activate 0xB10 approach/follow.
+            for (const auto* mode:{"STANDARD","WHISPER","CLOSE","SHOUT","NARRATOR","DIRECTOR","INJECTION_LOG","INJECTION_CHAT","CHEATMODE","","standard"})
                 CHECK(!client::conversation_approach_mode(mode));
+            // CHIM 4 in-place ConversationHoldCandidate eligibility and live interrupt reasons.
+            {
+                runtime::ConversationHoldCandidate manners{512.0,true,false,true,false,false,true,true,true,false,false};
+                CHECK(manners.eligible() && manners.interrupt_reason()==nullptr);
+                auto edge=manners;edge.distance=1024.0;CHECK(edge.eligible());
+                auto left=manners;left.distance=1024.1;CHECK(!left.eligible() && std::string_view{left.interrupt_reason()}=="player_left");
+                auto nan_dist=manners;nan_dist.distance=std::numeric_limits<double>::quiet_NaN();
+                CHECK(!nan_dist.eligible() && std::string_view{nan_dist.interrupt_reason()}=="player_left");
+                auto other_cell=manners;other_cell.same_area=false;
+                CHECK(!other_cell.eligible() && std::string_view{other_cell.interrupt_reason()}=="player_left");
+                auto pcombat=manners;pcombat.player_in_combat=true;
+                CHECK(!pcombat.eligible() && std::string_view{pcombat.interrupt_reason()}=="combat");
+                auto acombat=manners;acombat.actor_in_combat=true;
+                CHECK(!acombat.eligible() && std::string_view{acombat.interrupt_reason()}=="combat");
+                auto hostile=manners;hostile.hostile=true;
+                CHECK(!hostile.eligible() && std::string_view{hostile.interrupt_reason()}=="combat");
+                for (int field=0;field<6;++field) {
+                    auto lost=manners;
+                    if (field==0) lost.player_available=false;
+                    if (field==1) lost.actor_available=false;
+                    if (field==2) lost.standing_normal=false;
+                    if (field==3) lost.calm_state=false;
+                    if (field==4) lost.in_scene=true;
+                    if (field==5) lost.talking_to_player=true;
+                    CHECK(!lost.eligible() && std::string_view{lost.interrupt_reason()}=="listener_lost");
+                }
+            }
+            // CHIM 4 ConversationHolds parity: in-place only (approach_player=false), 10s post-speech release,
+            // 45s reply hold cap, single-listener replacement, walk-away (>1024u), chat close, PTT cancel, combat, end_conversation.
+            {
+                client::ConversationHolds manners_holds;
+                const auto gen=session.token().generation();
+                const runtime::RuntimeActorIdentity marcy{0x0001A4DA,"Fallout4.esm","save-a"};
+                const runtime::RuntimeActorIdentity jun{0x0001A4DB,"Fallout4.esm","save-a"};
+                // hold_for_chat never sets approach_player=true and releases on chat_closed without sending.
+                manners_holds.hold_for_chat(marcy,turn.token(),now);
+                auto held=manners_holds.frame(false,gen,now);
+                CHECK(held.size()==1 && held[0].actor.form_id==marcy.form_id && !held[0].approach_player);
+                manners_holds.on_chat_closed(false,now+1s);
+                CHECK(manners_holds.frame(false,gen,now+1s).empty());
+                CHECK(manners_holds.last_release_reason()=="chat_closed");
+                // Switching listener releases the previous listener immediately (reason=new_listener).
+                manners_holds.hold_for_chat(marcy,turn.token(),now);
+                manners_holds.hold_for_chat(jun,turn.token(),now+1s);
+                held=manners_holds.frame(false,gen,now+1s);
+                CHECK(held.size()==1 && held[0].actor.form_id==jun.form_id && !held[0].approach_player);
+                CHECK(manners_holds.last_release_reason()=="new_listener");
+                // hold_for_ptt never sets approach_player=true and releases on cancel.
+                manners_holds.hold_for_ptt(marcy,turn.token(),now+2s);
+                held=manners_holds.frame(false,gen,now+2s);
+                CHECK(held.size()==1 && held[0].actor.form_id==marcy.form_id && !held[0].approach_player);
+                manners_holds.on_ptt_ended(false,now+3s);
+                CHECK(manners_holds.frame(false,gen,now+3s).empty());
+                // Speech reply: held while speaking, lingers for HeadTrackingReleaseSeconds (default 10s), then releases cleanly.
+                manners_holds.hold_for_chat(marcy,turn.token(),now);
+                manners_holds.on_chat_closed(true,now+2s);
+                manners_holds.add(marcy,turn.token(),now+2s,client::conversation_approach_mode("STANDARD"));
+                held=manners_holds.frame(true,gen,now+5s);
+                CHECK(held.size()==1 && !held[0].approach_player);
+                // Speech finishes at now+10s -> still held at +15s and +19s, released at +20s (10s post-speech, NOT 90s!).
+                CHECK(manners_holds.frame(false,gen,now+10s).size()==1);
+                CHECK(manners_holds.frame(false,gen,now+19s).size()==1);
+                CHECK(manners_holds.frame(false,gen,now+20s).empty());
+                CHECK(manners_holds.last_release_reason()=="reply_done");
+                // Reply hold ceiling is 45s (CHIM 4 REPLY_WAIT_SECONDS), not 90s.
+                manners_holds.add(marcy,turn.token(),now);
+                CHECK(manners_holds.frame(true,gen,now+44s).size()==1);
+                CHECK(manners_holds.frame(true,gen,now+45s).empty());
+                // Walk-away (>1024u), combat, and end_conversation release immediately with exact reasons.
+                manners_holds.add(marcy,turn.token(),now);
+                manners_holds.release_for_walk_away(marcy,1024.0);
+                CHECK(manners_holds.frame(true,gen,now).size()==1);
+                manners_holds.release_for_walk_away(marcy,1024.1);
+                CHECK(manners_holds.frame(true,gen,now).empty());
+                CHECK(manners_holds.last_release_reason()=="player_left");
+                manners_holds.add(marcy,turn.token(),now);
+                manners_holds.release_for_combat();
+                CHECK(manners_holds.frame(true,gen,now).empty());
+                CHECK(manners_holds.last_release_reason()=="combat");
+                manners_holds.add(marcy,turn.token(),now);
+                manners_holds.release(marcy);
+                CHECK(manners_holds.frame(true,gen,now).empty());
+                CHECK(manners_holds.last_release_reason()=="end_conversation");
+            }
             for (int invalid=0;invalid<8;++invalid) {
                 auto value=candidate;
                 if (invalid==0) value.hold.approach_player=false;
@@ -1518,6 +1602,23 @@ int main() {
         catch(const std::invalid_argument&){cancelled_rejected=true;}
         CHECK(cancelled_rejected);
         CHECK(!observed_completion.result->inventory->valid_for(observed_request));
+        {
+            synth::runtime::ConversationHoldCandidate follower_candidate{};
+            follower_candidate.distance = 250.0;
+            follower_candidate.player_available = true;
+            follower_candidate.actor_available = true;
+            follower_candidate.same_area = true;
+            follower_candidate.standing_normal = true;
+            follower_candidate.calm_state = true;
+            CHECK(follower_candidate.eligible());
+            follower_candidate.native_follower = true;
+            CHECK(!follower_candidate.eligible());
+            CHECK(std::string_view{follower_candidate.interrupt_reason()} == "listener_lost");
+            follower_candidate.native_follower = false;
+            follower_candidate.following_package = true;
+            CHECK(!follower_candidate.eligible());
+            CHECK(std::string_view{follower_candidate.interrupt_reason()} == "listener_lost");
+        }
         std::cout << "actions tests passed (" << checks << " checks)\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

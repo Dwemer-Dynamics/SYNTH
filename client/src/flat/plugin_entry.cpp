@@ -373,10 +373,16 @@ void present_notification(std::string_view message) {
 
 [[nodiscard]] synth::runtime::RuntimeActionResult execute_runtime_action(
     const synth::runtime::RuntimeActionRequest& request) {
-    if(request.name!=synth::runtime::RuntimeActionName::wait_here&&request.name!=synth::runtime::RuntimeActionName::release_wait &&
-        (synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.actor.form_id,&request) ||
-         (request.recipient&&synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.recipient->form_id))))
-        return {synth::runtime::RuntimeActionStatus::unavailable,"actor's wait transition is still settling or releasing"};
+    if(request.name!=synth::runtime::RuntimeActionName::wait_here&&request.name!=synth::runtime::RuntimeActionName::release_wait) {
+        const bool actor_releasing=synth::adapters::commonlib::FlatWaitPackage::suspend_conversational_for_action(request.actor.form_id);
+        const bool recipient_releasing=request.recipient &&
+            synth::adapters::commonlib::FlatWaitPackage::suspend_conversational_for_action(request.recipient->form_id);
+        if(actor_releasing||recipient_releasing)
+            return {synth::runtime::RuntimeActionStatus::unavailable,"Previous conversational hold is releasing",{},{},true};
+        if(synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.actor.form_id,&request) ||
+           (request.recipient&&synth::adapters::commonlib::FlatWaitPackage::action_actor_busy(request.recipient->form_id)))
+            return {synth::runtime::RuntimeActionStatus::unavailable,"actor's wait transition is still settling or releasing"};
+    }
     return synth::adapters::commonlib::execute_action(request);
 }
 
@@ -875,6 +881,9 @@ void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFac
     auto& tracking = synth::HeadTracking::get();
     tracking.configure(configuration.audio.head_tracking,
                        std::chrono::seconds{configuration.audio.head_tracking_release_seconds});
+    if (session) {
+        session->set_post_speech_release(std::chrono::seconds{configuration.audio.head_tracking_release_seconds});
+    }
     std::optional<synth::HeadTracking::Exchange> exchange;
     if (facing && !paused && !facing->cancellation.is_cancelled() && facing->generation == runtime->generation().value()) {
         exchange = synth::HeadTracking::Exchange{
