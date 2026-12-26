@@ -2123,39 +2123,49 @@ function makeEl(id, doc) {{
     nowMs = 2050;
     (docListeners.keydown || []).forEach(fn => fn({{ key: 'Escape', preventDefault() {{}} }}));
     if (answers.length !== 2 || answers[1].answer !== 'cancel' || answers[1].opening !== '2') throw new Error('esc dismiss failed');
-    // Action Allow
+    // Action, Narrator, and Plugin Allow
     nowMs = 3000;
     ctx.synthConfirmationSetState(JSON.stringify({{ opening: '3', status: 'open', kind: 'action', message: 'Allow Hypnosis?' }}));
     nowMs = 3500;
     els['confirmation-allow'].click();
     if (answers.length !== 3 || answers[2].answer !== 'allow' || answers[2].opening !== '3') throw new Error('allow failed');
+    nowMs = 3600;
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '31', status: 'open', kind: 'narrator', message: 'Allow Narrator Action?' }}));
+    nowMs = 4050;
+    els['confirmation-allow'].click();
+    if (answers.length !== 4 || answers[3].answer !== 'allow' || answers[3].opening !== '31') throw new Error('narrator allow failed');
+    nowMs = 4100;
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '32', status: 'open', kind: 'plugin', message: 'Allow Plugin Action?' }}));
+    nowMs = 4550;
+    els['confirmation-allow'].click();
+    if (answers.length !== 5 || answers[4].answer !== 'allow' || answers[4].opening !== '32') throw new Error('plugin allow failed');
     // Rollback (Timeline Warning): Decide Later focus, bold lead line, arm delay on Delete History & Keep History
-    nowMs = 4000;
+    nowMs = 5000;
     els['confirmation-message'].children = [];
-    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '4', status: 'open', kind: 'rollback', message: 'You went back 2 in-game days.\\n5 events came after.' }}));
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '40', status: 'open', kind: 'rollback', message: 'You went back 2 in-game days.\\n5 events came after.' }}));
     if (els['confirmation-title'].textContent !== 'Timeline Warning') throw new Error('bad rollback title');
     if (els['confirmation-cancel'].textContent !== 'Decide Later') throw new Error('bad rollback cancel label');
     if (els['confirmation-delete'].hidden || els['confirmation-delete'].textContent !== 'Delete History') throw new Error('bad rollback delete btn');
     if (els['confirmation-keep'].hidden || doc.activeElement !== els['confirmation-cancel']) throw new Error('bad rollback focus/keep');
     if (els['confirmation-message'].children.length < 2 || els['confirmation-message'].children[0].tagName !== 'STRONG') throw new Error('missing bold lead');
-    nowMs = 4100;
-    els['confirmation-keep'].click();
-    if (answers.length !== 3) throw new Error('rollback arm delay failed');
-    nowMs = 4500;
-    els['confirmation-delete'].click();
-    if (answers.length !== 4 || answers[3].answer !== 'delete' || answers[3].opening !== '4') throw new Error('rollback delete failed');
-    // RollbackDelete (Delete History?): Cancel focus, Delete button sends confirmDelete after arm delay
-    nowMs = 5000;
-    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '5', status: 'open', kind: 'rollbackDelete', message: 'This cannot be undone.\\nYour game save is not affected.' }}));
-    if (els['confirmation-title'].textContent !== 'Delete History?' || els['confirmation-delete'].textContent !== 'Delete' || !els['confirmation-keep'].hidden) throw new Error('bad rollbackDelete');
     nowMs = 5100;
+    els['confirmation-keep'].click();
+    if (answers.length !== 5) throw new Error('rollback arm delay failed');
+    nowMs = 5500;
     els['confirmation-delete'].click();
-    if (answers.length !== 4) throw new Error('rollbackDelete arm delay failed');
-    nowMs = 5450;
+    if (answers.length !== 6 || answers[5].answer !== 'delete' || answers[5].opening !== '40') throw new Error('rollback delete failed');
+    // RollbackDelete (Delete History?): Cancel focus, Delete button sends confirmDelete after arm delay
+    nowMs = 6000;
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '50', status: 'open', kind: 'rollbackDelete', message: 'This cannot be undone.\\nYour game save is not affected.' }}));
+    if (els['confirmation-title'].textContent !== 'Delete History?' || els['confirmation-delete'].textContent !== 'Delete' || !els['confirmation-keep'].hidden) throw new Error('bad rollbackDelete');
+    nowMs = 6100;
     els['confirmation-delete'].click();
-    if (answers.length !== 5 || answers[4].answer !== 'confirmDelete' || answers[4].opening !== '5') throw new Error('confirmDelete failed');
+    if (answers.length !== 6) throw new Error('rollbackDelete arm delay failed');
+    nowMs = 6450;
+    els['confirmation-delete'].click();
+    if (answers.length !== 7 || answers[6].answer !== 'confirmDelete' || answers[6].opening !== '50') throw new Error('confirmDelete failed');
     // Warning kinds: version, incompatible, connection, pluginIssues
-    let op = 6;
+    let op = 60;
     for (const [k, expectedTitle] of [['version','Version Mismatch'],['incompatible','Incompatible Versions'],['connection','SYNTH Connection Warning'],['pluginIssues','SYNTH Plugin Warning']]) {{
         nowMs += 1000;
         ctx.synthConfirmationSetState(JSON.stringify({{ opening: String(op), status: 'open', kind: k, message: expectedTitle + '\\nDetails here.' }}));
@@ -2233,10 +2243,34 @@ console.log('js-runtime-ok');
         self.assertIn("synthTheme", server_page)
         browser_html = read("Data/PrismaUI/views/SYNTH/browser.html")
         self.assertIn("Content-Security-Policy", browser_html)
-        self.assertIn("frame-src 'self' http://127.0.0.1:* http://localhost:*", browser_html)
+        self.assertIn("frame-src 'self' http://127.0.0.1:* http://localhost:* http: https:", browser_html)
+        self.assertIn("child-src 'self' http://127.0.0.1:* http://localhost:* http: https:", browser_html)
+        browser_css = read("Data/PrismaUI/views/SYNTH/browser.css")
+        self.assertIn("#browser-container.player-browser", browser_css)
         browser_js = read("Data/PrismaUI/views/SYNTH/browser.js")
         self.assertIn("securitypolicyviolation", browser_js)
         self.assertIn("Player Diary", browser_js)
+
+        for view_html in (
+            "index.html", "config_manager.html", "plugins.html",
+            "confirmation.html", "status_hud.html", "recent.html", "startup.html",
+        ):
+            self.assertIn(
+                "style-src 'self' 'unsafe-inline'",
+                read(f"Data/PrismaUI/views/SYNTH/{view_html}"),
+                f"{view_html} CSP must allow 'unsafe-inline' styles for theme.js",
+            )
+
+        cfg_html = read("Data/PrismaUI/views/SYNTH/config_manager.html")
+        self.assertIn("img-src 'self' data: http: https:", cfg_html)
+        self.assertIn('id="tab-globals" class="top-tab active"', cfg_html)
+        cfg_css = read("Data/PrismaUI/views/SYNTH/config_manager.css")
+        self.assertIn("grid-template-columns: repeat(5, minmax(0, 1fr))", cfg_css)
+
+        status_html = read("Data/PrismaUI/views/SYNTH/status_hud.html")
+        self.assertNotIn('id="profile-row"', status_html)
+        status_css = read("Data/PrismaUI/views/SYNTH/status_hud.css")
+        self.assertIn("var(--synth-hud-width, 190px)", status_css)
 
         import json
         dock_json = json.loads(read("Data/PrismaUI/views/Interface/SYNTH/dock.json"))

@@ -242,25 +242,38 @@ async function launchBrowser(browserPath) {
     const proc = spawn(browserPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const port = await new Promise((resolve, reject) => {
         let stderrBuf = '';
+        let settled = false;
+        const done = (value, isErr = false) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            clearInterval(portPoll);
+            if (isErr) reject(value);
+            else resolve(value);
+        };
         const timer = setTimeout(() => {
-            reject(new Error(`Timed out waiting for DevTools port from ${browserPath}. Stderr:\n${stderrBuf}`));
+            done(new Error(`Timed out waiting for DevTools port from ${browserPath}. Stderr:\n${stderrBuf}`), true);
         }, 15000);
+        // Windows GUI Chrome often skips stderr output and writes DevToolsActivePort instead.
+        const portFile = path.join(userDataDir, 'DevToolsActivePort');
+        const portPoll = setInterval(() => {
+            try {
+                if (!fs.existsSync(portFile)) return;
+                const firstLine = fs.readFileSync(portFile, 'utf8').split(/\r?\n/)[0].trim();
+                if (/^\d+$/.test(firstLine)) done(Number(firstLine));
+            } catch {
+                // file still being written
+            }
+        }, 100);
 
         proc.stderr.on('data', (chunk) => {
             stderrBuf += chunk.toString('utf8');
             const match = stderrBuf.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
-            if (match) {
-                clearTimeout(timer);
-                resolve(Number(match[1]));
-            }
+            if (match) done(Number(match[1]));
         });
-        proc.on('error', (err) => {
-            clearTimeout(timer);
-            reject(err);
-        });
+        proc.on('error', (err) => done(err, true));
         proc.on('exit', (code) => {
-            clearTimeout(timer);
-            reject(new Error(`Browser exited early with code ${code}. Stderr:\n${stderrBuf}`));
+            done(new Error(`Browser exited early with code ${code}. Stderr:\n${stderrBuf}`), true);
         });
     });
 
@@ -408,18 +421,34 @@ async function runSuite() {
             window.__sendToPage = (payload) => {
                 window.synthReceive(JSON.stringify({ version: 1, page: window.__page, ...payload }));
             };
+            // Check theme.js dynamic <style id="synth-theme-game"> injection with ZERO CSP violations
+            window.__themeOk = window.synthTheme('255, 176, 0');
+            const themeStyle = document.getElementById('synth-theme-game');
+            const computedHue = getComputedStyle(document.documentElement).getPropertyValue('--synth-hue').trim();
             return {
                 page: window.__page,
                 portraitLen: window.__samplePortraitB64.length,
-                cspMeta: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || ''
+                cspMeta: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || '',
+                themeOk: window.__themeOk,
+                themeStyleText: themeStyle ? themeStyle.textContent : '',
+                computedHue,
+                cspViolations: window.__csp.slice(),
             };
         })()`);
         assert(indexInit.page, 'Failed to capture page nonce from index.html probe');
         assert(indexInit.cspMeta.includes("img-src 'self'"), `index.html CSP missing img-src 'self': ${indexInit.cspMeta}`);
+        assert(indexInit.cspMeta.includes("style-src 'self' 'unsafe-inline'"), `index.html CSP missing style-src 'unsafe-inline': ${indexInit.cspMeta}`);
+        assert(indexInit.themeOk && indexInit.themeStyleText.includes('255, 176, 0') && indexInit.computedHue.includes('255'),
+            `theme.js failed on index.html (hue=${indexInit.computedHue})`);
+        assert(indexInit.cspViolations.length === 0, `CSP violations on index.html: ${JSON.stringify(indexInit.cspViolations)}`);
+        // Reset theme to default Pip-Boy green for screenshots
+        await cdp.evalJs(`window.synthTheme('26, 255, 128');`);
 
         // ---- 1. Master Menu ----
-        await runCheck('1. Master Menu (12-tile grid, Player/Settings, HUD Layout)', async () => {
+        await runCheck('1. Master Menu (fixed 12-tile grid, HUD Layout collapsed by default, Utilities wrench)', async () => {
             const info = await cdp.evalJs(`(() => {
+                // Seed localStorage as if a previous run had left hud-layout open, then verify it STILL starts collapsed!
+                try { localStorage.setItem('synth_details_hud-layout', '1'); } catch {}
                 const opening = String(++window.__openSeq);
                 window.__masterOpening = opening;
                 window.__sendToPage({
@@ -447,7 +476,8 @@ async function runSuite() {
                         'browserHome', 'serverPlayer', 'plugins', 'contextCorner', 'infoHudCorner', 'infoHud',
                         'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow', 'npcDeactivate',
                         'profileRefresh', 'standingNoteRead', 'standingNoteSave', 'standingNoteClear',
-                        'controlSet', 'chatAdvanced', 'chatContinue', 'chatHalt', 'manualGroup', 'narrator', 'send'
+                        'controlSet', 'chatAdvanced', 'chatContinue', 'chatHalt', 'manualGroup', 'narrator', 'send',
+                        'lineDelete', 'bgl'
                     ]
                 });
                 // Reply to automatic hudCorners request
@@ -468,7 +498,9 @@ async function runSuite() {
                 // Show master menu (wheel opens first when aiming at an NPC; switch to Master Menu)
                 document.getElementById('npc-wheel-menu').click();
                 const hudDetails = document.getElementById('hud-layout');
+                const hudCollapsedByDefault = hudDetails ? !hudDetails.open : false;
                 if (hudDetails) hudDetails.open = true;
+                const utilBtn = document.getElementById('utilities-button');
                 return {
                     masterHidden: document.getElementById('master-modal').hidden,
                     wheelHidden: document.getElementById('npc-wheel').hidden,
@@ -476,6 +508,9 @@ async function runSuite() {
                     hasSettingsBtn: Boolean(document.getElementById('master-settings-button')),
                     hasPlayerBtn: Boolean(document.getElementById('player-button')),
                     hudHidden: hudDetails ? hudDetails.hidden : true,
+                    hudCollapsedByDefault,
+                    utilHelp: utilBtn ? utilBtn.dataset.help : '',
+                    utilIcon: utilBtn ? (utilBtn.querySelector('path')?.getAttribute('d') || '') : '',
                     contextCornerVal: document.getElementById('contextCorner')?.value,
                     infoHudCornerVal: document.getElementById('infoHudCorner')?.value,
                 };
@@ -485,8 +520,94 @@ async function runSuite() {
             assert(info.hasSettingsBtn, 'Master Menu missing Settings header button');
             assert(info.hasPlayerBtn, 'Master Menu missing Player header button');
             assert(!info.hudHidden, 'HUD Layout details should be visible');
+            assert(info.hudCollapsedByDefault, 'HUD Layout should start collapsed by default');
+            assert(info.utilHelp.includes('Initialize SYNTH') && info.utilHelp.includes('map tiles'), `Utilities help copy stale: ${info.utilHelp}`);
+            assert(info.utilIcon.startsWith('M20 4l-4 4'), `Utilities tile icon should be CHIM 4 wrench, got: ${info.utilIcon}`);
             assert(info.contextCornerVal === '1' && info.infoHudCornerVal === '0', 'HUD corner values mismatch');
             await snap('01-master-menu.png');
+
+            // Verify fixed 12-tile grid even when aiming at an INACTIVE NPC (Chat & Interact disabled, NOT hidden!)
+            const inactiveCheck = await cdp.evalJs(`(() => {
+                const opening = String(++window.__openSeq);
+                window.__sendToPage({
+                    type: 'masterMenuSetState',
+                    opening,
+                    generation: '1',
+                    token: 'tok-master-inactive',
+                    modVersion: '0.9.0-rig',
+                    server: { connected: true, label: 'Connected' },
+                    openMaster: true,
+                    npc: {
+                        name: 'Settler',
+                        race: 'Human',
+                        location: 'Sanctuary Hills',
+                        managed: true,
+                        active: false,
+                        dead: false,
+                        follower: false,
+                        wheelSwitches: false,
+                    },
+                    capabilities: [
+                        'chat', 'interact', 'settings', 'characterCreator', 'itemNpc',
+                        'diary.player', 'diary.narrator', 'diary.npc',
+                        'backgroundLife', 'lifeDashboard', 'placeUtilities', 'voiceUtilities',
+                        'initializeUtilities', 'locationUtilities', 'mapTiles', 'questStopUtilities',
+                        'browserHome', 'serverPlayer', 'plugins', 'contextCorner', 'infoHudCorner', 'infoHud',
+                        'npcActivate'
+                    ]
+                });
+                const tiles = Array.from(document.querySelectorAll('#shortcuts .setting-btn'));
+                const chatTile = document.getElementById('synth-chat-button');
+                const interactTile = document.getElementById('interact-button');
+                // Also verify NPC Wheel keeps all 6 core slots with aria-disabled="true" for unavailable slots!
+                document.getElementById('target').click();
+                const visibleMainSlots = Array.from(document.querySelectorAll('#npc-wheel .npc-slot:not([data-other]):not([hidden])'));
+                const disabledMainSlots = visibleMainSlots.filter(s => s.getAttribute('aria-disabled') === 'true');
+                // Restore active Piper session for subsequent tests
+                const op2 = String(++window.__openSeq);
+                window.__masterOpening = op2;
+                window.__sendToPage({
+                    type: 'masterMenuSetState',
+                    opening: op2,
+                    generation: '1',
+                    token: 'tok-master-1',
+                    modVersion: '0.9.0-rig',
+                    server: { connected: true, label: 'Connected' },
+                    openMaster: true,
+                    npc: {
+                        name: 'Piper Wright',
+                        race: 'Human',
+                        location: 'Diamond City Market',
+                        managed: true,
+                        active: true,
+                        dead: false,
+                        follower: true,
+                        wheelSwitches: true,
+                    },
+                    capabilities: [
+                        'chat', 'interact', 'settings', 'characterCreator', 'itemNpc',
+                        'diary.player', 'diary.narrator', 'diary.npc',
+                        'backgroundLife', 'lifeDashboard', 'placeUtilities', 'voiceUtilities',
+                        'initializeUtilities', 'locationUtilities', 'mapTiles', 'questStopUtilities',
+                        'browserHome', 'serverPlayer', 'plugins', 'contextCorner', 'infoHudCorner', 'infoHud',
+                        'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow', 'npcDeactivate',
+                        'profileRefresh', 'standingNoteRead', 'standingNoteSave', 'standingNoteClear',
+                        'controlSet', 'chatAdvanced', 'chatContinue', 'chatHalt', 'manualGroup', 'narrator', 'send',
+                        'lineDelete', 'bgl'
+                    ]
+                });
+                return {
+                    tileCount: tiles.length,
+                    chatDisabled: Boolean(chatTile && chatTile.disabled),
+                    interactDisabled: Boolean(interactTile && interactTile.disabled),
+                    wheelSlotCount: visibleMainSlots.length,
+                    wheelDisabledCount: disabledMainSlots.length,
+                };
+            })()`);
+            assert(inactiveCheck.tileCount === 12, `Inactive NPC Master Menu collapsed to ${inactiveCheck.tileCount} tiles (expected 12)`);
+            assert(inactiveCheck.chatDisabled && inactiveCheck.interactDisabled, 'Chat & Interact tiles should be disabled for inactive NPC');
+            assert(inactiveCheck.wheelSlotCount === 6, `Inactive NPC Wheel collapsed to ${inactiveCheck.wheelSlotCount} sectors (expected 6)`);
+            assert(inactiveCheck.wheelDisabledCount === 5, `Expected 5 disabled sectors on inactive NPC Wheel, got ${inactiveCheck.wheelDisabledCount}`);
         });
 
         // ---- 2. NPC Wheel + 8 bottom switches + portrait + zero New Portrait ----
@@ -632,6 +753,15 @@ async function runSuite() {
 
                 if (vp.snapName) await snap(vp.snapName);
             }
+            // Verify arrow keys inside #npc-switches never hijack focus back to .npc-slot!
+            const switchArrowOk = await cdp.evalJs(`(() => {
+                const btns = Array.from(document.querySelectorAll('#npc-switches button[data-key]'));
+                btns[0].focus();
+                btns[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+                const afterRight = document.activeElement;
+                return Boolean(afterRight && afterRight.closest('#npc-switches') && !afterRight.classList.contains('npc-slot'));
+            })()`);
+            assert(switchArrowOk, 'ArrowRight inside #npc-switches hijacked focus away from switches');
             await cdp.setViewport(1920, 1080);
         });
 
@@ -729,10 +859,16 @@ async function runSuite() {
                 intent.value = 'Hand Piper a Stimpak to patch up her shoulder.';
                 intent.dispatchEvent(new Event('input', { bubbles: true }));
 
-                return { initial, allPickerRows, afterTransferPick, afterNonTransferPick };
+                // Verify 350ms SELECT_ARM_DELAY_MS guard prevents instant Send right after open!
+                const beforeArmCmds = window.__commands.length;
+                sendBtn.click();
+                const immediateDescribeSent = window.__commands.slice(beforeArmCmds).some(c => c.action === 'describe');
+
+                return { initial, allPickerRows, afterTransferPick, afterNonTransferPick, immediateDescribeSent };
             })()`);
 
             assert(info.initial.open, 'Interact dialog did not open');
+            assert(!info.immediateDescribeSent, 'Interact 350ms SELECT_ARM_DELAY_MS guard failed to block immediate Send');
             assert(info.initial.target === 'Piper Wright', `Interact target mismatch: ${info.initial.target}`);
             assert(info.initial.actionsHidden && info.initial.actionsCount === 0, 'Interact MUST NOT show default Quick Actions');
             assert(info.initial.focusedId === 'interact-intent', `Expected focus on #interact-intent, got ${info.initial.focusedId}`);
@@ -768,7 +904,7 @@ async function runSuite() {
                     capabilities: [
                         'send', 'chatContinue', 'chatHalt', 'chatAdvanced', 'controlSet',
                         'manualGroup', 'standingNoteRead', 'standingNoteSave', 'standingNoteClear',
-                        'profileRefresh', 'narrator', 'npcFollow'
+                        'profileRefresh', 'narrator', 'npcFollow', 'lineDelete', 'bgl'
                     ]
                 });
                 window.__sendToPage({
@@ -792,17 +928,25 @@ async function runSuite() {
                     members: [1, 2],
                     memberCount: 2,
                 });
+                const ctrlCmd = [...window.__commands].reverse().find(m => m.action === 'controlRead');
                 window.__sendToPage({
                     type: 'chatSetControls',
                     opening,
                     generation: '1',
                     token: 'tok-master-1',
+                    controlRequest: ctrlCmd ? ctrlCmd.request : 0,
+                    pending: false,
                     mode: 'STANDARD',
-                    modes: ['STANDARD', 'WHISPER', 'DIRECTOR', 'NARRATOR'],
-                    mood: '',
-                    moods: ['', 'Friendly', 'Suspicious'],
+                    modes: [
+                        { value: 'STANDARD', label: 'Talk' },
+                        { value: 'DIRECTOR', label: 'Director' },
+                        { value: 'NARRATOR', label: 'Narrator' },
+                    ],
+                    mood: 'neutral',
                     model: 'default',
-                    models: [{ id: 'default', label: 'Default LLM' }],
+                    models: [{ value: 'default', label: 'Default LLM' }],
+                    vanillaDialogue: true,
+                    hypnosis: { offered: true, reason: '', undo: false, undoName: '', busy: false },
                 });
                 window.__sendToPage({
                     type: 'chatSetRecent',
@@ -811,13 +955,86 @@ async function runSuite() {
                     token: 'tok-master-1',
                     lines: [
                         { speaker: 'Piper Wright', text: 'Blue, you seeing this? Diamond City never sleeps.', vanilla: false },
-                        { speaker: 'Sole Survivor', text: 'Stay sharp, Piper.', vanilla: false },
+                        { speaker: 'Guard', text: 'Move along.', vanilla: true },
                     ]
                 });
-                // Open Scene and Advanced drawers + PipVision menu
+                window.__sendToPage({
+                    type: 'chatAddLine',
+                    opening,
+                    generation: '1',
+                    token: 'tok-master-1',
+                    context: 'tok-master-1',
+                    speaker: 'Sole Survivor',
+                    text: 'Stay sharp, Piper.',
+                    kind: 'player',
+                });
+                // Open Scene and Advanced drawers
                 if (document.getElementById('chat-scene-drawer').hidden) document.getElementById('chat-scene-toggle').click();
                 if (document.getElementById('chat-advanced-drawer').hidden) document.getElementById('chat-advanced-toggle').click();
+
+                // Verify Hypnosis double-Enter safety guard (before triggering a pending controlSet)
+                const modeSel = document.getElementById('chat-mode');
+                modeSel.value = 'hypnosis';
+                modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+                const chatInput = document.getElementById('chat-input');
+                chatInput.value = 'Believe you are the Mayor of Diamond City.';
+                const beforeHyp = window.__commands.length;
+                document.getElementById('send').click();
+                const hypSentFirstPress = window.__commands.slice(beforeHyp).some(c => c.action === 'hypnosis');
+                const hypConfirmMsg = document.getElementById('send-status').textContent;
+                // Second press with identical text must dispatch the hypnosis action
+                document.getElementById('send').click();
+                const hypSentSecondPress = window.__commands.slice(beforeHyp).some(c => c.action === 'hypnosis');
+                const hypCmd = window.__commands.slice(beforeHyp).find(c => c.action === 'hypnosis');
+                if (hypCmd) {
+                    window.__sendToPage({
+                        type: 'chatSendResult',
+                        opening,
+                        generation: '1',
+                        token: 'tok-master-1',
+                        request: hypCmd.request,
+                        outcome: 'accepted',
+                    });
+                }
+                // Leave hypnosis mode cleanly
+                modeSel.value = 'STANDARD';
+                modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+                chatInput.value = '';
+
+                // Verify live Vanilla Dialogue toggle immediately hides existing .vanilla line
+                const vanillaLine = document.querySelector('#lines p.vanilla');
+                const vanillaVisibleBefore = vanillaLine ? getComputedStyle(vanillaLine).display !== 'none' : false;
+                document.getElementById('chat-vanilla-dialogue').click();
+                const vanillaHiddenAfter = vanillaLine ? getComputedStyle(vanillaLine).display === 'none' : false;
+                // Acknowledge controlSet so controlsBusy clears cleanly
+                const vanCtrlCmd = [...window.__commands].reverse().find(m => m.action === 'controlSet');
+                if (vanCtrlCmd) {
+                    window.__sendToPage({
+                        type: 'chatSetControls',
+                        opening,
+                        generation: '1',
+                        token: 'tok-master-1',
+                        controlRequest: vanCtrlCmd.request,
+                        pending: false,
+                        mode: 'STANDARD',
+                        modes: [
+                            { value: 'STANDARD', label: 'Talk' },
+                            { value: 'DIRECTOR', label: 'Director' },
+                            { value: 'NARRATOR', label: 'Narrator' },
+                        ],
+                        mood: 'neutral',
+                        model: 'default',
+                        models: [{ value: 'default', label: 'Default LLM' }],
+                        vanillaDialogue: false,
+                    });
+                }
+                // Restore vanilla visible for screenshot
+                document.getElementById('lines').classList.remove('hide-vanilla');
+
+                // Open PipVision dropdown last so outside clicks above don't close it
                 document.getElementById('chat-vision-toggle').click();
+
+                const livePlayerLine = Array.from(document.querySelectorAll('#lines p')).find(p => p.textContent.includes('Stay sharp'));
 
                 return {
                     chatHidden: document.getElementById('focus-chatbox-modal').hidden,
@@ -826,9 +1043,16 @@ async function runSuite() {
                     npcRows: document.querySelectorAll('#chat-target-list .scene-row').length,
                     visionMenuHidden: document.getElementById('chat-vision-menu').hidden,
                     visionItems: Array.from(document.querySelectorAll('#chat-vision-menu .chat-vision-item strong')).map(e => e.textContent.trim()),
-                    advVisionBtns: Array.from(document.querySelectorAll('#advanced-vision-details button')).map(e => e.textContent.trim()),
+                    hasDupAdvVision: Boolean(document.getElementById('advanced-vision-details')),
+                    hasChatBgl: Boolean(document.getElementById('chat-bgl') && !document.getElementById('chat-bgl').hidden),
                     hasSceneNoteBtn: Boolean(document.getElementById('description')),
                     captionLines: document.querySelectorAll('#lines p').length,
+                    liveLineHasDelete: Boolean(livePlayerLine && livePlayerLine.querySelector('.line-delete')),
+                    vanillaVisibleBefore,
+                    vanillaHiddenAfter,
+                    hypSentFirstPress,
+                    hypSentSecondPress,
+                    hypConfirmMsg,
                 };
             })()`);
 
@@ -838,8 +1062,13 @@ async function runSuite() {
             assert(!info.visionMenuHidden, 'PipVision dropdown should open');
             assert(info.visionItems.includes('Describe Scene'), 'PipVision dropdown missing Describe Scene');
             assert(!info.visionItems.some((s) => /portrait/i.test(s)), `PipVision toolbar still has portrait item: ${info.visionItems.join(', ')}`);
-            assert(!info.advVisionBtns.some((s) => /portrait/i.test(s)), `Advanced PipVision still has portrait item: ${info.advVisionBtns.join(', ')}`);
-            assert(info.captionLines >= 2, 'Chatbox captions did not render');
+            assert(!info.hasDupAdvVision, 'Duplicated #advanced-vision-details must be removed from Advanced drawer');
+            assert(info.hasChatBgl, 'Missing #chat-bgl toggle in Advanced -> Actions');
+            assert(info.captionLines >= 3, 'Chatbox captions did not render');
+            assert(info.liveLineHasDelete, 'Live chatAddLine entry missing per-line delete button');
+            assert(info.vanillaVisibleBefore && info.vanillaHiddenAfter, 'Vanilla Dialogue toggle did not immediately hide live .vanilla line');
+            assert(!info.hypSentFirstPress && info.hypConfirmMsg.includes('Press Enter again'), `Hypnosis double-Enter guard failed (${info.hypConfirmMsg})`);
+            assert(info.hypSentSecondPress, 'Hypnosis did not dispatch on second Enter/Send press');
             await snap('04-chatbox.png');
         });
 
@@ -881,11 +1110,32 @@ async function runSuite() {
                 `Boolean(window.__commands.slice(window.__beforeMapCmds).find(c => c.action === 'mapTilesStart'))`
             );
 
+            // Click long-running Export Game Voices Start and verify Utilities STAYS OPEN & receives live progress!
+            await cdp.evalJs(`window.__beforeVoiceCmds = window.__commands.length;`);
+            await cdp.clickElement('#voice-send');
+            const utilStayOpen = await cdp.evalJs(`(() => {
+                const opening = window.__masterOpening;
+                const voiceFired = Boolean(window.__commands.slice(window.__beforeVoiceCmds).find(c => c.action === 'voiceImport'));
+                window.__sendToPage({
+                    type: 'voiceProgress', opening, generation: '1', token: 'tok-util-1',
+                    revision: 2, phase: 4, bulk: true, bulkPending: false, ready: 10, failed: 0, total: 42
+                });
+                return {
+                    voiceFired,
+                    utilitiesHidden: document.getElementById('utilities').hidden,
+                    voiceCounts: document.getElementById('voice-counts').textContent,
+                    voiceStopEnabled: !document.getElementById('voice-stop').disabled,
+                };
+            })()`);
+
             assert(!info.utilitiesHidden, 'Utilities panel should be visible');
             for (const card of ['init-card', 'locations-card', 'map-tiles-card', 'voice-card', 'quests-card', 'place-card']) {
                 assert(info.visibleCards.includes(card), `Utilities missing expected card: ${card} (saw: ${info.visibleCards.join(', ')})`);
             }
             assert(mapTilesCmdFired, 'Build Map Tiles Start button did not fire mapTilesStart command');
+            assert(utilStayOpen.voiceFired, 'Export Game Voices Start did not fire voiceImport command');
+            assert(!utilStayOpen.utilitiesHidden, 'Utilities panel closed after clicking long-running voiceImport');
+            assert(utilStayOpen.voiceCounts.includes('10') && utilStayOpen.voiceStopEnabled, `Utilities live voice progress did not update (${utilStayOpen.voiceCounts})`);
             await snap('05-utilities.png');
         });
 
@@ -962,9 +1212,11 @@ async function runSuite() {
                             seen: { date: 'Just now', near: true },
                             lastRun: { status: 'done', manual: false, date: '2m ago' },
                             runPending: false,
+                            portrait_base64: window.__samplePortraitB64,
                         }]
                     });
                 }
+                const rosterHasPortrait = Boolean(document.querySelector('#life-list .list-portrait img'));
                 const beforeMap = window.__commands.length;
                 document.getElementById('life-map-tab').click();
                 const mapCmd = window.__commands.slice(beforeMap).find(c => c.action === 'bglMap');
@@ -996,6 +1248,7 @@ async function runSuite() {
                 return {
                     panelHidden: document.getElementById('life-panel').hidden,
                     mapHidden: document.getElementById('life-map').hidden,
+                    rosterHasPortrait,
                     hasCanvas: Boolean(canvas),
                     canvasW: rect ? rect.width : 0,
                     canvasH: rect ? rect.height : 0,
@@ -1003,12 +1256,13 @@ async function runSuite() {
             })()`);
 
             assert(!info.panelHidden && !info.mapHidden, 'Background Life Map view should be visible');
+            assert(info.rosterHasPortrait, 'Background Life Roster row missing NPC portrait <img>');
             assert(info.hasCanvas && info.canvasW > 100 && info.canvasH > 100, `BGL map canvas invalid (${info.canvasW}x${info.canvasH})`);
             await snap('07-bgl-map.png');
         });
 
         // ---- 8. Diaries ----
-        await runCheck('8. Diaries (roster + entries)', async () => {
+        await runCheck('8. Diaries (deduplicated Narrator Diary, Player Play button, roster + entries)', async () => {
             const info = await cdp.evalJs(`(() => {
                 document.getElementById('life-back').click();
                 const beforeCmds = window.__commands.length;
@@ -1055,50 +1309,152 @@ async function runSuite() {
                         more: false,
                     });
                 }
+                const narratorSidebarCount = document.querySelectorAll('#diaries-authors [data-role="narrator"]').length;
+                const narratorHeaderPresent = Boolean(document.getElementById('narrator-diary') && !document.getElementById('narrator-diary').hidden);
+                // Switch to My Diary and verify Play button is enabled on Player diary entries
+                document.getElementById('player-diary').click();
+                const playerCmd = [...window.__commands].reverse().find(c => c.action === 'diaryRead' && c.role === 'player');
+                if (playerCmd) {
+                    window.__sendToPage({
+                        type: 'diaryPage',
+                        opening,
+                        generation: '1',
+                        token: 'tok-util-1',
+                        contract: window.synthDiariesVersion,
+                        request: playerCmd.request,
+                        role: 'player',
+                        diarist: 0,
+                        offset: 0,
+                        status: 'ready',
+                        entries: [{
+                            id: 7,
+                            date: 'Oct 23, 2287',
+                            time: '10:00',
+                            reason: 'manual',
+                            topic: 'Sanctuary Hills',
+                            content: 'Checked on Preston and Marcy before heading south.',
+                        }],
+                        more: false,
+                    });
+                }
+                const playerHasPlayBtn = Array.from(document.querySelectorAll('#diaries-list button')).some(b => b.textContent.trim() === 'Play');
                 return {
                     hidden: document.getElementById('synth-diaries-panel').hidden,
                     authors: document.querySelectorAll('#diaries-authors li').length,
-                    entries: document.getElementById('diaries-list').textContent.includes('Diamond City'),
+                    narratorSidebarCount,
+                    narratorHeaderPresent,
+                    playerHasPlayBtn,
+                    entries: document.getElementById('diaries-list').textContent.includes('Preston'),
                 };
             })()`);
 
             assert(!info.hidden, 'Diaries panel should be visible');
-            assert(info.authors >= 1, 'Diaries author list empty');
+            assert(info.authors === 1, `Expected 1 NPC author in Diaries sidebar (no duplicate narrator), got ${info.authors}`);
+            assert(info.narratorSidebarCount === 0 && info.narratorHeaderPresent, 'Narrator Diary should live once in header, not duplicated in sidebar');
+            assert(info.playerHasPlayBtn, 'Player diary entry missing Play audio button');
             assert(info.entries, 'Diary entry text did not render');
             await snap('08-diaries.png');
         });
 
         // ---- 9. Settings, Profiles, NPC Editor (config_manager.html) ----
-        await runCheck('9. Settings, Profiles & NPC Editor (config_manager.html)', async () => {
+        await runCheck('9. Settings, Profiles & NPC Editor (Global Settings default, 5-col NPC tabs, theme.js zero CSP)', async () => {
             await cdp.navigate(viewUrl('config_manager.html'));
             const info = await cdp.evalJs(`(() => {
                 window.__mcmCmds = [];
+                window.__cfgCsp = [];
+                window.addEventListener('securitypolicyviolation', e => {
+                    window.__cfgCsp.push({ effective: e.effectiveDirective, violated: e.violatedDirective, blocked: e.blockedURI });
+                });
                 window.synthMcmCommand = (raw) => {
                     window.__mcmCmds.push(JSON.parse(raw));
                     return true;
                 };
-                // Discover required keys by triggering mcmProbe + building valid values from rendered/declared catalog
+                const themeApplied = window.synthTheme('255, 176, 0');
+                const themeStyle = document.getElementById('synth-theme-game');
                 window.synthMcmReceive(JSON.stringify({ type: 'mcmProbe', opening: '1', generation: '1', revision: '0', nonce: '42' }));
                 const echoed = window.__mcmCmds.find(m => m.type === 'mcmProbe');
+                const cspMeta = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || '';
+                const globalsTab = document.getElementById('tab-globals');
+                const globalsPage = document.getElementById('globals-page');
+                const mcmPage = document.getElementById('mcm-page');
+                // Open NPC editor to verify 5-column tab grid and zero overflow across viewports
+                const npcEditor = document.getElementById('npc-editor');
+                npcEditor.showModal();
                 return {
                     echoed: Boolean(echoed),
+                    cspMeta,
+                    themeApplied,
+                    themeStylePresent: Boolean(themeStyle && themeStyle.textContent.includes('255, 176, 0')),
+                    cspViolations: window.__cfgCsp.slice(),
+                    globalsDefaultActive: globalsTab.classList.contains('active') && globalsTab.getAttribute('aria-selected') === 'true' && !globalsPage.hidden && mcmPage.hidden,
                     tabs: Array.from(document.querySelectorAll('.top-tab')).map(b => b.textContent.trim()),
-                    hasNpcEditorDialog: Boolean(document.getElementById('npc-editor')),
+                    hasNpcEditorDialog: Boolean(npcEditor),
                     hasProfilesPage: Boolean(document.getElementById('profiles-page')),
-                    hasGlobalsPage: Boolean(document.getElementById('globals-page')),
+                    hasGlobalsPage: Boolean(globalsPage),
                 };
             })()`);
 
             assert(info.echoed, 'config_manager.html failed to echo mcmProbe');
+            assert(info.cspMeta.includes("style-src 'self' 'unsafe-inline'"), `config_manager.html CSP missing style-src 'unsafe-inline': ${info.cspMeta}`);
+            assert(info.cspMeta.includes("img-src 'self' data: http: https:"), `config_manager.html CSP missing img-src http/https: ${info.cspMeta}`);
+            assert(info.themeApplied && info.themeStylePresent, 'theme.js failed to inject <style id="synth-theme-game"> in config_manager.html');
+            assert(info.cspViolations.length === 0, `CSP violations on config_manager.html: ${JSON.stringify(info.cspViolations)}`);
+            assert(info.globalsDefaultActive, 'config_manager.html must default to Global Settings tab');
             assert(info.tabs.includes('Global Settings') && info.tabs.includes('Profiles') && info.tabs.includes('SYNTH NPCs'), 'Settings tabs missing');
             assert(info.hasNpcEditorDialog && info.hasProfilesPage && info.hasGlobalsPage, 'Settings subviews missing');
+
+            // Verify .npc-editor-tabs uses 5 columns at 1080p & 720p and has zero overlap/overflow at 1080p, 720p, and 360p
+            for (const vp of [
+                { label: '1920x1080', w: 1920, h: 1080, expectCols: 5 },
+                { label: '1280x720', w: 1280, h: 720, expectCols: 5 },
+                { label: '640x360', w: 640, h: 360, expectCols: 3 },
+            ]) {
+                await cdp.setViewport(vp.w, vp.h);
+                await new Promise((r) => setTimeout(r, 60));
+                const tabMetrics = await cdp.evalJs(`(() => {
+                    const bar = document.querySelector('.npc-editor-tabs');
+                    const cols = getComputedStyle(bar).gridTemplateColumns.trim().split(/\\s+/).filter(Boolean).length;
+                    const barRect = bar.getBoundingClientRect();
+                    const rects = Array.from(bar.querySelectorAll('.npc-editor-tab')).map(t => {
+                        const r = t.getBoundingClientRect();
+                        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+                    });
+                    return { cols, barRight: barRect.right, scrollOverflow: bar.scrollWidth > bar.clientWidth + 1, rects };
+                })()`);
+                assert(tabMetrics.cols === vp.expectCols, `${vp.label}: expected ${vp.expectCols} columns in .npc-editor-tabs, got ${tabMetrics.cols}`);
+                assert(!tabMetrics.scrollOverflow, `${vp.label}: .npc-editor-tabs overflowed horizontally`);
+                for (let i = 0; i < tabMetrics.rects.length; i += 1) {
+                    for (let j = i + 1; j < tabMetrics.rects.length; j += 1) {
+                        assert(!boxesOverlap(tabMetrics.rects[i], tabMetrics.rects[j]), `${vp.label}: .npc-editor-tab[${i}] overlaps [${j}]`);
+                    }
+                }
+            }
+            await cdp.setViewport(1920, 1080);
+            await cdp.evalJs(`document.getElementById('npc-editor').close(); window.synthTheme('26, 255, 128');`);
             await snap('09-settings.png');
         });
 
-        // ---- 10. Standalone PrismaUI Views (plugins, recent, status_hud, confirmation) ----
-        await runCheck('10. Standalone Views (plugins.html, recent.html, status_hud.html, confirmation.html)', async () => {
+        // ---- 10. Standalone PrismaUI Views (plugins, recent, status_hud, confirmation, startup) ----
+        await runCheck('10. Standalone Views (plugins, recent, status_hud, confirmation, startup + theme.js zero CSP)', async () => {
+            const checkThemeZeroCsp = async (label) => {
+                const res = await cdp.evalJs(`(() => {
+                    window.__viewCsp = [];
+                    window.addEventListener('securitypolicyviolation', e => {
+                        window.__viewCsp.push({ effective: e.effectiveDirective, blocked: e.blockedURI });
+                    });
+                    const ok = typeof window.synthTheme === 'function' && window.synthTheme('255, 176, 0');
+                    const style = document.getElementById('synth-theme-game');
+                    const hue = getComputedStyle(document.documentElement).getPropertyValue('--synth-hue').trim();
+                    window.synthTheme('26, 255, 128');
+                    return { ok, hasStyle: Boolean(style && style.textContent), hue, csp: window.__viewCsp };
+                })()`);
+                assert(res.ok && res.hasStyle && res.hue.includes('255'), `${label}: theme.js failed to inject/apply style (hue=${res.hue})`);
+                assert(res.csp.length === 0, `${label}: CSP violations after theme.js: ${JSON.stringify(res.csp)}`);
+            };
+
             // Plugins
             await cdp.navigate(viewUrl('plugins.html'));
+            await checkThemeZeroCsp('plugins.html');
             const pluginsOk = await cdp.evalJs(`(() => {
                 window.__pCmds = [];
                 window.synthPluginsCommand = (raw) => { window.__pCmds.push(JSON.parse(raw)); };
@@ -1123,6 +1479,7 @@ async function runSuite() {
 
             // Recent Context
             await cdp.navigate(viewUrl('recent.html'));
+            await checkThemeZeroCsp('recent.html');
             const recentOk = await cdp.evalJs(`(() => {
                 window.synthRecentSet(JSON.stringify({
                     version: 1, type: 'recentSet', corner: 1, appear: true,
@@ -1137,9 +1494,11 @@ async function runSuite() {
             assert(recentOk, 'recent.html failed to render lines');
             await snap('11-recent.png');
 
-            // Status HUD
+            // Status HUD (no legacy #profile-row, uses --synth-hud-width CSS var)
             await cdp.navigate(viewUrl('status_hud.html'));
-            const hudOk = await cdp.evalJs(`(() => {
+            await checkThemeZeroCsp('status_hud.html');
+            const hudInfo = await cdp.evalJs(`(() => {
+                document.documentElement.style.setProperty('--synth-hud-width', '240px');
                 window.synthStatusHudSetState(JSON.stringify({
                     opening: '1', status: 'shown',
                     facts: {
@@ -1147,29 +1506,56 @@ async function runSuite() {
                         target: { name: 'Piper Wright', registration: 'active' }
                     }
                 }));
-                return !document.getElementById('synth-status-hud').hidden &&
-                    document.getElementById('target-name').textContent === 'Piper Wright' &&
-                    document.getElementById('voice-badge').textContent === 'Speaking';
+                const hud = document.getElementById('synth-status-hud');
+                return {
+                    visible: !hud.hidden,
+                    name: document.getElementById('target-name').textContent,
+                    voice: document.getElementById('voice-badge').textContent,
+                    hasProfileRow: Boolean(document.getElementById('profile-row')),
+                    widthPx: Math.round(hud.getBoundingClientRect().width),
+                };
             })()`);
-            assert(hudOk, 'status_hud.html failed to render active speaking state');
+            assert(hudInfo.visible && hudInfo.name === 'Piper Wright' && hudInfo.voice === 'Speaking', 'status_hud.html failed to render active speaking state');
+            assert(!hudInfo.hasProfileRow, 'status_hud.html must not contain legacy #profile-row');
+            assert(hudInfo.widthPx === 240, `status_hud.html ignored --synth-hud-width CSS variable (got ${hudInfo.widthPx}px)`);
             await snap('12-status-hud.png');
 
-            // Confirmation
+            // Confirmation (trade + narrator + plugin kinds)
             await cdp.navigate(viewUrl('confirmation.html'));
+            await checkThemeZeroCsp('confirmation.html');
             const confirmOk = await cdp.evalJs(`(() => {
                 window.synthConfirmationSetState(JSON.stringify({
                     opening: '1', status: 'open', kind: 'trade',
                     title: 'Confirm Purchase', message: 'Buy 1x Fusion Core from Arturo for 180 caps?'
                 }));
-                return !document.getElementById('synth-confirmation').hidden &&
+                const tradeOk = !document.getElementById('synth-confirmation').hidden &&
                     document.getElementById('confirmation-message').textContent.includes('Fusion Core');
+                window.synthConfirmationSetState(JSON.stringify({
+                    opening: '2', status: 'open', kind: 'narrator',
+                    message: 'Allow narrator action?'
+                }));
+                const narratorOk = !document.getElementById('synth-confirmation').hidden &&
+                    !document.getElementById('confirmation-allow').hidden;
+                window.synthConfirmationSetState(JSON.stringify({
+                    opening: '3', status: 'open', kind: 'plugin',
+                    message: 'Allow plugin action?'
+                }));
+                const pluginOk = !document.getElementById('synth-confirmation').hidden &&
+                    !document.getElementById('confirmation-allow').hidden;
+                return tradeOk && narratorOk && pluginOk;
             })()`);
-            assert(confirmOk, 'confirmation.html failed to open trade confirmation');
+            assert(confirmOk, 'confirmation.html failed for trade/narrator/plugin kinds');
             await snap('13-confirmation.png');
+
+            // Startup view (theme.js zero CSP + Default button)
+            await cdp.navigate(viewUrl('startup.html'));
+            await checkThemeZeroCsp('startup.html');
+            const startupOk = await cdp.evalJs(`Boolean(document.getElementById('startup-default-api'))`);
+            assert(startupOk, 'startup.html missing Default reset button');
         });
 
-        // ---- 11. In-Game Server Browser (browser.html CSP + Player & Server Home framing) ----
-        await runCheck('11. Browser Shell (browser.html CSP allows 127.0.0.1:*, Player & Server Home load in-game)', async () => {
+        // ---- 11. In-Game Server Browser (browser.html CSP + .player-browser CSS + Player & Server Home framing) ----
+        await runCheck('11. Browser Shell (browser.html LAN CSP, .player-browser CSS, theme.js zero CSP, Player & Home)', async () => {
             await cdp.navigate(viewUrl('browser.html'));
             const playerUrl = `${mockServer.baseUrl}/ui/configuration?tab=player&ingame=1&playthrough=00000000-0000-4000-8000-000000000001`;
             const homeUrl = `${mockServer.baseUrl}/ui/`;
@@ -1182,19 +1568,37 @@ async function runSuite() {
                     window.__browserCsp.push({ effective: e.effectiveDirective, violated: e.violatedDirective, blocked: e.blockedURI });
                 });
                 window.synthBrowserCommand = (raw) => { window.__browserCmds.push(JSON.parse(raw)); };
-                return meta ? meta.content : '';
+                window.synthTheme('255, 176, 0');
+                const themeHasStyle = Boolean(document.getElementById('synth-theme-game')?.textContent.includes('255, 176, 0'));
+                window.synthTheme('26, 255, 128');
+                return { csp: meta ? meta.content : '', themeHasStyle, cspViolations: window.__browserCsp.slice() };
             })()`);
 
-            assert(cspCheck.includes("frame-src 'self' http://127.0.0.1:* http://localhost:*"), `browser.html CSP missing frame-src 127.0.0.1 allowlist: ${cspCheck}`);
-            assert(cspCheck.includes("child-src 'self' http://127.0.0.1:* http://localhost:*"), `browser.html CSP missing child-src 127.0.0.1 allowlist: ${cspCheck}`);
+            assert(cspCheck.csp.includes("frame-src 'self' http://127.0.0.1:* http://localhost:* http: https:"), `browser.html CSP missing LAN frame-src allowlist: ${cspCheck.csp}`);
+            assert(cspCheck.csp.includes("child-src 'self' http://127.0.0.1:* http://localhost:* http: https:"), `browser.html CSP missing LAN child-src allowlist: ${cspCheck.csp}`);
+            assert(cspCheck.themeHasStyle && cspCheck.cspViolations.length === 0, 'theme.js failed or caused CSP violation on browser.html');
+
+            const waitForBrowserTitle = async (expected) => {
+                const deadline = Date.now() + 4000;
+                while (Date.now() < deadline) {
+                    const ready = await cdp.evalJs(`(() => {
+                        const s = document.getElementById('browser-status');
+                        return Boolean(s && s.classList.contains('is-title') && s.textContent === ${JSON.stringify(expected)});
+                    })()`);
+                    if (ready) return;
+                    await new Promise((r) => setTimeout(r, 50));
+                }
+            };
 
             // Frame Player page
             await cdp.evalJs(`window.synthBrowserSetState(${JSON.stringify({ opening: '1', status: 'open', url: playerUrl })});`);
-            await new Promise((r) => setTimeout(r, 350));
+            await waitForBrowserTitle('Player');
             const playerState = await cdp.evalJs(`(() => {
+                const container = document.getElementById('browser-container');
                 const status = document.getElementById('browser-status');
                 const frame = document.querySelector('#frame-slot iframe');
                 const rect = frame ? frame.getBoundingClientRect() : null;
+                const frameTransform = frame ? getComputedStyle(frame).transform : '';
                 const realCspViolations = window.__browserCsp.slice();
                 // Dispatch synthetic harmless frame-ancestors CSP warning and ensure NO fallback fires!
                 const fakeEvt = new Event('securitypolicyviolation');
@@ -1202,7 +1606,9 @@ async function runSuite() {
                 Object.defineProperty(fakeEvt, 'violatedDirective', { value: 'frame-ancestors' });
                 window.dispatchEvent(fakeEvt);
                 return {
-                    rootHidden: document.getElementById('browser-container').hidden,
+                    rootHidden: container.hidden,
+                    hasPlayerBrowserClass: container.classList.contains('player-browser'),
+                    frameTransform,
                     statusText: status.textContent,
                     isTitle: status.classList.contains('is-title'),
                     frameW: rect ? rect.width : 0,
@@ -1213,6 +1619,8 @@ async function runSuite() {
             })()`);
 
             assert(!playerState.rootHidden, 'Browser shell should be visible');
+            assert(playerState.hasPlayerBrowserClass, 'browser.html missing .player-browser class on Player page');
+            assert(playerState.frameTransform === 'none', `.player-browser CSS failed: iframe transform should be none, got '${playerState.frameTransform}'`);
             assert(playerState.statusText === 'Player' && playerState.isTitle, `Expected Player iframe load title, got '${playerState.statusText}'`);
             assert(playerState.frameW > 200 && playerState.frameH > 200, `Player iframe box collapsed (${playerState.frameW}x${playerState.frameH})`);
             assert(playerState.cspViolations.length === 0, `Unexpected CSP violations: ${JSON.stringify(playerState.cspViolations)}`);
@@ -1221,7 +1629,7 @@ async function runSuite() {
 
             // Frame Server Home
             await cdp.evalJs(`window.__browserCsp = []; window.synthBrowserSetState(${JSON.stringify({ opening: '2', status: 'open', url: homeUrl })});`);
-            await new Promise((r) => setTimeout(r, 350));
+            await waitForBrowserTitle('Server Home');
             const homeState = await cdp.evalJs(`(() => ({
                 statusText: document.getElementById('browser-status').textContent,
                 isTitle: document.getElementById('browser-status').classList.contains('is-title'),

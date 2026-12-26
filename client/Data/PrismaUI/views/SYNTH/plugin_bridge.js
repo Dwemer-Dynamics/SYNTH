@@ -6,6 +6,7 @@
  *                         Secrets carry no value, only "isSet".
  *   saveSettings(values)  patches {name: value} of changed settings; null resets a setting to its
  *                         default (or clears a secret). Resolves to {outcome, error, fields, form}.
+ *   callRoute(method, path, {query, body})  calls one of the plugin's own server routes.
  *   back()                returns to the Plugins window list.
  *   close()               closes the Plugins window.
  */
@@ -40,6 +41,10 @@
     window.synthPlugin = {
         getSettings: function () { return ask('getSettings'); },
         saveSettings: function (values) { return ask('saveSettings', {values: values}); },
+        callRoute: function (method, path, options) {
+            var extra = options || {};
+            return ask('callRoute', {method: method, path: path, query: extra.query || null, body: extra.body === undefined ? null : extra.body});
+        },
         back: function () { return ask('back'); },
         close: function () { return ask('close'); }
     };

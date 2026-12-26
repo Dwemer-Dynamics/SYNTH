@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
     <title>SYNTH Connection</title>
     <link rel="stylesheet" href="menu.css">
     <style>
@@ -111,7 +112,8 @@
             <label for="startup-api">Server Address</label>
             <div class="address-row">
                 <input id="startup-api" maxlength="512" spellcheck="false" autocomplete="off">
-                <button id="startup-save-api">Save</button>
+                <button id="startup-save-api" type="button">Save</button>
+                <button id="startup-default-api" type="button">Default</button>
             </div>
         </div>
     </section>

@@ -2,7 +2,7 @@
 <html class="synth-mcm" lang="en">
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: http: https:; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH Settings</title>
     <link rel="stylesheet" href="config_manager.css?web=4">
@@ -30,17 +30,17 @@
             </div>
         </header>
         <nav class="top-tabs" role="tablist" aria-label="Settings pages">
-            <button id="tab-globals" class="top-tab" data-page="globals" type="button" role="tab" aria-selected="false" disabled aria-controls="globals-page" tabindex="-1">Global Settings</button>
+            <button id="tab-globals" class="top-tab active" data-page="globals" type="button" role="tab" aria-selected="true" aria-controls="globals-page" tabindex="0">Global Settings</button>
             <button id="tab-profiles" class="top-tab" data-page="profiles" type="button" role="tab" aria-selected="false" disabled aria-controls="profiles-page" tabindex="-1">Profiles</button>
             <button id="tab-npcs" class="top-tab" data-page="npcs" type="button" role="tab" aria-selected="false" disabled aria-controls="npcs-page" tabindex="-1">SYNTH NPCs</button>
-            <button id="tab-mcm" class="top-tab active" data-page="mcm" type="button" role="tab" aria-selected="true" aria-controls="mcm-page">SYNTH MCM</button>
+            <button id="tab-mcm" class="top-tab" data-page="mcm" type="button" role="tab" aria-selected="false" aria-controls="mcm-page" tabindex="-1">SYNTH MCM</button>
         </nav>
         <!-- Shown only while it has something to say. -->
         <div class="status-line">
             <span id="status-line" role="status" aria-live="polite">Loading settings...</span>
         </div>
 
-        <section id="globals-page" class="page" role="tabpanel" aria-labelledby="tab-globals" hidden>
+        <section id="globals-page" class="page active" role="tabpanel" aria-labelledby="tab-globals">
             <label class="global-search">
                 Search
                 <input id="global-search" type="search" maxlength="64" placeholder="Find a setting" disabled>
@@ -105,7 +105,7 @@
             </div>
             <p id="npc-detail" role="status"></p>
         </section>
-        <section id="mcm-page" class="page active" role="tabpanel" aria-labelledby="tab-mcm">
+        <section id="mcm-page" class="page" role="tabpanel" aria-labelledby="tab-mcm" hidden>
             <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM pages"></div>
             <div id="mcm-sections" class="settings-grid"></div>
         </section>

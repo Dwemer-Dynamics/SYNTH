@@ -519,15 +519,18 @@
         render();
         pumpServerQueue();
         // Opened from the wheel Profile slot: show the menu target in the NPC editor without overwriting saved tab.
-        // Otherwise restore the last active top-level Settings tab if available, falling back to Global Settings or MCM.
+        // Otherwise default to Global Settings when connected (falling back to SYNTH MCM when offline).
         if (!command && npcOpenPending) selectPanel(npcTab, false);
         else if (!command) {
             const savedPage = readPref('synth_settings_tab', '');
             const savedTab = savedPage ? panelTabs.find(tab => tab.dataset.page === savedPage && !tab.disabled) : null;
-            if (savedTab && (savedTab === localTab || data.connected === true)) {
-                if (savedTab !== localTab) selectPanel(savedTab, false);
-            } else if (data.connected === true && !globalsTab.disabled) {
-                selectPanel(globalsTab, false);
+            const desiredTab = savedTab && (savedTab === localTab || data.connected === true)
+                ? savedTab
+                : (data.connected === true && !globalsTab.disabled ? globalsTab : localTab);
+            if (byId(desiredTab.getAttribute('aria-controls')).hidden) {
+                selectPanel(desiredTab, false);
+            } else if (desiredTab === globalsTab) {
+                requestGlobals();
             }
         }
         if (document.activeElement === document.body) {
@@ -772,31 +775,36 @@
         return card;
     }
 
-    // Server Address card: the title page's address check and write, with a note under the field.
+    // Server Address card: the title page's address check and write, with Save and Default buttons.
+    const DEFAULT_SERVER_ADDRESS = 'http://127.0.0.1:8110/synth/';
     let addressDraft = null, addressNote = null;
     function serverAddressCard() {
         const stored = typeof confirmed.status?.server === 'string' ? confirmed.status.server : '';
         const card = element('section', 'settings-section');
         const row = element('div', 'field mcm-row');
         row.dataset.setting = 'Server.BaseUrl';
-        row.dataset.help = 'Address of your SYNTH server. Default is http://127.0.0.1:8110/synth/. Press Save after typing.';
+        row.dataset.help = 'Address of your SYNTH server. Default is ' + DEFAULT_SERVER_ADDRESS + '. Press Save after typing.';
         const line = element('div', 'mcm-control');
         const input = element('input', 'mcm-address');
         input.type = 'text';
         input.maxLength = 512;
         input.spellcheck = false;
-        input.placeholder = 'http://127.0.0.1:8110/synth/';
+        input.placeholder = DEFAULT_SERVER_ADDRESS;
         input.setAttribute('aria-label', 'Server Address');
         input.value = addressDraft ?? stored;
         // Typing is held while a save is pending, so nothing typed during the round trip is lost.
         input.readOnly = !!pending;
         const save = element('button', 'button secondary compact', 'Save');
+        const resetDefault = element('button', 'button secondary compact', 'Default');
         const ready = () => !expired && !pending && input.value.trim() !== '' && input.value.trim() !== stored;
+        const canReset = () => !expired && !pending && (stored !== DEFAULT_SERVER_ADDRESS || input.value.trim() !== DEFAULT_SERVER_ADDRESS);
         save.disabled = !ready();
+        resetDefault.disabled = !canReset();
         input.oninput = () => {
             addressDraft = input.value;
             addressNote = null;
             save.disabled = !ready();
+            resetDefault.disabled = !canReset();
         };
         const submit = () => { if (ready()) send('address', '', input.value.trim()); };
         input.onkeydown = event => {
@@ -805,7 +813,18 @@
             submit();
         };
         save.onclick = submit;
-        line.append(input, save);
+        resetDefault.onclick = () => {
+            if (!canReset()) return;
+            addressDraft = DEFAULT_SERVER_ADDRESS;
+            input.value = DEFAULT_SERVER_ADDRESS;
+            addressNote = null;
+            if (stored !== DEFAULT_SERVER_ADDRESS) send('address', '', DEFAULT_SERVER_ADDRESS);
+            else {
+                save.disabled = !ready();
+                resetDefault.disabled = !canReset();
+            }
+        };
+        line.append(input, save, resetDefault);
         row.append(element('span', '', 'Server'), line);
         if (addressNote) row.append(element('small', addressNote.error ? 'mcm-address-note error' : 'mcm-address-note', addressNote.text));
         card.append(element('h2', '', 'Server Address'), row);
@@ -1874,12 +1893,29 @@
                     const select = element('select', '');
                     select.disabled = disabled;
                     select.setAttribute('aria-label', setting.label);
-                    for (const opt of setting.options || []) select.add(new Option(opt, opt));
+                    for (const opt of setting.options || []) {
+                        if (opt && typeof opt === 'object') {
+                            const optValue = String(opt.value ?? '');
+                            const optLabel = String(opt.label ?? optValue);
+                            select.add(new Option(optLabel, optValue));
+                        } else {
+                            select.add(new Option(String(opt), String(opt)));
+                        }
+                    }
                     const curStr = String(current ?? '');
                     if (curStr && ![...select.options].some(o => o.value === curStr)) select.add(new Option(curStr, curStr));
                     select.value = curStr;
                     select.onchange = () => setCatalogEdit(setting, select.value);
                     controls.append(select);
+                } else if (setting.control === 'multiline' || setting.control === 'textarea' || setting.type === 'multiline' || setting.type === 'textarea') {
+                    const textarea = element('textarea', '');
+                    textarea.rows = 3;
+                    textarea.maxLength = 4000;
+                    textarea.value = current === null || current === undefined ? '' : String(current);
+                    textarea.disabled = disabled;
+                    textarea.setAttribute('aria-label', setting.label);
+                    textarea.onchange = () => setCatalogEdit(setting, textarea.value);
+                    controls.append(textarea);
                 } else if (setting.control === 'integer' || setting.control === 'number') {
                     const input = element('input', '');
                     input.type = 'number';
@@ -2602,7 +2638,7 @@
         const canReturn = travel ? travel.canReturn === true : false;
         const busyMove = !npcCanAsk() || npcEdit.moveBusy;
         const visitBtn = byId('npc-visit'), teleportBtn = byId('npc-teleport'), returnBtn = byId('npc-return');
-        if (visitBtn) visitBtn.disabled = busyMove || !present || hasChanges;
+        if (visitBtn) visitBtn.disabled = busyMove || !present;
         if (teleportBtn) teleportBtn.disabled = busyMove || !present;
         if (returnBtn) returnBtn.disabled = busyMove || !present || !canReturn;
         const moveStatus = byId('npc-move-status');
@@ -2901,17 +2937,13 @@
         onClose?.();
     }
 
-    function requestCloseNpcEditor() {
-        if (!npcEditor.open) return;
-        if (['save', 'historyAdd'].includes(npcEdit.work?.editor)) return npcStatus('A save is still running.', true);
-        if (byId('history-text')?.value.trim()) return npcStatus('Add or clear the History note before closing the NPC.', true);
-        if (!npcHasAnyDraft()) return closeNpcEditor();
+    function openNpcReview(discardLabel, onDiscard) {
         if (review.open) return;
-        // The unsaved-changes review on close, as for Global Settings and profiles.
         const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
         const name = npcEdit.snapshot?.name.trim() || 'NPC';
         const changedLabels = [...npcEdit.draft.keys()].map(col => npcEdit.inputs.get(col).label);
         if (npcHasVoiceFilterEdit()) changedLabels.push('Voice Filter');
+        if (byId('history-text')?.value.trim()) changedLabels.push('History note');
         byId('review-summary').textContent = (changedLabels.length === 1 ? '1 unsaved change' : changedLabels.length + ' unsaved changes') +
             ' will be lost.';
         first.replaceChildren();
@@ -2929,14 +2961,32 @@
         };
         expand(false);
         more.onclick = () => expand(rest.hidden);
-        byId('review-keep').onclick = () => review.close();
-        byId('review-discard').onclick = () => {
+        const discardBtn = byId('review-discard');
+        discardBtn.textContent = discardLabel;
+        const restoreLabel = () => { discardBtn.textContent = 'Discard And Close'; };
+        byId('review-keep').onclick = () => {
+            review.close();
+            restoreLabel();
+        };
+        discardBtn.onclick = () => {
             if (!review.open) return;
             review.close();
-            closeNpcEditor();
+            restoreLabel();
+            if (byId('history-text')) byId('history-text').value = '';
+            npcEdit.draft.clear();
+            npcEdit.voiceFilterDraft = null;
+            onDiscard();
         };
+        review.addEventListener('close', restoreLabel, { once: true });
         review.showModal();
         first.parentElement.scrollTop = 0;
+    }
+
+    function requestCloseNpcEditor() {
+        if (!npcEditor.open) return;
+        if (['save', 'historyAdd'].includes(npcEdit.work?.editor)) return npcStatus('A save is still running.', true);
+        if (!npcHasAnyDraft() && !byId('history-text')?.value.trim()) return closeNpcEditor();
+        openNpcReview('Discard And Close', closeNpcEditor);
     }
 
     // NPC editor tabs: Actions, Schedules and History. Every request follows the last answered one; the host
@@ -3059,7 +3109,12 @@
     function npcMove(op) {
         if (!npcCanAsk() || npcEdit.moveBusy) return;
         if (op === 'visit') {
-            if (npcHasAnyDraft()) return npcStatus('Save or undo your edits first. Settings closes to travel to this NPC.', true);
+            if (npcHasAnyDraft() || byId('history-text')?.value.trim()) {
+                return openNpcReview('Discard And Go To NPC', () => {
+                    if (sendNpcEditor('move', { base: npcEditRequest, op })) npcStatus('Closing Settings...');
+                    updateNpcActions();
+                });
+            }
             if (sendNpcEditor('move', { base: npcEditRequest, op })) npcStatus('Closing Settings...');
             updateNpcActions();
             return;

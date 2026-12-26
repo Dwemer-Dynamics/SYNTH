@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: http: https:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: http: https:; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH</title>
     <link rel="stylesheet" href="menu.css?group=1">
@@ -29,8 +29,8 @@
         <header class="panel-header">
             <h2 id="diaries-title" class="panel-title">Diaries</h2>
             <div class="panel-controls">
-                <button id="narrator-diary-web" class="btn-refresh" type="button" hidden>Narrator Diary</button>
-                <button id="player-diary" class="btn-refresh" type="button" aria-pressed="false" hidden>My Diary</button>
+                <button id="narrator-diary" class="btn-refresh" type="button" aria-pressed="false" hidden>Narrator Diary</button>
+                <button id="player-diary" class="btn-refresh" type="button" aria-pressed="false" hidden><img id="player-diary-portrait" hidden alt="" width="24" height="32"> My Diary</button>
                 <button id="diaries-refresh" class="btn-refresh" type="button" title="Read the diaries again"><span aria-hidden="true">&#8635;</span> Refresh</button>
                 <button id="diaries-back" class="btn-refresh" type="button">Menu</button>
                 <button id="diaries-close" class="btn-close" type="button" title="Close (Esc)" aria-label="Close diaries">&times;</button>
@@ -85,6 +85,7 @@
                 <button id="life-retry" hidden>Retry</button>
             </div>
             <div id="life-columns" hidden><span>NPC</span><span>Routine</span><span>State</span><span>Last Seen</span><span>Last Run</span><span class="life-sr-only">Actions</span></div>
+            <p id="life-truncated" class="life-truncated" role="status" hidden>Showing the first 200 NPCs. Press Open On Server for more.</p>
             <div id="life-body" tabindex="0" aria-label="Background Life entries">
                 <div id="life-list"></div>
                 <button id="life-older" hidden>Load More</button>
@@ -323,7 +324,7 @@
                 </section>
             </div>
         </div>
-        <footer id="utilities-footer" class="menu-footer" role="status">Hover or focus any tool for details. Running exports keep working while you play.</footer>
+        <footer id="utilities-footer" class="menu-footer" role="status" tabindex="0">Hover or focus any tool for details. Running exports keep working while you play.</footer>
     </section>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">
@@ -547,10 +548,20 @@
                             </details>
                             <details id="vanilla-section" open hidden>
                                 <summary>Context</summary>
-                                <button id="chat-vanilla-dialogue" type="button" role="switch" hidden
-                                        title="Show game dialogue and NPC chatter in chat, and let the AI use it. Saved per game.">Vanilla Dialogue</button>
-                                <button id="chat-spectator" type="button" role="switch" aria-checked="false" hidden
-                                        title="Hide from NPCs so they talk among themselves without hearing you.">Spectator</button>
+                                <div class="row chat-context-row">
+                                    <button id="chat-vanilla-dialogue" type="button" role="switch" hidden
+                                            title="Show game dialogue and NPC chatter in chat, and let the AI use it. Saved per game.">Vanilla Dialogue</button>
+                                    <span id="chat-vanilla-help" class="chat-context-help" tabindex="0" hidden
+                                          title="Show game dialogue and NPC chatter in chat, and let the AI use it. Saved per game."
+                                          aria-label="Vanilla Dialogue help">?</span>
+                                </div>
+                                <div class="row chat-context-row">
+                                    <button id="chat-spectator" type="button" role="switch" aria-checked="false" hidden
+                                            title="Hide from NPCs so they talk among themselves without hearing you.">Spectator</button>
+                                    <span id="chat-spectator-help" class="chat-context-help" tabindex="0" hidden
+                                          title="Hide from NPCs so they talk among themselves without hearing you."
+                                          aria-label="Spectator help">?</span>
+                                </div>
                             </details>
                         </div>
                         <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
@@ -562,6 +573,7 @@
                         <output id="mood-status" role="status"></output>
                     </div>
                     <div id="composer" class="row">
+                        <span id="chat-director-chip" class="chat-mode-chip" hidden>Director</span>
                         <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Say something..."></textarea>
                         <button id="send" title="Send (Enter). Shift+Enter adds a line.">Send</button>
                         <button id="query" hidden>Check Delivery</button>
@@ -590,11 +602,7 @@
                             <button data-advanced="waitHere" title="Close chat. The NPC waits here until released or the wait expires.">Wait Here</button>
                             <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release Wait</button>
                         </div>
-                        <details id="advanced-vision-details" class="vision-options" open>
-                            <summary>PipVision <span id="vision-dot" class="vision-dot is-unknown" aria-hidden="true"></span><span id="vision-status" class="visually-hidden">Snapshot status unknown for the current location.</span></summary>
-                            <button id="vision-store" data-advanced="visionStore" title="Close chat. Store a snapshot of the current location.">Capture Snapshot</button>
-                            <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe Scene</button>
-                        </details>
+                        <button id="chat-bgl" type="button" hidden title="Add or remove this NPC from Background Life.">Join Background Life</button>
                         <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC. Press twice to confirm." hidden>Halt AI Actions</button>
                         <div id="saved-tools" hidden>
                             <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Delete Events...</button>
