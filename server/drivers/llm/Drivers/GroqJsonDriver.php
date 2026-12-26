@@ -215,8 +215,14 @@ class GroqJsonDriver
                 }
 
                 if ($element["role"]=="system") {
-                    $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
-                    $contextDataCopy[]=$element;
+                    if ($pb["system"] === "") {
+                        $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
+                        $contextDataCopy[]=$element;
+                    } else {
+                        // Groq/strict Jinja templates expect a single leading system message; wrap post-history live context as user data.
+                        $pb["system"].="\n".$element["content"]."\n";
+                        $contextDataCopy[]=["role"=>"user","content"=>"[Live Scene Context]\n".$element["content"]];
+                    }
 
                 } else if ($element["role"]=="user") {
                     if (empty($element["content"])) {

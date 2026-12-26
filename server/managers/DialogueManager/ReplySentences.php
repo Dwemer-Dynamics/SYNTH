@@ -13,7 +13,8 @@ final class ReplySentences
     public const MIN_CUT_CHARS = 30;
 
     // Punctuation inside a sentence where a clause cut sounds natural (CHIM 4 ReplyChunker parity).
-    private const CLAUSE_MARK = '/[,;:\x{2014}\x{2013}\x{060C}\x{061B}](?=\s)|[\x{3001}\x{FF0C}\x{FF1B}\x{FF1A}]/u';
+    // Allow unspaced em/en-dashes alongside spaced commas/semicolons/colons and CJK/Arabic equivalents.
+    private const CLAUSE_MARK = '/[,;:\x{060C}\x{061B}](?=\s)|[\x{2014}\x{2013}\x{3001}\x{FF0C}\x{FF1B}\x{FF1A}]/u';
 
     // Match only the separator after a sentence. A following word confirms that the last sentence
     // has ended, even when the provider splits the punctuation, closing quotes and spaces across deltas.

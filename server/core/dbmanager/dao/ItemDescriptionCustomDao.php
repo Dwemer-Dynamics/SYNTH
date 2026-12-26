@@ -45,7 +45,7 @@ final class ItemDescriptionCustomDao
         );
     }
 
-    /** Batch-read both sources for up to 256 upper-case item/mod IDs in a single snapshot query.
+    /** Batch-read both sources in chunks of 256 upper-case item/mod IDs without truncating large sets.
      * @param list<string> $ids
      * @return list<array{plugin:string,baseid:string,name:?string,description:?string,origin:string}>
      */
@@ -58,16 +58,19 @@ final class ItemDescriptionCustomDao
         if ($ids === []) {
             return [];
         }
-        if (count($ids) > 256) {
-            $ids = array_slice($ids, 0, 256);
+        $allRows = [];
+        foreach (array_chunk($ids, 256) as $chunk) {
+            $filter = ' WHERE upper(baseid) IN ('.implode(', ', array_fill(0, count($chunk), '?')).')';
+            $rows = $this->connection()->fetchAllAssociative(
+                'SELECT plugin, baseid, name, description, origin FROM public.core_item_description_custom'.$filter
+                ." UNION ALL SELECT plugin, baseid, name, description, 'stock' AS origin FROM public.core_item_description".$filter,
+                array_merge($chunk, $chunk)
+            );
+            foreach ($rows as $row) {
+                $allRows[] = $row;
+            }
         }
-        $filter = ' WHERE upper(baseid) IN ('.implode(', ', array_fill(0, count($ids), '?')).')';
-
-        return $this->connection()->fetchAllAssociative(
-            'SELECT plugin, baseid, name, description, origin FROM public.core_item_description_custom'.$filter
-            ." UNION ALL SELECT plugin, baseid, name, description, 'stock' AS origin FROM public.core_item_description".$filter,
-            array_merge($ids, $ids)
-        );
+        return $allRows;
     }
 
     /** Which of these upper-case IDs have a custom or stock row under any plugin, in one read.

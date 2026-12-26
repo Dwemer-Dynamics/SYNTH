@@ -145,26 +145,28 @@ function synth_protocol_equipment_prompt(
         usort($items, static fn(array $left, array $right): int =>
             ($right['form_type'] === 43 ? 1 : 0) <=> ($left['form_type'] === 43 ? 1 : 0));
         $weaponCount = count(array_filter($items, static fn(array $item): bool => $item['form_type'] === 43));
-        if (count($items) > SYNTH_EQUIPMENT_MAX_ITEMS_PER_ACTOR) $observation = 'partial';
-        $cappedItems = array_slice($items, 0, SYNTH_EQUIPMENT_MAX_ITEMS_PER_ACTOR);
 
-        // For the addressed NPC, omit items already listed as equipped in <inventory>.
+        // For the addressed NPC, deduplicate against <inventory> BEFORE slicing to 8 so
+        // non-duplicate equipped items past index 8 are never silently discarded.
         $omittedTargetDuplicates = false;
-        if ($role === 'target' && $inventoryPrompt !== '' && $cappedItems !== []) {
+        if ($role === 'target' && $inventoryPrompt !== '' && $items !== []) {
             $filtered = [];
-            foreach ($cappedItems as $item) {
+            foreach ($items as $item) {
                 if (synth_equipment_item_in_inventory_prompt((string) $item['display_name'], $inventoryPrompt)) {
                     $omittedTargetDuplicates = true;
                     continue;
                 }
                 $filtered[] = $item;
             }
-            $cappedItems = $filtered;
+            $items = $filtered;
             // Every equipped target item is already shown in <inventory>: skip repeating this actor.
-            if ($omittedTargetDuplicates && $cappedItems === []) {
+            if ($omittedTargetDuplicates && $items === []) {
                 continue;
             }
         }
+
+        if (count($items) > SYNTH_EQUIPMENT_MAX_ITEMS_PER_ACTOR) $observation = 'partial';
+        $cappedItems = array_slice($items, 0, SYNTH_EQUIPMENT_MAX_ITEMS_PER_ACTOR);
 
         $drawn = $state['weapon_drawn'] ?? null;
         $readiness = $weaponCount === 0 ? null
@@ -221,9 +223,10 @@ function synth_protocol_equipment_prompt(
 
         // Reserve budget for iconic Fallout 4 attire cues alongside item names so optional item descriptions
         // can never crowd out Vault jumpsuit / Power Armor / faction uniform cues.
+        // Inspect the full observed $items list (before slicing to 8) so layered armor pieces never hide an iconic outfit.
         $attireSuffix = '';
-        if ($role === 'player' && $cappedItems !== []) {
-            $attireCues = \Synth\Managers\LibraryManager\ItemInstanceDescriptions::iconicAttireCues($cappedItems);
+        if ($role === 'player' && $items !== []) {
+            $attireCues = \Synth\Managers\LibraryManager\ItemInstanceDescriptions::iconicAttireCues($items);
             if ($attireCues !== []) {
                 $attireText = synth_equipment_prompt_clip('Wearing ' . implode('; ', $attireCues) . '.', 220);
                 if ($attireText !== '') {

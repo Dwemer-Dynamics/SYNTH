@@ -2429,21 +2429,20 @@ function synth_protocol_listener_private_context(array $context): array
 }
 
 // Per-request memoization store for synth_protocol_current_context() and synth_protocol_prompt_snapshot().
-// Keyed by (db object id, session_id, generation, context_sequence, event_type, request_id, ...).
-function &synth_protocol_context_cache_store(): array
+// Keyed by a WeakMap on $db (never recyclable spl_object_id) and canonical event + speaker-override hashes.
+// Composite rechat and action_result contexts are never cached because they depend on live lock/activation state.
+function synth_protocol_context_cache_map(bool $reset = false): \WeakMap
 {
-    static $store = [
-        'current_context' => [],
-        'prompt_snapshot' => [],
-    ];
-    return $store;
+    static $map = null;
+    if ($reset || !$map instanceof \WeakMap) {
+        $map = new \WeakMap();
+    }
+    return $map;
 }
 
 function synth_protocol_reset_context_cache(): void
 {
-    $store = &synth_protocol_context_cache_store();
-    $store['current_context'] = [];
-    $store['prompt_snapshot'] = [];
+    synth_protocol_context_cache_map(true);
 }
 
 function synth_protocol_context_cache_key($db, array $event): ?string
@@ -2455,38 +2454,29 @@ function synth_protocol_context_cache_key($db, array $event): ?string
     if ($sequence < 1) {
         return null;
     }
-    $picked = \Synth\Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
-    $pickedSig = '';
-    if (is_array($picked)) {
-        $pickedId = is_array($picked['identity'] ?? null) ? $picked['identity'] : [];
-        $pickedSig = strval($picked['request_id'] ?? '') . '|'
-            . strval($pickedId['form_id'] ?? '') . '|'
-            . strval($pickedId['origin_plugin'] ?? '');
+    $type = strval($event['type'] ?? '');
+    // Composite action_result and rechat contexts read live activation/inventory/lock state and must never be cached.
+    if ($type === 'action_result'
+        || ($type === 'trigger' && ($event['payload']['kind'] ?? '') === 'rechat')
+        || synth_protocol_owns_rechat($event)) {
+        return null;
     }
-    $capabilities = is_array($event['capabilities'] ?? null) ? $event['capabilities'] : [];
-    return implode('|', [
-        (string) spl_object_id($db),
-        synth_protocol_session_id($event),
-        (string) intval($event['generation'] ?? 0),
-        (string) $sequence,
-        (string) intval($event['payload']['scene_context_sequence'] ?? 0),
-        strval($event['type'] ?? ''),
-        strval($event['payload']['kind'] ?? ''),
-        strval($event['payload']['control']['mode'] ?? ''),
-        strval($event['request_id'] ?? ''),
-        strval($event['turn_id'] ?? ''),
-        implode(',', $capabilities),
-        $pickedSig,
-    ]);
+    if (!function_exists('synth_protocol_canonical_json')) {
+        require_once dirname(__DIR__, 3) . '/managers/ListenerManager/Native/synth_ingress.php';
+    }
+    $picked = \Synth\Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
+    $pickedHash = is_array($picked) ? hash('sha256', synth_protocol_canonical_json($picked)) : '';
+    return hash('sha256', synth_protocol_canonical_json($event)) . '|' . $pickedHash;
 }
 
 // Response consumers share a fresh inventory view; admission and persisted captures retain the original context.
 function synth_protocol_current_context($db, array $event): ?array
 {
     $cacheKey = synth_protocol_context_cache_key($db, $event);
-    $store = &synth_protocol_context_cache_store();
-    if ($cacheKey !== null && array_key_exists($cacheKey, $store['current_context'])) {
-        return $store['current_context'][$cacheKey];
+    $map = synth_protocol_context_cache_map();
+    if ($cacheKey !== null && isset($map[$db]) && array_key_exists($cacheKey, $map[$db]['current_context'])) {
+        synth_protocol_assert_request_active();
+        return $map[$db]['current_context'][$cacheKey];
     }
 
     $context=synth_protocol_original_context($db,$event);
@@ -2519,10 +2509,12 @@ function synth_protocol_current_context($db, array $event): ?array
         && (!isset($picked['owner']) || $picked['owner']===$event)) $context['target']=$picked['identity'];
 
     if ($cacheKey !== null && $context !== null) {
-        if (count($store['current_context']) >= 16) {
-            array_shift($store['current_context']);
+        $bucket = $map[$db] ?? ['current_context' => [], 'prompt_snapshot' => []];
+        if (count($bucket['current_context']) >= 16) {
+            array_shift($bucket['current_context']);
         }
-        $store['current_context'][$cacheKey] = $context;
+        $bucket['current_context'][$cacheKey] = $context;
+        $map[$db] = $bucket;
     }
     return $context;
 }
@@ -2564,9 +2556,10 @@ function synth_protocol_prompt_snapshot($db): ?array
     if (($event['protocol_version'] ?? 1) !== 2) return null;
     if (!is_object($db)) return [];
     $cacheKey = synth_protocol_context_cache_key($db, $event);
-    $store = &synth_protocol_context_cache_store();
-    if ($cacheKey !== null && array_key_exists($cacheKey, $store['prompt_snapshot'])) {
-        return $store['prompt_snapshot'][$cacheKey];
+    $map = synth_protocol_context_cache_map();
+    if ($cacheKey !== null && isset($map[$db]) && array_key_exists($cacheKey, $map[$db]['prompt_snapshot'])) {
+        synth_protocol_assert_request_active();
+        return $map[$db]['prompt_snapshot'][$cacheKey];
     }
     $context = synth_protocol_current_context($db, $event);
     $payload = is_array($context['payload'] ?? null) ? $context['payload'] : [];
@@ -2578,10 +2571,12 @@ function synth_protocol_prompt_snapshot($db): ?array
         $payload=array_replace($payload,synth_protocol_prompt_quests($payload));
     }
     if ($cacheKey !== null && $context !== null) {
-        if (count($store['prompt_snapshot']) >= 16) {
-            array_shift($store['prompt_snapshot']);
+        $bucket = $map[$db] ?? ['current_context' => [], 'prompt_snapshot' => []];
+        if (count($bucket['prompt_snapshot']) >= 16) {
+            array_shift($bucket['prompt_snapshot']);
         }
-        $store['prompt_snapshot'][$cacheKey] = $payload;
+        $bucket['prompt_snapshot'][$cacheKey] = $payload;
+        $map[$db] = $bucket;
     }
     return $payload;
 }

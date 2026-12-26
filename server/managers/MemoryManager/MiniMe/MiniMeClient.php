@@ -98,11 +98,9 @@ final class MiniMeClient
 
     /**
      * Starts non-blocking curl_multi requests to MiniMe endpoints so network/inference work overlaps
-     * with downstream profile and history loading. Returns null when disabled or input is invalid.
-     *
-     * @return array<string, mixed>|null
+     * with downstream profile and history loading. Returns an RAII MiniMePrefetch handle bundle or null.
      */
-    public function startAnalyze(string $text, bool $classify, int $timeoutMs = 400): ?array
+    public function startAnalyze(string $text, bool $classify, int $timeoutMs = 400): ?MiniMePrefetch
     {
         $url = $this->url();
         $text = trim($text);
@@ -145,39 +143,34 @@ final class MiniMeClient
             curl_multi_exec($multi, $running);
         } catch (\Throwable) {
             foreach ($handles as $handle) {
-                curl_multi_remove_handle($multi, $handle);
+                @curl_multi_remove_handle($multi, $handle);
             }
-            curl_multi_close($multi);
+            @curl_multi_close($multi);
             return null;
         }
 
-        return [
-            'multi' => $multi,
-            'handles' => $handles,
-            'bodies' => $bodies,
-            'started_at' => $startedAt,
-            'paths' => $paths,
-            'text' => $text,
-            'classify' => $classify,
-        ];
+        return new MiniMePrefetch($multi, $handles, $bodies, $startedAt, $paths, $text, $classify);
     }
 
     /**
      * Drives a previously started non-blocking MiniMe curl_multi request to completion and records diagnostics.
      *
-     * @param array<string, mixed> $pending Handle bundle returned by startAnalyze().
      * @return array{trigger: ?bool, embedding: ?array, http_code: int}
      */
-    public function finishAnalyze(array $pending, \Closure $assertActive): array
+    public function finishAnalyze(MiniMePrefetch $pending, \Closure $assertActive): array
     {
         $this->calls = [];
         $answers = ['trigger' => null, 'embedding' => null, 'http_code' => 0];
-        $multi = $pending['multi'];
-        $handles = $pending['handles'];
-        $bodies = $pending['bodies'];
-        $startedAt = $pending['started_at'];
-        $paths = $pending['paths'];
+        $multi = $pending->multiHandle();
+        $handles = $pending->handles();
+        $bodies = $pending->bodies;
+        $startedAt = $pending->startedAt;
+        $paths = $pending->paths;
         $recorded = [];
+
+        if ($pending->isClosed() || !$multi instanceof \CurlMultiHandle) {
+            return $answers;
+        }
 
         try {
             // Consume only completed responses. A partial timeout must never suppress a search.
@@ -263,21 +256,10 @@ final class MiniMeClient
         }
     }
 
-    /** Cleanly closes an unused or completed non-blocking MiniMe curl_multi bundle.
-     * @param array<string, mixed> $pending
-     */
-    public static function abortAnalyze(array $pending): void
+    /** Cleanly closes an unused or completed non-blocking MiniMe curl_multi bundle. */
+    public static function abortAnalyze(MiniMePrefetch $pending): void
     {
-        $multi = $pending['multi'] ?? null;
-        $handles = is_array($pending['handles'] ?? null) ? $pending['handles'] : [];
-        if ($multi instanceof \CurlMultiHandle) {
-            foreach ($handles as $handle) {
-                if ($handle instanceof \CurlHandle) {
-                    @curl_multi_remove_handle($multi, $handle);
-                }
-            }
-            @curl_multi_close($multi);
-        }
+        $pending->close();
     }
 
     /** Older servers omit metadata and sometimes encode the vector itself as JSON. */

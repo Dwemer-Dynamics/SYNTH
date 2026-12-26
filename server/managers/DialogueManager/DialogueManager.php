@@ -284,10 +284,10 @@ final class DialogueManager
                 break;
             }
 
-            // Cut an oversized single sentence (>200 chars) at a natural clause mark (>=30 chars).
+            // Cut an oversized single sentence (>200 chars) at a natural clause mark (>=30 chars),
+            // including mid-stream on Line 1 so long unpunctuated openings never stall or overflow.
             $candidate = $firstBoundary === null ? $buffer : substr($buffer, 0, $firstBoundary[0]);
-            $mayCut = $firstBoundary !== null || $final || !$firstLine;
-            if ($mayCut && mb_strlen(trim($candidate), 'UTF-8') > $maxSentence) {
+            if (mb_strlen(trim($candidate), 'UTF-8') > $maxSentence) {
                 $cut = ReplySentences::clauseCutPosition($candidate, $buffer, $maxSentence, ReplySentences::MIN_CUT_CHARS);
                 if ($cut !== null) {
                     $piece = trim(substr($buffer, 0, $cut));

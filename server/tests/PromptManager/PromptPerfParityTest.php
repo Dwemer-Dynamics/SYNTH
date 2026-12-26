@@ -273,6 +273,13 @@ final class PromptPerfParityTest extends TestCase
                     'API_KEY' => 'test-key',
                     'ENFORCE_JSON' => false,
                     'temperature' => 0.7,
+                    'presence_penalty' => 0.0,
+                    'frequency_penalty' => 0.0,
+                    'repetition_penalty' => 0.0,
+                    'top_p' => 1.0,
+                    'min_p' => 0.0,
+                    'top_a' => 0.0,
+                    'top_k' => 0,
                     'MAX_TOKENS_MEMORY' => 256,
                 ],
             ]);
@@ -352,7 +359,72 @@ final class PromptPerfParityTest extends TestCase
     // 3. Memoization, Invalidation & NpcPerception Budget
     // -------------------------------------------------------------------------
 
-    public function testProtocolContextCacheKeyAndInvalidationAndPerceptionTimeout(): void
+    public function testEquipmentPromptPreservesIconicAttirePastCapAndDedupsTargetBeforeCap(): void
+    {
+        $player = [
+            'form_id' => '0x00000014',
+            'origin_plugin' => 'Fallout4.esm',
+            'playthrough_id' => 'save-p6',
+            'display_name' => 'Nate',
+        ];
+        $target = [
+            'form_id' => '0x00002F1F',
+            'origin_plugin' => 'Fallout4.esm',
+            'playthrough_id' => 'save-p6',
+            'display_name' => 'Piper',
+        ];
+
+        // 10 equipped player items where iconic Vault 111 Jumpsuit sits at index 10 (beyond the 8-item cap).
+        $playerInventory = [
+            ['form_id' => '0x00004822', 'origin_plugin' => 'Fallout4.esm', 'display_name' => '10mm Pistol', 'form_type' => 43, 'equipped' => true],
+        ];
+        for ($i = 1; $i <= 8; $i++) {
+            $playerInventory[] = [
+                'form_id' => sprintf('0x0002%04X', $i),
+                'origin_plugin' => 'Fallout4.esm',
+                'display_name' => "Layered Armor Piece {$i}",
+                'form_type' => 29,
+                'equipped' => true,
+            ];
+        }
+        $playerInventory[] = [
+            'form_id' => '0x0001EE7C',
+            'origin_plugin' => 'Fallout4.esm',
+            'display_name' => 'Vault 111 Jumpsuit',
+            'form_type' => 29,
+            'equipped' => true,
+        ];
+
+        // 9 equipped target items; items 1 and 2 are already listed as equipped in <inventory>,
+        // so deduplication BEFORE capping at 8 must preserve item #9!
+        $targetInventory = [];
+        for ($i = 1; $i <= 9; $i++) {
+            $targetInventory[] = [
+                'form_id' => sprintf('0x0003%04X', $i),
+                'origin_plugin' => 'Fallout4.esm',
+                'display_name' => "Target Gear {$i}",
+                'form_type' => 29,
+                'equipped' => true,
+            ];
+        }
+
+        $states = [
+            ['actor' => $player, 'inventory' => $playerInventory, 'inventory_observation' => 'complete', 'weapon_drawn' => true],
+            ['actor' => $target, 'inventory' => $targetInventory, 'inventory_observation' => 'complete', 'weapon_drawn' => false],
+        ];
+        $inventoryPrompt = "<inventory>\n- Target Gear 1 (equipped)\n- Target Gear 2 (equipped)\n</inventory>";
+
+        $prompt = synth_protocol_equipment_prompt($states, $player, $target, null, null, $inventoryPrompt);
+
+        // Player keeps the iconic Vault 111 Jumpsuit attire cue even though 9 armor/weapon items preceded it!
+        self::assertStringContainsString('Attire: Wearing blue-and-gold Vault 111 jumpsuit.', $prompt);
+        // Target omitted items 1 and 2 BEFORE slicing to 8, so Target Gear 9 survived!
+        self::assertStringNotContainsString('Target Gear 1', $prompt);
+        self::assertStringNotContainsString('Target Gear 2', $prompt);
+        self::assertStringContainsString('Target Gear 9', $prompt);
+    }
+
+    public function testProtocolContextCacheKeyWeakMapNonCachingAndInvalidation(): void
     {
         self::assertSame(150, NpcPerception::MAX_TIMEOUT_MS);
 
@@ -366,7 +438,7 @@ final class PromptPerfParityTest extends TestCase
             'type' => 'input_text',
             'request_id' => 'req-1',
             'turn_id' => 'turn-1',
-            'payload' => ['control' => ['mode' => 'STANDARD']],
+            'payload' => ['control' => ['mode' => 'STANDARD'], 'text' => 'Hello Piper'],
             'capabilities' => ['dialogue.conversation'],
         ];
         $eventB = $eventA;
@@ -375,24 +447,98 @@ final class PromptPerfParityTest extends TestCase
         $keyA1 = synth_protocol_context_cache_key($db1, $eventA);
         $keyA2 = synth_protocol_context_cache_key($db1, $eventA);
         $keyB = synth_protocol_context_cache_key($db1, $eventB);
-        $keyDb2 = synth_protocol_context_cache_key($db2, $eventA);
 
         self::assertNotNull($keyA1);
         self::assertSame($keyA1, $keyA2);
         self::assertNotSame($keyA1, $keyB);
-        self::assertNotSame($keyA1, $keyDb2);
 
-        // Verify memoization returns cached snapshot without touching DB, and reset invalidates cleanly.
+        // Changing SYNTH_EVENT_COMMENT_SPEAKER (including owner) changes the cache key.
+        Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER', ['request_id' => 'req-1', 'identity' => ['form_id' => '0x00002F1F'], 'owner' => $eventA]);
+        $keyWithSpeakerA = synth_protocol_context_cache_key($db1, $eventA);
+        Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER', ['request_id' => 'req-1', 'identity' => ['form_id' => '0x00002F1F'], 'owner' => $eventB]);
+        $keyWithSpeakerB = synth_protocol_context_cache_key($db1, $eventA);
+        self::assertNotSame($keyA1, $keyWithSpeakerA);
+        self::assertNotSame($keyWithSpeakerA, $keyWithSpeakerB);
+        Bootstrap::forget('SYNTH_EVENT_COMMENT_SPEAKER');
+
+        // Rechat and action_result composite contexts must NEVER be cached.
+        $rechatEvent = $eventA;
+        $rechatEvent['type'] = 'trigger';
+        $rechatEvent['payload'] = ['kind' => 'rechat'];
+        self::assertNull(synth_protocol_context_cache_key($db1, $rechatEvent));
+
+        $actionResultEvent = $eventA;
+        $actionResultEvent['type'] = 'action_result';
+        self::assertNull(synth_protocol_context_cache_key($db1, $actionResultEvent));
+
+        // WeakMap isolates distinct DB objects without recyclable spl_object_id keys.
         synth_protocol_reset_context_cache();
         Bootstrap::set('SYNTH_REQUEST_EVENT', ['json' => $eventA]);
-        $store = &synth_protocol_context_cache_store();
-        $store['prompt_snapshot'][$keyA1] = ['world' => ['location' => 'Diamond City']];
+        $map = synth_protocol_context_cache_map();
+        self::assertInstanceOf(\WeakMap::class, $map);
+        $map[$db1] = [
+            'current_context' => [],
+            'prompt_snapshot' => [$keyA1 => ['world' => ['location' => 'Diamond City']]],
+        ];
 
         self::assertSame(['world' => ['location' => 'Diamond City']], synth_protocol_prompt_snapshot($db1));
+        self::assertFalse(isset($map[$db2]), 'WeakMap cache for db1 must never leak to db2');
+
+        // Freeing $db1 drops its WeakMap entry automatically (no spl_object_id reuse bug).
+        unset($db1);
+        self::assertCount(0, $map);
 
         synth_protocol_reset_context_cache();
-        self::assertSame([], $store['prompt_snapshot']);
-        self::assertSame([], $store['current_context']);
+        self::assertCount(0, synth_protocol_context_cache_map());
+    }
+
+    public function testMiniMePrefetchRaiiDestructorAndMemoryRecallMismatchCleanup(): void
+    {
+        // RAII MiniMePrefetch automatically closes its curl_multi handle when destructed.
+        $closedCount = 0;
+        $multi = curl_multi_init();
+        $handle = curl_init('http://127.0.0.1:1/embed');
+        curl_multi_add_handle($multi, $handle);
+        $prefetch = new \Synth\Managers\MemoryManager\MiniMe\MiniMePrefetch(
+            $multi,
+            ['embed' => $handle],
+            new \ArrayObject(['embed' => '']),
+            ['embed' => hrtime(true)],
+            ['embed'],
+            'Remember Sanctuary Hills?',
+            true,
+            static function () use (&$closedCount): void {
+                $closedCount++;
+            }
+        );
+        self::assertFalse($prefetch->isClosed());
+        unset($prefetch);
+        self::assertSame(1, $closedCount, 'MiniMePrefetch::__destruct() must abort/close curl handles automatically');
+
+        // MemoryRecall::search() must clear and abort an unconsumed prefetch on early return / mismatch.
+        $aborted = 0;
+        $m2 = curl_multi_init();
+        $p2 = new \Synth\Managers\MemoryManager\MiniMe\MiniMePrefetch(
+            $m2,
+            [],
+            new \ArrayObject([]),
+            [],
+            [],
+            'Different query',
+            true,
+            static function () use (&$aborted): void {
+                $aborted++;
+            }
+        );
+        \Synth\Managers\MemoryManager\MemoryRecall::registerPrefetchForTest('req-1', 'Different query', true, $p2);
+        self::assertTrue(\Synth\Managers\MemoryManager\MemoryRecall::hasPendingPrefetch());
+
+        // Trigger early-return (disabled) search -> must abort & clear pending prefetch.
+        Bootstrap::forget('SYNTH_CLAIMED_REQUEST');
+        \Synth\Managers\MemoryManager\MemoryRecall::search('Unrelated query', 'Piper', 0, false);
+        self::assertFalse(\Synth\Managers\MemoryManager\MemoryRecall::hasPendingPrefetch());
+        self::assertTrue($p2->isClosed());
+        self::assertSame(1, $aborted);
     }
 
     // -------------------------------------------------------------------------
@@ -411,6 +557,24 @@ final class PromptPerfParityTest extends TestCase
         $first = DialogueManager::takeSentences($buf, false, true);
         self::assertSame(['Hey! Stay sharp out here.'], $first);
         self::assertSame('Watch the rooftops.', $buf);
+
+        // Line 1 mid-stream ($final = false, $firstLine = true) cuts an oversized (>200 char) sentence at >= 30 chars.
+        $line1Long = 'Well, listen carefully because the raiders up near Corvega have been watching the northern road for days, '
+            . 'and if we cut through the ruins by the river after dusk; we can slip right past their lookout towers without firing a shot';
+        self::assertGreaterThan(200, mb_strlen($line1Long, 'UTF-8'));
+        $line1Buf = $line1Long;
+        $line1Cut = DialogueManager::takeSentences($line1Buf, false, true);
+        self::assertCount(1, $line1Cut, 'Line 1 must mid-stream clause-cut when exceeding 200 chars');
+        self::assertGreaterThanOrEqual(30, mb_strlen($line1Cut[0], 'UTF-8'));
+        self::assertLessThanOrEqual(200, mb_strlen($line1Cut[0], 'UTF-8'));
+        self::assertNotSame('', trim($line1Buf));
+
+        // Unspaced em-dash (—) and en-dash (–) are valid clause cuts without requiring a following space.
+        $emDashSentence = 'Listen closely because the Diamond City guards have been doubling their patrols along the wall—nobody gets through the main gate without a signed pass from Mayor McDonough these days and even traders wait for hours outside.';
+        self::assertGreaterThan(200, mb_strlen($emDashSentence, 'UTF-8'));
+        $emCut = ReplySentences::clauseCutPosition($emDashSentence);
+        self::assertNotNull($emCut);
+        self::assertStringEndsWith('—', substr($emDashSentence, 0, $emCut));
 
         // Later lines accumulate until >= 120 chars (up to 200 chars).
         $laterBuf = 'First short follow-up sentence. Second short follow-up sentence. Third short follow-up sentence that pushes us past one hundred twenty characters cleanly. Final trailing fragment';
