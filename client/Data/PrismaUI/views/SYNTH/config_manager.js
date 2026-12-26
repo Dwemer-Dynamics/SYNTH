@@ -1928,29 +1928,12 @@
                     const select = element('select', '');
                     select.disabled = disabled;
                     select.setAttribute('aria-label', setting.label);
-                    for (const opt of setting.options || []) {
-                        if (opt && typeof opt === 'object') {
-                            const optValue = String(opt.value ?? '');
-                            const optLabel = String(opt.label ?? optValue);
-                            select.add(new Option(optLabel, optValue));
-                        } else {
-                            select.add(new Option(String(opt), String(opt)));
-                        }
-                    }
+                    for (const opt of setting.options || []) select.add(new Option(opt, opt));
                     const curStr = String(current ?? '');
                     if (curStr && ![...select.options].some(o => o.value === curStr)) select.add(new Option(curStr, curStr));
                     select.value = curStr;
                     select.onchange = () => setCatalogEdit(setting, select.value);
                     controls.append(select);
-                } else if (setting.control === 'multiline' || setting.control === 'textarea' || setting.type === 'multiline' || setting.type === 'textarea') {
-                    const textarea = element('textarea', '');
-                    textarea.rows = 3;
-                    textarea.maxLength = 4000;
-                    textarea.value = current === null || current === undefined ? '' : String(current);
-                    textarea.disabled = disabled;
-                    textarea.setAttribute('aria-label', setting.label);
-                    textarea.onchange = () => setCatalogEdit(setting, textarea.value);
-                    controls.append(textarea);
                 } else if (setting.control === 'integer' || setting.control === 'number') {
                     const input = element('input', '');
                     input.type = 'number';
@@ -2673,7 +2656,7 @@
         const canReturn = travel ? travel.canReturn === true : false;
         const busyMove = !npcCanAsk() || npcEdit.moveBusy;
         const visitBtn = byId('npc-visit'), teleportBtn = byId('npc-teleport'), returnBtn = byId('npc-return');
-        if (visitBtn) visitBtn.disabled = busyMove || !present;
+        if (visitBtn) visitBtn.disabled = busyMove || !present || hasChanges;
         if (teleportBtn) teleportBtn.disabled = busyMove || !present;
         if (returnBtn) returnBtn.disabled = busyMove || !present || !canReturn;
         const moveStatus = byId('npc-move-status');
@@ -2972,13 +2955,17 @@
         onClose?.();
     }
 
-    function openNpcReview(discardLabel, onDiscard) {
+    function requestCloseNpcEditor() {
+        if (!npcEditor.open) return;
+        if (['save', 'historyAdd'].includes(npcEdit.work?.editor)) return npcStatus('A save is still running.', true);
+        if (byId('history-text')?.value.trim()) return npcStatus('Add or clear the History note before closing the NPC.', true);
+        if (!npcHasAnyDraft()) return closeNpcEditor();
         if (review.open) return;
+        // The unsaved-changes review on close, as for Global Settings and profiles.
         const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
         const name = npcEdit.snapshot?.name.trim() || 'NPC';
         const changedLabels = [...npcEdit.draft.keys()].map(col => npcEdit.inputs.get(col).label);
         if (npcHasVoiceFilterEdit()) changedLabels.push('Voice Filter');
-        if (byId('history-text')?.value.trim()) changedLabels.push('History note');
         byId('review-summary').textContent = (changedLabels.length === 1 ? '1 unsaved change' : changedLabels.length + ' unsaved changes') +
             ' will be lost.';
         first.replaceChildren();
@@ -2996,33 +2983,14 @@
         };
         expand(false);
         more.onclick = () => expand(rest.hidden);
-        const discardBtn = byId('review-discard');
-        discardBtn.textContent = discardLabel;
-        const restoreLabel = () => { discardBtn.textContent = 'Discard And Close'; };
-        byId('review-keep').onclick = () => {
-            review.close();
-            restoreLabel();
-        };
-        discardBtn.onclick = () => {
+        byId('review-keep').onclick = () => review.close();
+        byId('review-discard').onclick = () => {
             if (!review.open) return;
             review.close();
-            restoreLabel();
-            if (onDiscard() === false) return;
-            if (byId('history-text')) byId('history-text').value = '';
-            npcEdit.draft.clear();
-            npcEdit.voiceFilterDraft = null;
-            if (npcEditor.open) updateNpcActions();
+            closeNpcEditor();
         };
-        review.addEventListener('close', restoreLabel, { once: true });
         review.showModal();
         first.parentElement.scrollTop = 0;
-    }
-
-    function requestCloseNpcEditor() {
-        if (!npcEditor.open) return;
-        if (['save', 'historyAdd'].includes(npcEdit.work?.editor)) return npcStatus('A save is still running.', true);
-        if (!npcHasAnyDraft() && !byId('history-text')?.value.trim()) return closeNpcEditor();
-        openNpcReview('Discard And Close', closeNpcEditor);
     }
 
     // NPC editor tabs: Actions, Schedules and History. Every request follows the last answered one; the host
@@ -3145,14 +3113,7 @@
     function npcMove(op) {
         if (!npcCanAsk() || npcEdit.moveBusy) return;
         if (op === 'visit') {
-            if (npcHasAnyDraft() || byId('history-text')?.value.trim()) {
-                return openNpcReview('Discard And Go To NPC', () => {
-                    const sent = sendNpcEditor('move', { base: npcEditRequest, op });
-                    if (sent) npcStatus('Closing Settings...');
-                    updateNpcActions();
-                    return sent;
-                });
-            }
+            if (npcHasAnyDraft()) return npcStatus('Save or undo your edits first. Settings closes to travel to this NPC.', true);
             if (sendNpcEditor('move', { base: npcEditRequest, op })) npcStatus('Closing Settings...');
             updateNpcActions();
             return;

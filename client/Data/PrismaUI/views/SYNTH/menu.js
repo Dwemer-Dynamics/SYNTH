@@ -2609,8 +2609,13 @@
             status.textContent = '';
         }
         hypnosisConfirmText = '';
-        hypnosisArmed = armed && Boolean(hypnosis?.offered) && Boolean(session);
+        hypnosisArmed = armed && selectedObject === 0 && Boolean(hypnosis?.offered) && Boolean(session);
         if (hypnosisArmed) smartWaitArmed = false;
+        const modeSelect = byId('chat-mode');
+        if (!hypnosisArmed && modeSelect && modeSelect.value === 'hypnosis') {
+            modeSelect.value = smartWaitArmed ? 'smart-wait' : (currentChatMode || 'STANDARD');
+            markChip(modeSelect);
+        }
         updateChatPlaceholder();
         if (hypnosisArmed) status.textContent = 'Hypnosis: describe who ' + hypnosisName() + ' becomes.';
     }
@@ -3528,6 +3533,7 @@
         list.replaceChildren();
         const activeObj = selectedObject > 0 ? objectChoices.find(item => item.oid === selectedObject) : null;
         if (activeObj) {
+            if (hypnosisArmed || hypnosisConfirmText) setHypnosisArmed(false);
             nobodyChat = false;
             const recipient = byId('recipient');
             recipient.textContent = recipient.title = activeObj.name;

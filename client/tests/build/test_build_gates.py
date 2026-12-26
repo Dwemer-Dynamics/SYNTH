@@ -2123,49 +2123,39 @@ function makeEl(id, doc) {{
     nowMs = 2050;
     (docListeners.keydown || []).forEach(fn => fn({{ key: 'Escape', preventDefault() {{}} }}));
     if (answers.length !== 2 || answers[1].answer !== 'cancel' || answers[1].opening !== '2') throw new Error('esc dismiss failed');
-    // Action, Narrator, and Plugin Allow
+    // Action Allow
     nowMs = 3000;
     ctx.synthConfirmationSetState(JSON.stringify({{ opening: '3', status: 'open', kind: 'action', message: 'Allow Hypnosis?' }}));
     nowMs = 3500;
     els['confirmation-allow'].click();
     if (answers.length !== 3 || answers[2].answer !== 'allow' || answers[2].opening !== '3') throw new Error('allow failed');
-    nowMs = 3600;
-    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '31', status: 'open', kind: 'narrator', message: 'Allow Narrator Action?' }}));
-    nowMs = 4050;
-    els['confirmation-allow'].click();
-    if (answers.length !== 4 || answers[3].answer !== 'allow' || answers[3].opening !== '31') throw new Error('narrator allow failed');
-    nowMs = 4100;
-    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '32', status: 'open', kind: 'plugin', message: 'Allow Plugin Action?' }}));
-    nowMs = 4550;
-    els['confirmation-allow'].click();
-    if (answers.length !== 5 || answers[4].answer !== 'allow' || answers[4].opening !== '32') throw new Error('plugin allow failed');
     // Rollback (Timeline Warning): Decide Later focus, bold lead line, arm delay on Delete History & Keep History
-    nowMs = 5000;
+    nowMs = 4000;
     els['confirmation-message'].children = [];
-    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '40', status: 'open', kind: 'rollback', message: 'You went back 2 in-game days.\\n5 events came after.' }}));
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '4', status: 'open', kind: 'rollback', message: 'You went back 2 in-game days.\\n5 events came after.' }}));
     if (els['confirmation-title'].textContent !== 'Timeline Warning') throw new Error('bad rollback title');
     if (els['confirmation-cancel'].textContent !== 'Decide Later') throw new Error('bad rollback cancel label');
     if (els['confirmation-delete'].hidden || els['confirmation-delete'].textContent !== 'Delete History') throw new Error('bad rollback delete btn');
     if (els['confirmation-keep'].hidden || doc.activeElement !== els['confirmation-cancel']) throw new Error('bad rollback focus/keep');
     if (els['confirmation-message'].children.length < 2 || els['confirmation-message'].children[0].tagName !== 'STRONG') throw new Error('missing bold lead');
-    nowMs = 5100;
+    nowMs = 4100;
     els['confirmation-keep'].click();
-    if (answers.length !== 5) throw new Error('rollback arm delay failed');
-    nowMs = 5500;
+    if (answers.length !== 3) throw new Error('rollback arm delay failed');
+    nowMs = 4500;
     els['confirmation-delete'].click();
-    if (answers.length !== 6 || answers[5].answer !== 'delete' || answers[5].opening !== '40') throw new Error('rollback delete failed');
+    if (answers.length !== 4 || answers[3].answer !== 'delete' || answers[3].opening !== '4') throw new Error('rollback delete failed');
     // RollbackDelete (Delete History?): Cancel focus, Delete button sends confirmDelete after arm delay
-    nowMs = 6000;
-    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '50', status: 'open', kind: 'rollbackDelete', message: 'This cannot be undone.\\nYour game save is not affected.' }}));
+    nowMs = 5000;
+    ctx.synthConfirmationSetState(JSON.stringify({{ opening: '5', status: 'open', kind: 'rollbackDelete', message: 'This cannot be undone.\\nYour game save is not affected.' }}));
     if (els['confirmation-title'].textContent !== 'Delete History?' || els['confirmation-delete'].textContent !== 'Delete' || !els['confirmation-keep'].hidden) throw new Error('bad rollbackDelete');
-    nowMs = 6100;
+    nowMs = 5100;
     els['confirmation-delete'].click();
-    if (answers.length !== 6) throw new Error('rollbackDelete arm delay failed');
-    nowMs = 6450;
+    if (answers.length !== 4) throw new Error('rollbackDelete arm delay failed');
+    nowMs = 5450;
     els['confirmation-delete'].click();
-    if (answers.length !== 7 || answers[6].answer !== 'confirmDelete' || answers[6].opening !== '50') throw new Error('confirmDelete failed');
+    if (answers.length !== 5 || answers[4].answer !== 'confirmDelete' || answers[4].opening !== '5') throw new Error('confirmDelete failed');
     // Warning kinds: version, incompatible, connection, pluginIssues
-    let op = 60;
+    let op = 6;
     for (const [k, expectedTitle] of [['version','Version Mismatch'],['incompatible','Incompatible Versions'],['connection','SYNTH Connection Warning'],['pluginIssues','SYNTH Plugin Warning']]) {{
         nowMs += 1000;
         ctx.synthConfirmationSetState(JSON.stringify({{ opening: String(op), status: 'open', kind: k, message: expectedTitle + '\\nDetails here.' }}));

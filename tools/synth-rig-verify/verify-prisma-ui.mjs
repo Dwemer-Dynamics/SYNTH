@@ -469,7 +469,7 @@ async function runSuite() {
                         wheelSwitches: true,
                     },
                     capabilities: [
-                        'chat', 'interact', 'settings', 'characterCreator', 'itemNpc',
+                        'chat', 'settings', 'characterCreator', 'itemNpc',
                         'diary.player', 'diary.narrator', 'diary.npc',
                         'backgroundLife', 'lifeDashboard', 'placeUtilities', 'voiceUtilities',
                         'initializeUtilities', 'locationUtilities', 'mapTiles', 'questStopUtilities',
@@ -550,7 +550,7 @@ async function runSuite() {
                         wheelSwitches: false,
                     },
                     capabilities: [
-                        'chat', 'interact', 'settings', 'characterCreator', 'itemNpc',
+                        'chat', 'settings', 'characterCreator', 'itemNpc',
                         'diary.player', 'diary.narrator', 'diary.npc',
                         'backgroundLife', 'lifeDashboard', 'placeUtilities', 'voiceUtilities',
                         'initializeUtilities', 'locationUtilities', 'mapTiles', 'questStopUtilities',
@@ -590,7 +590,7 @@ async function runSuite() {
                         wheelSwitches: true,
                     },
                     capabilities: [
-                        'chat', 'interact', 'settings', 'characterCreator', 'itemNpc',
+                        'chat', 'settings', 'characterCreator', 'itemNpc',
                         'diary.player', 'diary.narrator', 'diary.npc',
                         'backgroundLife', 'lifeDashboard', 'placeUtilities', 'voiceUtilities',
                         'initializeUtilities', 'locationUtilities', 'mapTiles', 'questStopUtilities',
@@ -1121,6 +1121,43 @@ async function runSuite() {
                 modeSel.dispatchEvent(new Event('change', { bubbles: true }));
                 chatInput.value = '';
 
+                // Verify selecting an Item NPC while Hypnosis is armed disarms Hypnosis, clears confirmation, and dispatches objectSend
+                modeSel.value = 'hypnosis';
+                modeSel.dispatchEvent(new Event('change', { bubbles: true }));
+                chatInput.value = 'Forget your press pass.';
+                document.getElementById('send').click();
+                const hypArmedStatusBeforeItem = document.getElementById('send-status').textContent;
+                window.__sendToPage({
+                    type: 'chatObjectState', opening, generation: '1', token: 'tok-master-1',
+                    objects: [{ oid: 1, name: 'Desk Fan', distance: 140, held: false, isPrivate: false }],
+                    selected: 1,
+                });
+                const itemAfterHyp = {
+                    armedStatusBefore: hypArmedStatusBeforeItem,
+                    statusAfter: document.getElementById('send-status').textContent,
+                    modeAfter: modeSel.value,
+                    recipientAfter: document.getElementById('recipient').textContent,
+                    placeholderAfter: chatInput.placeholder,
+                };
+                const beforeItemSend = window.__commands.length;
+                document.getElementById('send').click();
+                const itemSendCmds = window.__commands.slice(beforeItemSend);
+                itemAfterHyp.sentObjectSend = itemSendCmds.some(c => c.action === 'objectSend' && c.object === 1);
+                itemAfterHyp.sentHypnosis = itemSendCmds.some(c => c.action === 'hypnosis');
+                const objCmd = itemSendCmds.find(c => c.action === 'objectSend');
+                if (objCmd) {
+                    window.__sendToPage({
+                        type: 'chatSendResult', opening, generation: '1', token: 'tok-master-1',
+                        request: objCmd.request, outcome: 'accepted',
+                    });
+                }
+                window.__sendToPage({
+                    type: 'chatObjectState', opening, generation: '1', token: 'tok-master-1',
+                    objects: [{ oid: 1, name: 'Desk Fan', distance: 140, held: false, isPrivate: false }],
+                    selected: 0,
+                });
+                chatInput.value = '';
+
                 // Verify live Vanilla Dialogue toggle immediately hides existing .vanilla line
                 const vanillaLine = document.querySelector('#lines p.vanilla');
                 const vanillaVisibleBefore = vanillaLine ? getComputedStyle(vanillaLine).display !== 'none' : false;
@@ -1171,6 +1208,7 @@ async function runSuite() {
                     hypSentSecondPress,
                     hypConfirmMsg,
                     placeholders,
+                    itemAfterHyp,
                 };
             })()`);
 
@@ -1198,6 +1236,22 @@ async function runSuite() {
             assert(info.placeholders.smartWaitStatus === 'Smart Wait: describe what you do while waiting, then wait in game.', `Smart Wait status mismatch: ${info.placeholders.smartWaitStatus}`);
             assert(info.placeholders.cheatMode === 'Cheat Mode: say what Piper Wright feels, says or does. Enter sends.', `Cheat Mode placeholder mismatch: ${info.placeholders.cheatMode}`);
             assert(info.placeholders.hypnosis === 'Describe who Piper Wright becomes.', `Hypnosis placeholder mismatch: ${info.placeholders.hypnosis}`);
+            assert(
+                info.itemAfterHyp.armedStatusBefore === 'Press Enter again to hypnotise Piper Wright.',
+                `Expected armed Hypnosis prompt before Item NPC selection, got '${info.itemAfterHyp.armedStatusBefore}'`
+            );
+            assert(
+                info.itemAfterHyp.statusAfter === '' && info.itemAfterHyp.modeAfter !== 'hypnosis',
+                `Selecting Item NPC did not disarm Hypnosis (status='${info.itemAfterHyp.statusAfter}', mode='${info.itemAfterHyp.modeAfter}')`
+            );
+            assert(
+                info.itemAfterHyp.recipientAfter === 'Desk Fan' && info.itemAfterHyp.placeholderAfter === 'Say something to Desk Fan...',
+                `Item NPC recipient/placeholder mismatch after disarming Hypnosis (${info.itemAfterHyp.recipientAfter} / ${info.itemAfterHyp.placeholderAfter})`
+            );
+            assert(
+                info.itemAfterHyp.sentObjectSend && !info.itemAfterHyp.sentHypnosis,
+                `Item NPC send dispatched wrong action after Hypnosis (objectSend=${info.itemAfterHyp.sentObjectSend}, hypnosis=${info.itemAfterHyp.sentHypnosis})`
+            );
             await snap('04-chatbox.png');
 
             // Verify nobody-listening placeholder takes precedence over Speech mode when no NPC can hear

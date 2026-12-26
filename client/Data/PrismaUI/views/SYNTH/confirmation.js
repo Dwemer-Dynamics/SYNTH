@@ -35,14 +35,6 @@
             controls: [cancelButton, acceptButton, closeButton],
             effectful: {buy: true}
         },
-        purchase: {
-            title: 'Confirm Purchase',
-            closeLabel: 'Cancel Purchase',
-            dismiss: 'cancel',
-            shown: [acceptButton],
-            controls: [cancelButton, acceptButton, closeButton],
-            effectful: {buy: true}
-        },
         payment: {
             title: 'Give Caps',
             closeLabel: 'Cancel',
@@ -52,22 +44,6 @@
             effectful: {give: true}
         },
         action: {
-            title: 'Allow Action?',
-            closeLabel: 'Cancel',
-            dismiss: 'cancel',
-            shown: [allowButton],
-            controls: [cancelButton, allowButton, closeButton],
-            effectful: {allow: true}
-        },
-        narrator: {
-            title: 'Allow Action?',
-            closeLabel: 'Cancel',
-            dismiss: 'cancel',
-            shown: [allowButton],
-            controls: [cancelButton, allowButton, closeButton],
-            effectful: {allow: true}
-        },
-        plugin: {
             title: 'Allow Action?',
             closeLabel: 'Cancel',
             dismiss: 'cancel',
@@ -185,7 +161,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed",
-    // "kind": "trade" | "purchase" | "payment" | "action" | "narrator" | "plugin" | "rollback" | "rollbackDelete" | "version" | "incompatible" | "connection" | "pluginIssues",
+    // "kind": "trade" | "payment" | "action" | "rollback" | "rollbackDelete" | "version" | "incompatible" | "connection" | "pluginIssues",
     // "title"?: string, "message": string}. Only a newer opening can show the dialog, and only the current one can close it.
     window.synthConfirmationSetState = function (json) {
         var state;
