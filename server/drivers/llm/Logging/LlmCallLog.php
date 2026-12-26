@@ -58,6 +58,7 @@ final class LlmCallLog
         ?\Throwable $error = null,
         ?string $errorMessage = null,
         ?array $providerUsage = null,
+        bool $omitPayload = false,
     ): void {
         if (!$this->open) {
             return;
@@ -72,7 +73,7 @@ final class LlmCallLog
             'provider_usage' => $providerUsage,
             'http_status' => $seen['status'],
             'url' => $seen['url'],
-            'request_body' => $seen['body'],
+            'request_body' => $omitPayload ? null : $seen['body'],
             'error' => $error,
             'error_message' => $errorMessage,
             'secrets' => $this->secrets,

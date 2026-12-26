@@ -1585,6 +1585,8 @@ class OpenRouterJsonDriver
         }
         
         
+        [$bounds, $maxResponseBytes, $omitPayloadLogs] = \Synth\Drivers\Llm\LlmWrapper::takeFastOptions($customParms);
+
         foreach ($customParms as $parm=>$value) {
             $data[$parm]=$value;
         }
@@ -1614,20 +1616,21 @@ class OpenRouterJsonDriver
             "X-Title: Dwemer Dynamics"
         );
 
-        $options = array(
-            'http' => array(
-                'follow_location' => 0,
-                'method' => 'POST',
-                'header' => implode("\r\n", $headers),
-                'content' => json_encode($data),
-                // Background calls need the same model allowance as streaming dialogue.
-                'timeout' => max(intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 30), $this->_timeout)
-            )
+        $httpOptions = array(
+            'follow_location' => 0,
+            'method' => 'POST',
+            'header' => implode("\r\n", $headers),
+            'content' => json_encode($data),
+            // Background calls need the same model allowance as streaming dialogue unless a caller specifies a tighter bound.
+            'timeout' => max(intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 30), $this->_timeout)
         );
+        $options = array('http' => $bounds + $httpOptions);
 
         $context = stream_context_create($options);
         
-        file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+        if (!$omitPayloadLogs) {
+            file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+        }
 
         try {
             if (PHP_SAPI === 'cli' && getenv('PHPUNIT_TEST') && \Synth\Bootstrap::has('mockConnectorSend')) {
@@ -1635,12 +1638,15 @@ class OpenRouterJsonDriver
                 $json_response = is_resource($mockResponse)
                     ? stream_get_contents($mockResponse)
                     : $mockResponse;
+                if (is_string($json_response) && strlen($json_response) > $maxResponseBytes) {
+                    $json_response = false;
+                }
             } else {
-                $json_response = synth_provider_fetch($this->_url, $context, $responseHeaders, dialogue: $stage !== null);
+                $json_response = synth_provider_fetch($this->_url, $context, $responseHeaders, $maxResponseBytes, dialogue: $stage !== null);
             }
             if ($json_response === false) {
                $error = error_get_last();
-              \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'OpenRouterJsonDriver', "Error fetching response from URL: " . $this->_url . ". Error: " . $error['message']);
+              \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'OpenRouterJsonDriver', "Error fetching response from URL: " . $this->_url . ". Error: " . ($error['message'] ?? 'unknown'));
             }
         } catch (Exception $e) {
             if ($e instanceof \Synth\Drivers\Llm\ModelBusy || $e instanceof SYNTHProtocolCancelled
@@ -1660,19 +1666,21 @@ class OpenRouterJsonDriver
             
             // Check for API error response (e.g., {"error": {"message": "..."}})
             if (is_array($text_response) && isset($text_response["error"])) {
-                file_put_contents(
-                    dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",
-                    date(DATE_ATOM)."\n=\n".$json_response."\n=\n",
-                    FILE_APPEND
-                );
+                if (!$omitPayloadLogs) {
+                    file_put_contents(
+                        dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",
+                        date(DATE_ATOM)."\n=\n".$json_response."\n=\n",
+                        FILE_APPEND
+                    );
+                }
                 $errorMsg = "ERROR|API_ERROR";
                 if (is_array($text_response["error"]) && isset($text_response["error"]["message"])) {
                     $errorMsg .= "|" . substr($text_response["error"]["message"], 0, 200);
                 } else if (is_string($text_response["error"])) {
                     $errorMsg .= "|" . substr($text_response["error"], 0, 200);
                 }
-                \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'fast_request', "API error from '{$this->_url}': " . json_encode($text_response["error"]));
-                if (\Synth\Bootstrap::db()) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'fast_request', "API error from '{$this->_url}': " . ($omitPayloadLogs ? "provider error" : json_encode($text_response["error"])));
+                if (!$omitPayloadLogs && \Synth\Bootstrap::db()) {
                     $auditRecord = array(
                         'request' => json_encode($data),
                         'result' => $errorMsg,
@@ -1688,17 +1696,19 @@ class OpenRouterJsonDriver
             }
            
             if (is_valid_array($text_response)) {
-                file_put_contents(
-                    dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",
-                    date(DATE_ATOM)."\n=\n".json_encode($text_response, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n=\n",
-                    FILE_APPEND
-                );
-                if (\Synth\Bootstrap::db()) {
+                if (!$omitPayloadLogs) {
+                    file_put_contents(
+                        dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",
+                        date(DATE_ATOM)."\n=\n".json_encode($text_response, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n=\n",
+                        FILE_APPEND
+                    );
+                }
+                if (!$omitPayloadLogs && \Synth\Bootstrap::db()) {
                     (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
                         array(
                             'request' => json_encode($data),
                             'result' => "Ok",
-                            'usage'=>json_encode($text_response["usage"]),
+                            'usage'=>json_encode($text_response["usage"] ?? []),
                             'connector'=>$callName,
                             'url'=>$this->_url
                         ));
@@ -1706,12 +1716,14 @@ class OpenRouterJsonDriver
                 return $text_response["choices"][0]["message"]["content"];    
             }
             else {
-                file_put_contents(
-                    dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",
-                    date(DATE_ATOM)."\n=\n".$json_response."\n=\n",
-                    FILE_APPEND
-                );
-                if (\Synth\Bootstrap::db()) {
+                if (!$omitPayloadLogs) {
+                    file_put_contents(
+                        dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",
+                        date(DATE_ATOM)."\n=\n".$json_response."\n=\n",
+                        FILE_APPEND
+                    );
+                }
+                if (!$omitPayloadLogs && \Synth\Bootstrap::db()) {
                     $auditRecord = array(
                         'request' => json_encode($data),
                         'result' => "ERROR|INVALID JSON RESPONSE|" . substr($json_response, 0, 200),
@@ -1729,15 +1741,17 @@ class OpenRouterJsonDriver
             }
             
         } else {
-            file_put_contents(
-                dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",
-                date(DATE_ATOM)."\n=\nNO RESPONSE\n=\n",
-                FILE_APPEND
-            );
+            if (!$omitPayloadLogs) {
+                file_put_contents(
+                    dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",
+                    date(DATE_ATOM)."\n=\nNO RESPONSE\n=\n",
+                    FILE_APPEND
+                );
+            }
             $lastError = error_get_last();
             $errorDetail = $lastError ? $lastError['message'] : 'unknown';
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'fast_request', "No response from '{$this->_url}': {$errorDetail}");
-            if (\Synth\Bootstrap::db()) {
+            if (!$omitPayloadLogs && \Synth\Bootstrap::db()) {
                 (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
                     array(
                         'request' => json_encode($data),

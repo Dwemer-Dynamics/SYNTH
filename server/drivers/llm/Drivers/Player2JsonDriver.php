@@ -798,26 +798,34 @@ class Player2JsonDriver
             $forceJson = true;
         }
 
+        [$bounds, $maxResponseBytes, $omitPayloadLogs] = \Synth\Drivers\Llm\LlmWrapper::takeFastOptions($customParms);
+
         $data = $this->buildRequestPayload($contextData, $customParms, $forceJson);
+        if (isset($customParms['response_format']) && is_array($customParms['response_format'])) {
+            $data['response_format'] = $customParms['response_format'];
+        }
         \Synth\Bootstrap::setAt('DEBUG_DATA', "full", ($data));
 
         $headers = $this->buildHeaders();
         $timeout = max(intval((\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?? 30), $this->_timeout);
-        $options = array(
-            'http' => array(
-                'method' => 'POST',
-                'header' => implode("\r\n", $headers),
-                'content' => json_encode($data),
-                'timeout' => $timeout,
-                'ignore_errors' => true
-            )
+        $httpOptions = array(
+            'method' => 'POST',
+            'header' => implode("\r\n", $headers),
+            'content' => json_encode($data),
+            'timeout' => $timeout,
+            'ignore_errors' => true
         );
+        $options = array('http' => $bounds + $httpOptions);
 
         $context = stream_context_create($options);
 
-        file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
-        $json_response=synth_provider_fetch($this->_url, $context);
-        file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$json_response)."\n=\n", FILE_APPEND);
+        if (!$omitPayloadLogs) {
+            file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+        }
+        $json_response=synth_provider_fetch($this->_url, $context, $responseHeaders, $maxResponseBytes);
+        if (!$omitPayloadLogs) {
+            file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$json_response)."\n=\n", FILE_APPEND);
+        }
 
         if ($json_response) {
             $text_response=json_decode($json_response,true);

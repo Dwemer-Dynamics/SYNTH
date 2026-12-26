@@ -39,6 +39,23 @@ final class LlmWrapper implements LlmDriver
         'google_openaijson' => 'GoogleOpenAiJsonDriver',
     ];
 
+    /** Separate internal transport bounds from fields a fast request sends to the model. */
+    public static function takeFastOptions(array &$parameters, int $byteLimit = 16 * 1024 * 1024): array
+    {
+        $http = [];
+        foreach (['TIMEOUT' => 'timeout', 'CONNECT_TIMEOUT' => 'connect_timeout', 'READ_TIMEOUT' => 'read_timeout'] as $key => $name) {
+            if (isset($parameters[$key]) && is_numeric($parameters[$key])) {
+                $http[$name] = max(1.0, (float) $parameters[$key]);
+            }
+            unset($parameters[$key]);
+        }
+        $maxBytes = max(1, min($byteLimit, (int) ($parameters['MAX_RESPONSE_BYTES'] ?? $byteLimit)));
+        $omitLogs = !empty($parameters['OMIT_PAYLOAD_LOGS']);
+        unset($parameters['MAX_RESPONSE_BYTES'], $parameters['OMIT_PAYLOAD_LOGS']);
+
+        return [$http, $maxBytes, $omitLogs];
+    }
+
     /**
      * @param list<LlmDriver> $drivers asked in order; the first one that supports a connector streams it
      * @param string $purpose the request-log purpose of every call (a decision's provider call names its own)
