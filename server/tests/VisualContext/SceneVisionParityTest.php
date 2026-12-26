@@ -321,6 +321,7 @@ final class SceneVisionParityTest extends \DatabaseTestCase
 
         // Kept-media lookup must require a valid file on disk AND a ready registry row (same check as media delivery).
         if (isset($portraitResolved['path']) && is_file($portraitResolved['path'])) {
+            $galleryBeforeMissing = count((new \Synth\Managers\VisualContext\PipVisionGallery($enginePath))->items());
             $missingBackup = $portraitResolved['path'] . '.missing-check';
             self::assertTrue(rename($portraitResolved['path'], $missingBackup));
             try {
@@ -364,7 +365,7 @@ final class SceneVisionParityTest extends \DatabaseTestCase
                 self::assertTrue($missingOk);
                 self::assertSame('portrait_kept', $missingExtra['code'] ?? null);
                 self::assertArrayNotHasKey('portrait_media', $missingExtra);
-                self::assertSame($galleryBefore, count((new \Synth\Managers\VisualContext\PipVisionGallery($enginePath))->items()));
+                self::assertSame($galleryBeforeMissing, count((new \Synth\Managers\VisualContext\PipVisionGallery($enginePath))->items()));
             } finally {
                 rename($missingBackup, $portraitResolved['path']);
             }
