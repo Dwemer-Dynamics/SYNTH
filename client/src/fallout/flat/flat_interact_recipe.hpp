@@ -1,8 +1,9 @@
 #pragma once
 
+#include "fallout/fallout_runtime.hpp"
+
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/commonlib_capture.hpp"
-#include "fallout/fallout_runtime.hpp"
 #endif
 
 #include <algorithm>
@@ -14,159 +15,100 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace synth::adapters::commonlib {
 
 // Fallout 4 Interact effect catalog and native executor (CHIM 4 InteractEffects parity).
-// The effect table and bounds mirror server/managers/InteractManager/InteractEffects.php 1:1
-// and are available in both headless native tests and the Flat F4SE plugin build.
+// Shares the single-source-of-truth 35-effect catalog in synth::runtime (mirrored 1:1 with
+// server/managers/InteractManager/InteractEffects.php) and runs in both headless native tests
+// and the Flat F4SE plugin build.
 class FlatInteractRecipe final {
 public:
-    enum class EffectId : std::uint8_t {
-        // Restorative / Survival
-        heal,
-        restore_limbs,
-        restore_ap,
-        cure_rads,
-        add_rads,
-        neutralize_poison,
-        extinguish,
-        // Damage / Elemental / Combat
-        injure,
-        poison,
-        burning,
-        shock,
-        frost,
-        drain_ap,
-        absorb_health,
-        absorb_ap,
-        stagger,
-        knockdown,
-        paralysis,
-        release_paralysis,
-        kill,
-        // Buffs / Debuffs
-        slow,
-        haste,
-        fortify_armor,
-        weaken_armor,
-        fortify_weapon,
-        weaken_weapon,
-        // AI / Behavioral / Social
-        calm,
-        fear,
-        frenzy,
-        // Equipment / Physical
-        disarm,
-        unequip,
-        push,
-        rotate,
-        move,
-        observe,
-    };
+    using EffectId = runtime::InteractEffectId;
+    using Category = runtime::InteractEffectCategory;
+    using EffectSpec = runtime::InteractEffectSpec;
 
-    enum class Category : std::uint8_t {
-        restorative,
-        combat,
-        buff_debuff,
-        social_ai,
-        equipment,
-        physical,
-    };
-
-    struct EffectSpec final {
-        EffectId id;
-        std::string_view name;
-        float min_value;
-        float max_value;
-        bool whole;
-        Category category;
-        bool allow_hostile;
-    };
+    static constexpr const auto& kEffects = runtime::kInteractEffects;
+    static constexpr std::uint32_t kMaxDuration = runtime::kInteractMaxDuration;
 
     struct NamedStep final {
         EffectId effect{EffectId::observe};
         float value{0.0F};
         std::vector<std::size_t> needs{};
+        std::uint32_t duration{};
+        std::string direction{};
+        std::string axis{};
     };
 
     enum class Outcome : unsigned char { applied, failed, refused, skipped };
 
-    static constexpr std::array<EffectSpec, 35> kEffects{{
-        // Restorative / Survival
-        {EffectId::heal, "heal", 1.0F, 100.0F, false, Category::restorative, false},
-        {EffectId::restore_limbs, "restore_limbs", 1.0F, 100.0F, false, Category::restorative, false},
-        {EffectId::restore_ap, "restore_ap", 1.0F, 100.0F, false, Category::restorative, false},
-        {EffectId::cure_rads, "cure_rads", 1.0F, 100.0F, false, Category::restorative, false},
-        {EffectId::add_rads, "add_rads", 1.0F, 100.0F, false, Category::restorative, true},
-        {EffectId::neutralize_poison, "neutralize_poison", 0.0F, 0.0F, true, Category::restorative, false},
-        {EffectId::extinguish, "extinguish", 0.0F, 0.0F, true, Category::restorative, false},
-        // Damage / Elemental / Combat
-        {EffectId::injure, "injure", 1.0F, 100.0F, false, Category::combat, true},
-        {EffectId::poison, "poison", 1.0F, 10.0F, false, Category::combat, true},
-        {EffectId::burning, "burning", 1.0F, 10.0F, false, Category::combat, true},
-        {EffectId::shock, "shock", 1.0F, 10.0F, false, Category::combat, true},
-        {EffectId::frost, "frost", 1.0F, 10.0F, false, Category::combat, true},
-        {EffectId::drain_ap, "drain_ap", 1.0F, 10.0F, false, Category::combat, true},
-        {EffectId::absorb_health, "absorb_health", 1.0F, 10.0F, false, Category::combat, true},
-        {EffectId::absorb_ap, "absorb_ap", 1.0F, 10.0F, false, Category::combat, true},
-        {EffectId::stagger, "stagger", 0.0F, 1.0F, false, Category::combat, true},
-        {EffectId::knockdown, "knockdown", 1.0F, 1.0F, true, Category::combat, true},
-        {EffectId::paralysis, "paralysis", 1.0F, 1.0F, true, Category::combat, true},
-        {EffectId::release_paralysis, "release_paralysis", 0.0F, 0.0F, true, Category::combat, false},
-        {EffectId::kill, "kill", 0.0F, 0.0F, true, Category::combat, true},
-        // Buffs / Debuffs
-        {EffectId::slow, "slow", 1.0F, 50.0F, false, Category::buff_debuff, true},
-        {EffectId::haste, "haste", 1.0F, 50.0F, false, Category::buff_debuff, false},
-        {EffectId::fortify_armor, "fortify_armor", 1.0F, 100.0F, false, Category::buff_debuff, false},
-        {EffectId::weaken_armor, "weaken_armor", 1.0F, 100.0F, false, Category::buff_debuff, true},
-        {EffectId::fortify_weapon, "fortify_weapon", 1.0F, 50.0F, false, Category::buff_debuff, false},
-        {EffectId::weaken_weapon, "weaken_weapon", 1.0F, 50.0F, false, Category::buff_debuff, true},
-        // AI / Behavioral / Social
-        {EffectId::calm, "calm", 1.0F, 100.0F, false, Category::social_ai, true},
-        {EffectId::fear, "fear", 1.0F, 100.0F, false, Category::social_ai, true},
-        {EffectId::frenzy, "frenzy", 1.0F, 100.0F, false, Category::social_ai, true},
-        // Equipment / Physical
-        {EffectId::disarm, "disarm", 0.0F, 1.0F, true, Category::equipment, true},
-        {EffectId::unequip, "unequip", 1.0F, 100.0F, true, Category::equipment, true},
-        {EffectId::push, "push", 1.0F, 10.0F, false, Category::physical, true},
-        {EffectId::rotate, "rotate", -180.0F, 180.0F, false, Category::physical, true},
-        {EffectId::move, "move", 1.0F, 256.0F, false, Category::physical, true},
-        {EffectId::observe, "observe", 0.0F, 0.0F, true, Category::physical, true},
-    }};
-
     [[nodiscard]] static constexpr const EffectSpec* find_effect(std::string_view name) noexcept {
-        for (const auto& spec : kEffects) {
-            if (spec.name == name) return &spec;
-        }
-        return nullptr;
+        return runtime::find_interact_effect(name);
     }
 
     [[nodiscard]] static constexpr const EffectSpec* find_effect(EffectId id) noexcept {
-        for (const auto& spec : kEffects) {
-            if (spec.id == id) return &spec;
-        }
-        return nullptr;
+        return runtime::find_interact_effect(id);
     }
 
     [[nodiscard]] static bool valid_value(const EffectSpec& spec, double value) noexcept {
-        if (!std::isfinite(value)) return false;
-        if (value < static_cast<double>(spec.min_value) || value > static_cast<double>(spec.max_value)) return false;
-        if (spec.whole && std::floor(value) != value) return false;
-        return true;
+        return runtime::valid_interact_value(spec, value);
     }
 
-    [[nodiscard]] static bool valid_effect_step(std::string_view name, double value) noexcept {
+    [[nodiscard]] static constexpr bool valid_duration(const EffectSpec& spec, std::uint32_t duration) noexcept {
+        return runtime::valid_interact_duration(spec, duration);
+    }
+
+    [[nodiscard]] static constexpr bool valid_direction(const EffectSpec& spec, std::string_view direction) noexcept {
+        return runtime::valid_interact_direction(spec, direction);
+    }
+
+    [[nodiscard]] static constexpr bool valid_axis(const EffectSpec& spec, std::string_view axis) noexcept {
+        return runtime::valid_interact_axis(spec, axis);
+    }
+
+    [[nodiscard]] static bool valid_effect_step(std::string_view name, double value, std::uint32_t duration = 0U,
+                                                std::string_view direction = {}, std::string_view axis = {}) noexcept {
         const auto* spec = find_effect(name);
-        return spec != nullptr && valid_value(*spec, value);
+        return spec != nullptr && valid_value(*spec, value) && valid_duration(*spec, duration) &&
+               valid_direction(*spec, direction) && valid_axis(*spec, axis);
     }
 
     [[nodiscard]] static std::optional<NamedStep> make_step(std::string_view name, double value,
-                                                            std::vector<std::size_t> needs = {}) {
+                                                            std::vector<std::size_t> needs = {},
+                                                            std::uint32_t duration = 0U,
+                                                            std::string direction = {},
+                                                            std::string axis = {}) {
         const auto* spec = find_effect(name);
-        if (!spec || !valid_value(*spec, value)) return std::nullopt;
-        return NamedStep{spec->id, static_cast<float>(value), std::move(needs)};
+        if (!spec || !valid_value(*spec, value) || !valid_duration(*spec, duration) ||
+            !valid_direction(*spec, direction) || !valid_axis(*spec, axis))
+            return std::nullopt;
+        return NamedStep{spec->id, static_cast<float>(value), std::move(needs), duration,
+                         std::move(direction), std::move(axis)};
+    }
+
+    // Computes a unit displacement vector for push/move relative to the player's heading (radians) and the actor-from-player
+    // horizontal delta (target_dx, target_dy). Returns std::nullopt on non-finite inputs or unknown direction.
+    [[nodiscard]] static std::optional<std::array<float, 3>> direction_vector(
+        std::string_view direction, float heading, float target_dx, float target_dy, bool default_away) noexcept {
+        if (!std::isfinite(heading) || !std::isfinite(target_dx) || !std::isfinite(target_dy)) return std::nullopt;
+        const std::string_view effective = direction.empty() ? (default_away ? "away" : "forward") : direction;
+        if (effective == "away" || effective == "toward") {
+            const float sign = effective == "toward" ? -1.0F : 1.0F;
+            const float len = std::hypot(target_dx, target_dy);
+            if (std::isfinite(len) && len >= 0.01F) {
+                return std::array<float, 3>{(target_dx / len) * sign, (target_dy / len) * sign, 0.0F};
+            }
+            return std::array<float, 3>{std::sin(heading) * sign, std::cos(heading) * sign, 0.0F};
+        }
+        if (effective == "forward") return std::array<float, 3>{std::sin(heading), std::cos(heading), 0.0F};
+        if (effective == "back") return std::array<float, 3>{-std::sin(heading), -std::cos(heading), 0.0F};
+        if (effective == "right") return std::array<float, 3>{std::cos(heading), -std::sin(heading), 0.0F};
+        if (effective == "left") return std::array<float, 3>{-std::cos(heading), std::sin(heading), 0.0F};
+        if (effective == "up") return std::array<float, 3>{0.0F, 0.0F, 1.0F};
+        if (effective == "down") return std::array<float, 3>{0.0F, 0.0F, -1.0F};
+        return std::nullopt;
     }
 
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
@@ -179,8 +121,15 @@ private:
     static constexpr float kMultRise = 0.005F;
     static constexpr float kPi = 3.14159265358979323846F;
     static constexpr float kDegToRad = kPi / 180.0F;
+    static constexpr float kMaxActorValueMagnitude = 1000000.0F;
+    static constexpr float kMaxVerticalDisplacement = 64.0F;
+
+    [[nodiscard]] static bool finite_point(const RE::NiPoint3& p) noexcept {
+        return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+    }
 
     static Outcome restore_av(RE::Actor& actor, const RE::ActorValueInfo& value, float amount) {
+        if (!std::isfinite(amount) || amount <= 0.0F) return Outcome::refused;
         const auto before = actor.GetActorValue(value);
         if (!std::isfinite(before)) return Outcome::failed;
         actor.RestoreActorValue(value, amount);
@@ -190,11 +139,13 @@ private:
 
     static Outcome damage_health_nonlethal(RE::Actor& actor, const RE::ActorValueInfo& health, float amount,
                                            float* actual_delta = nullptr) {
+        if (!std::isfinite(amount) || amount <= 0.0F) return Outcome::refused;
         const auto before = actor.GetActorValue(health);
         if (!std::isfinite(before)) return Outcome::failed;
         const float max_damage = std::max(0.0F, before - 1.0F);
         if (max_damage < kRise) return Outcome::refused;
         const float applied_damage = std::min(amount, max_damage);
+        if (!std::isfinite(applied_damage) || applied_damage < kRise) return Outcome::refused;
         actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, health, -applied_damage);
         const auto after = actor.GetActorValue(health);
         if (!std::isfinite(after) || before - after < kRise) return Outcome::failed;
@@ -204,10 +155,12 @@ private:
 
     static Outcome drain_ap_value(RE::Actor& actor, const RE::ActorValueInfo& ap, float amount,
                                   float* actual_delta = nullptr) {
+        if (!std::isfinite(amount) || amount <= 0.0F) return Outcome::refused;
         const auto before = actor.GetActorValue(ap);
         if (!std::isfinite(before)) return Outcome::failed;
         if (before < kRise) return Outcome::refused;
         const float drain = std::min(amount, before);
+        if (!std::isfinite(drain) || drain < kRise) return Outcome::refused;
         actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, ap, -drain);
         const auto after = actor.GetActorValue(ap);
         if (!std::isfinite(after) || before - after < kRise) return Outcome::failed;
@@ -216,6 +169,7 @@ private:
     }
 
     static Outcome trigger_stagger(RE::Actor& actor, float magnitude) {
+        if (!std::isfinite(magnitude)) return Outcome::refused;
         const float clamped = std::clamp(magnitude, 0.1F, 1.0F);
         (void)actor.SetGraphVariableFloat(RE::BSFixedString{"staggerMagnitude"}, clamped);
         (void)actor.SetGraphVariableFloat(RE::BSFixedString{"staggerDirection"}, 0.0F);
@@ -335,14 +289,21 @@ private:
 
 public:
     static Outcome execute_effect(RE::Actor& actor, RE::PlayerCharacter& player, const RE::ActorValue& values,
-                                  EffectId effect, float value) {
-        const auto* spec = find_effect(effect);
-        if (!spec || !valid_value(*spec, static_cast<double>(value))) return Outcome::refused;
+                                  const NamedStep& step) {
+        const auto* spec = find_effect(step.effect);
+        if (!spec || !valid_value(*spec, static_cast<double>(step.value)) ||
+            !valid_duration(*spec, step.duration) || !valid_direction(*spec, step.direction) ||
+            !valid_axis(*spec, step.axis))
+            return Outcome::refused;
 
-        switch (effect) {
+        const float value = step.value;
+        switch (step.effect) {
         case EffectId::heal: {
             if (!values.health) return Outcome::failed;
-            if (actor.GetActorValue(*values.health) >= actor.GetPermanentActorValue(*values.health)) return Outcome::refused;
+            const float current = actor.GetActorValue(*values.health);
+            const float permanent = actor.GetPermanentActorValue(*values.health);
+            if (!std::isfinite(current) || !std::isfinite(permanent)) return Outcome::failed;
+            if (current >= permanent) return Outcome::refused;
             return restore_av(actor, *values.health, value);
         }
         case EffectId::restore_limbs: {
@@ -353,7 +314,10 @@ public:
                 values.leftMobiltyCondition, values.rightMobilityCondition};
             auto outcome = Outcome::refused;
             for (const auto* limb : limbs) {
-                if (!limb || !(actor.GetBaseActorValue(*limb) > 0.0F) || !(actor.GetActorValue(*limb) <= 0.0F)) continue;
+                if (!limb) continue;
+                const float base = actor.GetBaseActorValue(*limb);
+                const float cur = actor.GetActorValue(*limb);
+                if (!std::isfinite(base) || !std::isfinite(cur) || !(base > 0.0F) || !(cur <= 0.0F)) continue;
                 const auto one = restore_av(actor, *limb, value);
                 if (outcome != Outcome::applied) outcome = one;
             }
@@ -361,8 +325,10 @@ public:
         }
         case EffectId::restore_ap: {
             if (!values.actionPoints) return Outcome::failed;
-            if (actor.GetActorValue(*values.actionPoints) >= actor.GetPermanentActorValue(*values.actionPoints))
-                return Outcome::refused;
+            const float current = actor.GetActorValue(*values.actionPoints);
+            const float permanent = actor.GetPermanentActorValue(*values.actionPoints);
+            if (!std::isfinite(current) || !std::isfinite(permanent)) return Outcome::failed;
+            if (current >= permanent) return Outcome::refused;
             return restore_av(actor, *values.actionPoints, value);
         }
         case EffectId::cure_rads: {
@@ -371,6 +337,7 @@ public:
             if (!std::isfinite(before)) return Outcome::failed;
             if (before < kRise) return Outcome::refused;
             const float delta = std::min(before, value);
+            if (!std::isfinite(delta) || delta < kRise) return Outcome::refused;
             actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, *values.rads, -delta);
             const auto after = actor.GetActorValue(*values.rads);
             return std::isfinite(after) && before - after >= kRise ? Outcome::applied : Outcome::failed;
@@ -378,7 +345,7 @@ public:
         case EffectId::add_rads: {
             if (!values.rads) return Outcome::failed;
             const auto before = actor.GetActorValue(*values.rads);
-            if (!std::isfinite(before)) return Outcome::failed;
+            if (!std::isfinite(before) || before >= kMaxActorValueMagnitude) return Outcome::failed;
             actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, *values.rads, value);
             const auto after = actor.GetActorValue(*values.rads);
             return std::isfinite(after) && after - before >= kRise ? Outcome::applied : Outcome::failed;
@@ -420,7 +387,7 @@ public:
             if (!values.health) return Outcome::failed;
             float drained = 0.0F;
             const auto result = damage_health_nonlethal(actor, *values.health, value, &drained);
-            if (result == Outcome::applied && drained > 0.0F) {
+            if (result == Outcome::applied && std::isfinite(drained) && drained > 0.0F) {
                 player.RestoreActorValue(*values.health, drained);
             }
             return result;
@@ -429,7 +396,7 @@ public:
             if (!values.actionPoints) return Outcome::failed;
             float drained = 0.0F;
             const auto result = drain_ap_value(actor, *values.actionPoints, value, &drained);
-            if (result == Outcome::applied && drained > 0.0F) {
+            if (result == Outcome::applied && std::isfinite(drained) && drained > 0.0F) {
                 player.RestoreActorValue(*values.actionPoints, drained);
             }
             return result;
@@ -468,7 +435,13 @@ public:
             if (actor.IsDead(false)) return Outcome::refused;
             if (actor.boolFlags.any(RE::Actor::BOOL_FLAGS::kEssential, RE::Actor::BOOL_FLAGS::kProtected))
                 return Outcome::refused;
-            const float hp = values.health ? std::max(actor.GetActorValue(*values.health), 1.0F) : 100.0F;
+            float hp = 100.0F;
+            if (values.health) {
+                const float raw_hp = actor.GetActorValue(*values.health);
+                if (std::isfinite(raw_hp)) {
+                    hp = std::clamp(raw_hp, 1.0F, kMaxActorValueMagnitude);
+                }
+            }
             actor.KillImpl(&player, hp + 1.0F, true, false);
             return actor.IsDead(false) ? Outcome::applied : Outcome::refused;
         }
@@ -486,7 +459,7 @@ public:
         case EffectId::haste: {
             if (!values.speedMult) return Outcome::failed;
             const auto before = actor.GetActorValue(*values.speedMult);
-            if (!std::isfinite(before)) return Outcome::failed;
+            if (!std::isfinite(before) || before >= kMaxActorValueMagnitude) return Outcome::failed;
             actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, *values.speedMult, value);
             const auto after = actor.GetActorValue(*values.speedMult);
             return std::isfinite(after) && after - before >= kRise ? Outcome::applied : Outcome::failed;
@@ -494,7 +467,7 @@ public:
         case EffectId::fortify_armor: {
             if (!values.damageResistance) return Outcome::failed;
             const auto before = actor.GetActorValue(*values.damageResistance);
-            if (!std::isfinite(before)) return Outcome::failed;
+            if (!std::isfinite(before) || before >= kMaxActorValueMagnitude) return Outcome::failed;
             actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, *values.damageResistance, value);
             const auto after = actor.GetActorValue(*values.damageResistance);
             return std::isfinite(after) && after - before >= kRise ? Outcome::applied : Outcome::failed;
@@ -513,8 +486,9 @@ public:
             const auto* av = values.attackDamageMult ? values.attackDamageMult : values.meleeDamage;
             if (!av) return Outcome::failed;
             const auto before = actor.GetActorValue(*av);
-            if (!std::isfinite(before)) return Outcome::failed;
+            if (!std::isfinite(before) || before >= kMaxActorValueMagnitude) return Outcome::failed;
             const float delta = av == values.attackDamageMult ? (value / 100.0F) : value;
+            if (!std::isfinite(delta)) return Outcome::refused;
             actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, *av, delta);
             const auto after = actor.GetActorValue(*av);
             return std::isfinite(after) && after - before >= kMultRise ? Outcome::applied : Outcome::failed;
@@ -527,7 +501,7 @@ public:
             const float requested = av == values.attackDamageMult ? (value / 100.0F) : value;
             const float floor_val = av == values.attackDamageMult ? 0.1F : 0.0F;
             const float drop = std::min(requested, std::max(0.0F, before - floor_val));
-            if (drop < kMultRise) return Outcome::refused;
+            if (!std::isfinite(drop) || drop < kMultRise) return Outcome::refused;
             actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, *av, -drop);
             const auto after = actor.GetActorValue(*av);
             return std::isfinite(after) && before - after >= kMultRise ? Outcome::applied : Outcome::failed;
@@ -540,7 +514,8 @@ public:
                 const auto aggr = actor.GetActorValue(*values.aggression);
                 if (std::isfinite(aggr) && aggr > 0.0F) {
                     actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, *values.aggression, -aggr);
-                    lowered_aggression = actor.GetActorValue(*values.aggression) < aggr;
+                    const auto after = actor.GetActorValue(*values.aggression);
+                    lowered_aggression = std::isfinite(after) && after < aggr;
                 }
             }
             if (was_fighting && !actor.IsInCombat()) return Outcome::applied;
@@ -554,7 +529,8 @@ public:
                     actor.ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, *values.confidence, -conf);
                 }
             }
-            actor.InitiateFlee(&player, true, true, actor.IsInCombat(), nullptr, nullptr, 0.0F, 512.0F);
+            const float flee_distance = 512.0F + static_cast<float>(std::min(step.duration, kMaxDuration)) * 16.0F;
+            actor.InitiateFlee(&player, true, true, actor.IsInCombat(), nullptr, nullptr, 0.0F, flee_distance);
             return Outcome::applied;
         }
         case EffectId::frenzy: {
@@ -576,48 +552,86 @@ public:
         case EffectId::push: {
             const auto start = actor.GetPosition();
             const auto from = player.GetPosition();
-            float dx = start.x - from.x;
-            float dy = start.y - from.y;
-            const float len = std::hypot(dx, dy);
-            if (!std::isfinite(len) || len < 0.01F) {
-                const float h = player.GetHeading();
-                dx = std::sin(h);
-                dy = std::cos(h);
-            } else {
-                dx /= len;
-                dy /= len;
-            }
+            const float h = player.GetHeading();
+            if (!finite_point(start) || !finite_point(from) || !std::isfinite(h)) return Outcome::failed;
+            const auto dir = direction_vector(step.direction, h, start.x - from.x, start.y - from.y, true);
+            if (!dir) return Outcome::refused;
             const float distance = value * 16.0F;
-            const RE::NiPoint3 dest{start.x + dx * distance, start.y + dy * distance, start.z};
+            const float dz = std::clamp((*dir)[2] * distance, -kMaxVerticalDisplacement, kMaxVerticalDisplacement);
+            const RE::NiPoint3 dest{start.x + (*dir)[0] * distance, start.y + (*dir)[1] * distance, start.z + dz};
+            if (!finite_point(dest)) return Outcome::failed;
             actor.SetPosition(dest, true);
             (void)trigger_stagger(actor, std::clamp(value / 10.0F, 0.2F, 1.0F));
             const auto now = actor.GetPosition();
-            return std::hypot(now.x - start.x, now.y - start.y) >= 1.0F ? Outcome::applied : Outcome::failed;
+            if (!finite_point(now)) return Outcome::failed;
+            const float moved = std::sqrt((now.x - start.x) * (now.x - start.x) +
+                                          (now.y - start.y) * (now.y - start.y) +
+                                          (now.z - start.z) * (now.z - start.z));
+            return std::isfinite(moved) && moved >= 1.0F ? Outcome::applied : Outcome::failed;
         }
         case EffectId::rotate: {
-            if (std::abs(value) < 0.01F) return Outcome::refused;
-            const float before = actor.GetHeading();
-            if (!std::isfinite(before)) return Outcome::failed;
-            const float next = before + value * kDegToRad;
-            actor.SetHeading(next);
-            const RE::NiPoint3 angles{actor.data.angle.x, actor.data.angle.y, next};
+            if (!std::isfinite(value) || std::abs(value) < 0.01F) return Outcome::refused;
+            const auto before_angles = actor.data.angle;
+            if (!finite_point(before_angles)) return Outcome::failed;
+            const float radians = value * kDegToRad;
+            if (!std::isfinite(radians)) return Outcome::refused;
+            const std::string_view axis = step.axis.empty() ? "z" : std::string_view{step.axis};
+            if (axis == "z") {
+                const float before = actor.GetHeading();
+                if (!std::isfinite(before)) return Outcome::failed;
+                const float next = before + radians;
+                if (!std::isfinite(next)) return Outcome::failed;
+                actor.SetHeading(next);
+                const RE::NiPoint3 angles{before_angles.x, before_angles.y, next};
+                actor.SetAngleOnReference(angles);
+                const float after = actor.GetHeading();
+                return std::isfinite(after) && std::abs(after - before) >= 0.001F ? Outcome::applied : Outcome::failed;
+            }
+            RE::NiPoint3 angles = before_angles;
+            if (axis == "x") {
+                angles.x += radians;
+            } else if (axis == "y") {
+                angles.y += radians;
+            } else {
+                return Outcome::refused;
+            }
+            if (!finite_point(angles)) return Outcome::failed;
             actor.SetAngleOnReference(angles);
-            return std::abs(actor.GetHeading() - before) >= 0.001F ? Outcome::applied : Outcome::failed;
+            const auto after_angles = actor.data.angle;
+            if (!finite_point(after_angles)) return Outcome::failed;
+            const float delta = axis == "x" ? std::abs(after_angles.x - before_angles.x)
+                                            : std::abs(after_angles.y - before_angles.y);
+            return std::isfinite(delta) && delta >= 0.001F ? Outcome::applied : Outcome::failed;
         }
         case EffectId::move: {
             const auto start = actor.GetPosition();
+            const auto from = player.GetPosition();
             const float h = player.GetHeading();
+            if (!finite_point(start) || !finite_point(from) || !std::isfinite(h)) return Outcome::failed;
+            const auto dir = direction_vector(step.direction, h, start.x - from.x, start.y - from.y, false);
+            if (!dir) return Outcome::refused;
             const float dist = std::clamp(value, 1.0F, 256.0F);
-            const RE::NiPoint3 dest{start.x + std::sin(h) * dist, start.y + std::cos(h) * dist, start.z};
+            const float dz = std::clamp((*dir)[2] * dist, -kMaxVerticalDisplacement, kMaxVerticalDisplacement);
+            const RE::NiPoint3 dest{start.x + (*dir)[0] * dist, start.y + (*dir)[1] * dist, start.z + dz};
+            if (!finite_point(dest)) return Outcome::failed;
             actor.SetPosition(dest, true);
             const auto now = actor.GetPosition();
-            return std::hypot(now.x - start.x, now.y - start.y) >= 1.0F ? Outcome::applied : Outcome::failed;
+            if (!finite_point(now)) return Outcome::failed;
+            const float moved = std::sqrt((now.x - start.x) * (now.x - start.x) +
+                                          (now.y - start.y) * (now.y - start.y) +
+                                          (now.z - start.z) * (now.z - start.z));
+            return std::isfinite(moved) && moved >= 1.0F ? Outcome::applied : Outcome::failed;
         }
         case EffectId::observe: {
             return Outcome::applied;
         }
         }
         return Outcome::refused;
+    }
+
+    static Outcome execute_effect(RE::Actor& actor, RE::PlayerCharacter& player, const RE::ActorValue& values,
+                                  EffectId effect, float value) {
+        return execute_effect(actor, player, values, NamedStep{effect, value});
     }
 
     static runtime::RuntimeActionResult apply_steps(RE::Actor& actor, const runtime::RuntimeActionRequest& request,
@@ -651,7 +665,11 @@ public:
                 if (!spec || (hostile && !spec->allow_hostile)) {
                     outcome = Outcome::refused;
                 } else {
-                    outcome = execute_effect(actor, *player, *values, step.effect, step.value);
+                    try {
+                        outcome = execute_effect(actor, *player, *values, step);
+                    } catch (...) {
+                        outcome = Outcome::failed;
+                    }
                 }
             }
             any_applied |= outcome == Outcome::applied;
@@ -667,8 +685,7 @@ public:
         std::vector<NamedStep> steps;
         steps.reserve(request.recipe_steps.size());
         for (const auto& step : request.recipe_steps) {
-            const auto id = step.effect == Step::Effect::heal ? EffectId::heal : EffectId::restore_limbs;
-            steps.push_back(NamedStep{id, step.value, step.needs});
+            steps.push_back(NamedStep{step.effect, step.value, step.needs, step.duration, step.direction, step.axis});
         }
         return apply_steps(actor, request, steps);
     }

@@ -1,5 +1,6 @@
 #include "client/menu_bridge_codec.hpp"
 #include "client/menu_creator.hpp"
+#include "client/npc_action.hpp"
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
 #include "fallout/flat/flat_interact_recipe.hpp"
@@ -488,6 +489,268 @@ void test_interact_large_inventory_serialization() {
     CHECK(parsed.find("actions") == nullptr);
 }
 
+void test_interact_recipe_wire_all_35_effects_and_step_fields() {
+    using synth::json::Value;
+    using synth::runtime::RuntimeActionName;
+    using synth::runtime::RuntimeActionRequest;
+
+    const auto gen = RuntimeGeneration::from_value(42);
+    synth::core::CancellationSource owner_tok{gen};
+    const auto now = SnapshotClock::now();
+    const auto deadline = now + std::chrono::seconds{30};
+
+    ActorSnapshot player{0x14, "Nate", {0, 0, 0}, "Fallout4.esm", "save-wire"};
+    ActorSnapshot calm_npc{0x1A4D7, "Preston", {10, 0, 0}, "Fallout4.esm", "save-wire", true, false, false, false, false};
+    ActorSnapshot hostile_npc{0x1A4D8, "Raider", {12, 0, 0}, "Fallout4.esm", "save-wire", true, false, true, true, false};
+    WorldState world{"Sanctuary", "SanctuaryExt", "Commonwealth", "Clear", false, 100,
+                     SceneIdentity{0x100, 0x3C, "Fallout4.esm", "Fallout4.esm"}};
+    WorldPose pose{{0, 0, 0}, UnitVector3::from({0, 1, 0}), UnitVector3::from({0, 0, 1})};
+    RuntimeSnapshot scene{Game::fallout4, RuntimeVariant::flat, gen, 1, now,
+                          pose, std::nullopt, std::nullopt, std::nullopt,
+                          player, {calm_npc, hostile_npc}, 100, world};
+
+    const auto make_recipe_args = [](std::string_view effect, double value,
+                                     std::optional<std::uint32_t> duration = std::nullopt,
+                                     std::optional<std::string> direction = std::nullopt,
+                                     std::optional<std::string> axis = std::nullopt) {
+        Value::Object step{
+            {"effect", std::string{effect}},
+            {"value", value},
+            {"requires", Value::Array{}},
+        };
+        if (duration) step.emplace_back("duration", static_cast<std::uint64_t>(*duration));
+        if (direction) step.emplace_back("direction", *direction);
+        if (axis) step.emplace_back("axis", *axis);
+        return Value{Value::Object{
+            {"recipe", std::string{"synth:test"}},
+            {"revision", std::uint64_t{1}},
+            {"steps", Value::Array{Value{std::move(step)}}},
+        }};
+    };
+
+    const auto make_action = [&](std::string_view actor_id, Value args) {
+        synth::protocol_native::Action act{};
+        act.action_id = "act-interact-wire";
+        act.idempotency_key = "idem-interact-wire";
+        act.name = "interact_recipe";
+        act.capability = "action.interact_recipe";
+        act.actor = {std::string{actor_id}, "Fallout4.esm", "save-wire"};
+        act.arguments = std::move(args);
+        act.deadline_ms = 30000;
+        return act;
+    };
+
+    // Every one of the 35 Fallout 4 Interact effects parses and prepares cleanly end-to-end.
+    for (const auto& spec : Recipe::kEffects) {
+        const auto dur = spec.timed ? std::optional<std::uint32_t>{15U} : std::nullopt;
+        const auto dir = spec.directional ? std::optional<std::string>{"left"} : std::nullopt;
+        const auto ax = spec.axial ? std::optional<std::string>{"z"} : std::nullopt;
+
+        const auto args = make_recipe_args(spec.name, static_cast<double>(spec.min_value), dur, dir, ax);
+        const auto parsed = synth::client::interact_recipe_steps(args);
+        CHECK(parsed.has_value());
+        CHECK(parsed->size() == 1U);
+        CHECK((*parsed)[0].effect == spec.id);
+        CHECK((*parsed)[0].value == spec.min_value);
+        CHECK((*parsed)[0].duration == (spec.timed ? 15U : 0U));
+        CHECK((*parsed)[0].direction == (spec.directional ? "left" : ""));
+        CHECK((*parsed)[0].axis == (spec.axial ? "z" : ""));
+
+        // Prepare end-to-end on a calm NPC.
+        const auto req = synth::client::prepare_npc_action(scene, make_action("0x0001A4D7", args), owner_tok.token(), deadline);
+        CHECK(req.name == RuntimeActionName::interact_recipe);
+        CHECK(req.recipe_steps.size() == 1U);
+        CHECK(req.recipe_steps[0].effect == spec.id);
+        CHECK(req.recipe_steps[0].duration == (spec.timed ? 15U : 0U));
+        CHECK(req.recipe_steps[0].direction == (spec.directional ? "left" : ""));
+        CHECK(req.recipe_steps[0].axis == (spec.axial ? "z" : ""));
+
+        // Explicit default optional fields (0 / "" / "") are also accepted on every effect.
+        const auto explicit_defaults = make_recipe_args(spec.name, static_cast<double>(spec.max_value), 0U, std::string{""}, std::string{""});
+        CHECK(synth::client::interact_recipe_steps(explicit_defaults).has_value());
+
+        // Hostile NPC admission mirrors spec.allow_hostile.
+        bool threw = false;
+        try {
+            const auto hostile_req = synth::client::prepare_npc_action(
+                scene, make_action("0x0001A4D8", args), owner_tok.token(), deadline);
+            CHECK(hostile_req.recipe_steps[0].effect == spec.id);
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        CHECK(threw == !spec.allow_hostile);
+
+        // Bounds & optional field rejection checks.
+        CHECK(!synth::client::interact_recipe_steps(make_recipe_args(spec.name, static_cast<double>(spec.min_value) - 1.0)).has_value());
+        CHECK(!synth::client::interact_recipe_steps(make_recipe_args(spec.name, static_cast<double>(spec.max_value) + 1.0)).has_value());
+        if (!spec.timed) {
+            CHECK(!synth::client::interact_recipe_steps(make_recipe_args(spec.name, static_cast<double>(spec.min_value), 5U)).has_value());
+        } else {
+            CHECK(!synth::client::interact_recipe_steps(make_recipe_args(spec.name, static_cast<double>(spec.min_value), 61U)).has_value());
+        }
+        if (!spec.directional) {
+            CHECK(!synth::client::interact_recipe_steps(make_recipe_args(spec.name, static_cast<double>(spec.min_value), std::nullopt, std::string{"away"})).has_value());
+        }
+        if (!spec.axial) {
+            CHECK(!synth::client::interact_recipe_steps(make_recipe_args(spec.name, static_cast<double>(spec.min_value), std::nullopt, std::nullopt, std::string{"z"})).has_value());
+        }
+    }
+
+    // Invalid direction, invalid axis, unknown key, unknown effect, duplicate requires, and non-finite values are rejected.
+    CHECK(!synth::client::interact_recipe_steps(make_recipe_args("push", 3.0, std::nullopt, std::string{"north"})).has_value());
+    CHECK(!synth::client::interact_recipe_steps(make_recipe_args("move", 20.0, std::nullopt, std::string{"diagonal"})).has_value());
+    CHECK(!synth::client::interact_recipe_steps(make_recipe_args("rotate", 90.0, std::nullopt, std::nullopt, std::string{"w"})).has_value());
+    CHECK(!synth::client::interact_recipe_steps(make_recipe_args("soul_trap", 1.0)).has_value());
+    CHECK(!synth::client::interact_recipe_steps(make_recipe_args("unequip", 30.5)).has_value());
+    // Non-finite values are rejected by both runtime::valid_interact_value and FlatInteractRecipe::make_step.
+    for (const auto& spec : Recipe::kEffects) {
+        CHECK(!synth::runtime::valid_interact_value(spec, std::numeric_limits<double>::quiet_NaN()));
+        CHECK(!synth::runtime::valid_interact_value(spec, std::numeric_limits<double>::infinity()));
+        CHECK(!synth::runtime::valid_interact_value(spec, -std::numeric_limits<double>::infinity()));
+        CHECK(!Recipe::make_step(spec.name, std::numeric_limits<double>::quiet_NaN()).has_value());
+        CHECK(!Recipe::make_step(spec.name, std::numeric_limits<double>::infinity()).has_value());
+    }
+    {
+        Value::Object bad_key_step{
+            {"effect", std::string{"heal"}}, {"value", 10.0}, {"requires", Value::Array{}}, {"extra", 1.0}
+        };
+        Value bad_args{Value::Object{
+            {"recipe", std::string{"synth:test"}}, {"revision", std::uint64_t{1}},
+            {"steps", Value::Array{Value{std::move(bad_key_step)}}}
+        }};
+        CHECK(!synth::client::interact_recipe_steps(bad_args).has_value());
+    }
+    {
+        Value dup_req_args{Value::Object{
+            {"recipe", std::string{"synth:test"}}, {"revision", std::uint64_t{1}},
+            {"steps", Value::Array{
+                Value{Value::Object{{"effect", std::string{"heal"}}, {"value", 10.0}, {"requires", Value::Array{}}}},
+                Value{Value::Object{{"effect", std::string{"observe"}}, {"value", 0.0}, {"requires", Value::Array{Value{std::uint64_t{0}}, Value{std::uint64_t{0}}}}}}
+            }}
+        }};
+        CHECK(!synth::client::interact_recipe_steps(dup_req_args).has_value());
+    }
+
+    // 5-step multi-effect chain with duration, direction, axis, and dependencies round-trips cleanly.
+    const Value chain_args{Value::Object{
+        {"recipe", std::string{"synth:tactical"}},
+        {"revision", std::uint64_t{65537}},
+        {"steps", Value::Array{
+            Value{Value::Object{{"effect", std::string{"poison"}}, {"value", 5.0}, {"requires", Value::Array{}}, {"duration", std::uint64_t{20}}}},
+            Value{Value::Object{{"effect", std::string{"push"}}, {"value", 4.0}, {"requires", Value::Array{Value{std::uint64_t{0}}}}, {"direction", std::string{"away"}}}},
+            Value{Value::Object{{"effect", std::string{"rotate"}}, {"value", -90.0}, {"requires", Value::Array{Value{std::uint64_t{0}}, Value{std::uint64_t{1}}}}, {"axis", std::string{"z"}}}},
+            Value{Value::Object{{"effect", std::string{"move"}}, {"value", 64.0}, {"requires", Value::Array{Value{std::uint64_t{2}}}}, {"direction", std::string{"right"}}}},
+            Value{Value::Object{{"effect", std::string{"observe"}}, {"value", 0.0}, {"requires", Value::Array{Value{std::uint64_t{3}}}}}},
+        }},
+    }};
+    const auto chain = synth::client::interact_recipe_steps(chain_args);
+    CHECK(chain.has_value() && chain->size() == 5U);
+    CHECK((*chain)[0].effect == Recipe::EffectId::poison && (*chain)[0].duration == 20U);
+    CHECK((*chain)[1].effect == Recipe::EffectId::push && (*chain)[1].direction == "away" && (*chain)[1].needs == std::vector<std::size_t>{0});
+    CHECK((*chain)[2].effect == Recipe::EffectId::rotate && (*chain)[2].value == -90.0F && (*chain)[2].axis == "z" && (*chain)[2].needs == (std::vector<std::size_t>{0, 1}));
+    CHECK((*chain)[3].effect == Recipe::EffectId::move && (*chain)[3].direction == "right");
+    CHECK((*chain)[4].effect == Recipe::EffectId::observe && (*chain)[4].value == 0.0F);
+
+    // Direction vector math and std::isfinite guards.
+    for (const std::string_view dir : synth::runtime::kInteractDirections) {
+        const auto v = Recipe::direction_vector(dir, 0.0F, 10.0F, 0.0F, true);
+        CHECK(v.has_value());
+        CHECK(std::isfinite((*v)[0]) && std::isfinite((*v)[1]) && std::isfinite((*v)[2]));
+        const float len = std::sqrt((*v)[0] * (*v)[0] + (*v)[1] * (*v)[1] + (*v)[2] * (*v)[2]);
+        CHECK(std::abs(len - 1.0F) < 0.001F);
+    }
+    const auto toward = Recipe::direction_vector("toward", 0.0F, 10.0F, 0.0F, true);
+    CHECK(toward.has_value() && (*toward)[0] < -0.99F && std::abs((*toward)[1]) < 0.001F);
+    const auto up = Recipe::direction_vector("up", 0.0F, 10.0F, 0.0F, false);
+    CHECK(up.has_value() && (*up)[2] > 0.99F);
+    CHECK(!Recipe::direction_vector("bogus", 0.0F, 10.0F, 0.0F, false).has_value());
+    CHECK(!Recipe::direction_vector("away", std::numeric_limits<float>::quiet_NaN(), 10.0F, 0.0F, true).has_value());
+    CHECK(!Recipe::direction_vector("away", 0.0F, std::numeric_limits<float>::infinity(), 0.0F, true).has_value());
+    CHECK(!Recipe::make_step("poison", 5.0, {}, 61U).has_value());
+    CHECK(!Recipe::make_step("heal", 10.0, {}, 5U).has_value());
+    CHECK(!Recipe::make_step("heal", 10.0, {}, 0U, "left").has_value());
+    CHECK(!Recipe::make_step("heal", 10.0, {}, 0U, "", "z").has_value());
+    CHECK(Recipe::make_step("rotate", 45.0, {}, 0U, "", "x").has_value());
+}
+
+void test_utilities_keep_open_codec() {
+    const auto gen = RuntimeGeneration::from_value(42);
+    synth::core::CancellationSource owner{gen};
+    const auto scene = make_scene(gen);
+    const std::array<Codec::Row, 1> rows{{{0x1A4D7, "Preston", "Companion", true, 120}}};
+
+    Codec codec;
+    CHECK(codec.ready(kReadyMsg, "n1"));
+    Codec::Permissions perms{};
+    perms.dashboard = true;
+    perms.voice_ticket = 9;
+    perms.locations = true;
+    perms.initialize = true;
+    perms.quest_stop = true;
+    perms.map_tiles = true;
+    CHECK(!codec.open(scene, owner.token(), "tok-ic", rows, perms, true).empty());
+    const auto op = codec.opening().serial;
+    CHECK(op != 0);
+
+    // Every long-running Utilities action keeps the Utilities view open (no revoke()) so live progress bars update.
+    const auto v_start = codec.command(scene, make_cmd("voiceImport", op, 1));
+    CHECK(!v_start.closed && v_start.voice.has_value() && !v_start.voice->cancel && v_start.voice->ticket == 9);
+    CHECK(codec.opening().serial == op && codec.voice_ticket() == 9);
+
+    // Live voiceProgress emits on the same opening right after voiceImport.
+    synth::voice::Progress vp{};
+    vp.phase = synth::voice::Progress::Phase::running;
+    vp.ready = 12;
+    vp.total = 40;
+    CHECK(!codec.voice_progress(9, vp).empty());
+
+    const auto v_stop = codec.command(scene, make_cmd("voiceCancel", op, 2));
+    CHECK(!v_stop.closed && v_stop.voice.has_value() && v_stop.voice->cancel && v_stop.voice->ticket == 9);
+    CHECK(codec.opening().serial == op);
+
+    const auto loc_start = codec.command(scene, make_cmd("locationsExport", op, 3));
+    CHECK(!loc_start.closed && loc_start.utility == Utility::locations_start);
+    CHECK(codec.opening().serial == op);
+
+    synth::utilities::LocationReadback lp{};
+    lp.phase = synth::utilities::LocationReadback::Phase::sending;
+    lp.total = 100;
+    lp.sent = 25;
+    CHECK(!codec.location_progress(lp).empty());
+
+    const auto loc_stop = codec.command(scene, make_cmd("locationsStop", op, 4));
+    CHECK(!loc_stop.closed && loc_stop.utility == Utility::locations_stop);
+    CHECK(codec.opening().serial == op);
+
+    const auto init_start = codec.command(scene, make_cmd("initializeStart", op, 5));
+    CHECK(!init_start.closed && init_start.utility == Utility::initialize_start);
+    CHECK(codec.opening().serial == op);
+
+    synth::utilities::InitializeReadback ip{};
+    ip.available = true;
+    ip.running = true;
+    ip.step = 1;
+    ip.steps = 3;
+    CHECK(!codec.initialize_progress(ip).empty());
+
+    const auto init_stop = codec.command(scene, make_cmd("initializeStop", op, 6));
+    CHECK(!init_stop.closed && init_stop.utility == Utility::initialize_stop);
+    CHECK(codec.opening().serial == op);
+
+    const auto q_stop = codec.command(scene, make_cmd("questsStopAll", op, 7));
+    CHECK(!q_stop.closed && q_stop.utility == Utility::quests_stop);
+    CHECK(codec.opening().serial == op);
+
+    synth::utilities::QuestStopReadback qp{};
+    qp.phase = synth::utilities::QuestStopReadback::Phase::stopped;
+    qp.stopped = 2;
+    CHECK(!codec.quest_stop_state(qp).empty());
+
+    // Explicit close still revokes cleanly.
+    const auto close_ev = codec.command(scene, make_cmd("close", op, 8));
+    CHECK(close_ev.closed && codec.opening().serial == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -496,6 +759,8 @@ int main() {
     test_map_tiles_utilities_bridge();
     test_menu_creator_spawn_and_timeouts();
     test_interact_large_inventory_serialization();
+    test_interact_recipe_wire_all_35_effects_and_step_fields();
+    test_utilities_keep_open_codec();
     std::cout << "interact-creator tests passed (" << assertions << " assertions)\n";
     return 0;
 }

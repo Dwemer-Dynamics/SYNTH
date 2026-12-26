@@ -472,11 +472,11 @@ public:
                 event.hud = edit;
                 return event;
             }
+            // Voices keeps the Utilities panel open so the player sees live progress bars and can click Stop.
             if (allowed_.voice_ticket && count == 7 && (action == "voiceImport" || action == "voiceCancel")) {
                 if (!bridge_.wheel(now, opening_)) return revoke();
-                const VoiceRequest voice{allowed_.voice_ticket, action == "voiceCancel"};
-                auto event = revoke();
-                event.voice = voice;
+                Event event;
+                event.voice = VoiceRequest{allowed_.voice_ticket, action == "voiceCancel"};
                 return event;
             }
             if (action == "creator" && count == 9 && allowed_.character_creator) {
@@ -491,7 +491,7 @@ public:
                 event.creator = CreatorAction{request, operation, payload->as_string()};
                 return event;
             }
-            // The other Utilities cards close the menu like the voice import; the host runs them on the game thread.
+            // Utilities cards keep the menu open so live progress bars, counts, and Stop buttons stay visible.
             if (allowed_.voice_ticket && count == 7) {
                 auto utility = UtilityAction::none;
                 if (allowed_.locations && action == "locationsExport") utility = UtilityAction::locations_start;
@@ -501,7 +501,7 @@ public:
                 else if (allowed_.quest_stop && action == "questsStopAll") utility = UtilityAction::quests_stop;
                 if (utility != UtilityAction::none) {
                     if (!bridge_.wheel(now, opening_)) return revoke();
-                    auto event = revoke();
+                    Event event;
                     event.utility = utility;
                     return event;
                 }
