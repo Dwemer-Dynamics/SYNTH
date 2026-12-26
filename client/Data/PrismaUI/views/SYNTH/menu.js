@@ -262,6 +262,7 @@
     }
 
     const PERSISTED_DETAILS = [
+        {id: 'hud-layout', defaultOpen: false},
         {id: 'advanced-model-details', defaultOpen: true},
         {id: 'audience-section', defaultOpen: true},
         {id: 'vanilla-section', defaultOpen: true},
@@ -1803,6 +1804,41 @@
         if (!byId('utilities-footer').contains(event.target)) showUtilitiesHelp(event.target);
     });
     utilities.addEventListener('focusout', () => showUtilitiesHelp(null));
+
+    function scrollUtilitiesHelpByLines(lines) {
+        const footer = byId('utilities-footer');
+        if (!footer || utilities.hidden) return false;
+        const maxScroll = footer.scrollHeight - footer.clientHeight;
+        if (maxScroll <= 1) return false;
+        const lineHeight = parseFloat(getComputedStyle(footer).lineHeight) || 19;
+        const next = Math.max(0, Math.min(maxScroll, footer.scrollTop + lines * lineHeight));
+        if (Math.abs(next - footer.scrollTop) < 0.5) return false;
+        footer.scrollTop = next;
+        return true;
+    }
+    byId('utilities-footer').addEventListener('wheel', event => {
+        if (event.deltaY !== 0 && scrollUtilitiesHelpByLines(event.deltaY > 0 ? 1 : -1)) {
+            event.preventDefault();
+        }
+    });
+    utilities.addEventListener('keydown', event => {
+        const target = event.target;
+        if (target === byId('place-name') || target === byId('place-size') || target === byId('place-description')) {
+            return;
+        }
+        const onFooter = target === byId('utilities-footer');
+        let lines = 0;
+        if (event.key === 'PageDown' || event.keyCode === 34
+            || (onFooter && (event.key === 'ArrowDown' || event.keyCode === 40))) {
+            lines = 1;
+        } else if (event.key === 'PageUp' || event.keyCode === 33
+            || (onFooter && (event.key === 'ArrowUp' || event.keyCode === 38))) {
+            lines = -1;
+        }
+        if (lines !== 0 && scrollUtilitiesHelpByLines(lines)) {
+            event.preventDefault();
+        }
+    });
 
     function showUtilities(placeOnly) {
         utilities.classList.toggle('place-only', placeOnly);
