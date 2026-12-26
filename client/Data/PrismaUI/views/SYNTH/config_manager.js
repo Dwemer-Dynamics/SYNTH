@@ -2545,7 +2545,9 @@
     let npcEditorReady = false, npcOpenPending = false, npcEditRequest = 0, npcEditTimer;
     // target: the listed NPC; work: the unanswered command; blocked: a save outcome that needs a fresh read.
     const npcEdit = { target: '', web: '', snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose: null,
-        draft: new Map(), inputs: new Map(), extended: null, voiceFilterDraft: null, moveBusy: false, moveNote: '', moveKind: '' };
+        draft: new Map(), inputs: new Map(), extended: null, voiceFilterDraft: null, voiceFilterSaving: false,
+        extendedLoading: false, sessionEpoch: 0, extendedToken: 0, voiceFilterToken: 0,
+        moveBusy: false, moveNote: '', moveKind: '' };
 
     // Build the field controls once. Text inputs keep their caret; renders only change values and states.
     if (npcEditor) {
@@ -2646,7 +2648,7 @@
     function updateNpcActions() {
         const invalid = [...npcEdit.draft.keys()].some(column => npcFieldProblem(column, npcEdit.draft.get(column)));
         const hasChanges = npcHasAnyDraft();
-        npcEditorSave.disabled = !npcEdit.snapshot || !hasChanges || invalid || !!npcEdit.work || !!npcEdit.blocked;
+        npcEditorSave.disabled = !npcEdit.snapshot || !hasChanges || invalid || !!npcEdit.work || !!npcEdit.blocked || npcEdit.voiceFilterSaving || npcEdit.extendedLoading;
         // Save belongs to Roleplay and Details only.
         npcEditorSave.hidden = !['roleplay', 'info'].includes(npcEdit.tab);
         const travel = npcEdit.extended?.travel;
@@ -2654,7 +2656,7 @@
         const canReturn = travel ? travel.canReturn === true : false;
         const busyMove = !npcCanAsk() || npcEdit.moveBusy;
         const visitBtn = byId('npc-visit'), teleportBtn = byId('npc-teleport'), returnBtn = byId('npc-return');
-        if (visitBtn) visitBtn.disabled = busyMove || !present || hasChanges;
+        if (visitBtn) visitBtn.disabled = busyMove || !present;
         if (teleportBtn) teleportBtn.disabled = busyMove || !present;
         if (returnBtn) returnBtn.disabled = busyMove || !present || !canReturn;
         const moveStatus = byId('npc-move-status');
@@ -2662,10 +2664,15 @@
             moveStatus.textContent = npcEdit.moveNote || (!present && travel ? 'This NPC is not currently loaded in the game world.' : '');
             moveStatus.className = 'npc-editor-note' + (npcEdit.moveKind ? ' ' + npcEdit.moveKind : '');
         }
-        byId('npc-editor-refresh').disabled = !!npcEdit.work || npcEdit.moveBusy;
-        byId('npc-editor-web').hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work;
+        const vfSelect = byId('npc-voicefilter');
+        if (vfSelect) {
+            const vfEditable = (npcEdit.extended?.voiceFilter?.editable ?? true) !== false;
+            vfSelect.disabled = !npcEdit.snapshot || !vfEditable || !!npcEdit.work || npcEdit.voiceFilterSaving || npcEdit.extendedLoading;
+        }
+        byId('npc-editor-refresh').disabled = !!npcEdit.work || npcEdit.moveBusy || npcEdit.voiceFilterSaving || npcEdit.extendedLoading;
+        byId('npc-editor-web').hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work || npcEdit.voiceFilterSaving || npcEdit.extendedLoading;
         const delWeb = byId('history-delete-web');
-        if (delWeb) delWeb.hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work;
+        if (delWeb) delWeb.hidden = !webLinks || webLinks.hidden || !npcEdit.snapshot || hasChanges || !!npcEdit.work || npcEdit.voiceFilterSaving || npcEdit.extendedLoading;
     }
 
     function renderNpcPortrait(npc) {
@@ -2699,7 +2706,7 @@
         select.id = 'npc-voicefilter';
         select.dataset.column = 'c:voicefilter';
         select.setAttribute('aria-label', 'Voice Filter');
-        select.disabled = !npcEdit.snapshot || !vf.editable || !!npcEdit.work;
+        select.disabled = !npcEdit.snapshot || !vf.editable || !!npcEdit.work || npcEdit.voiceFilterSaving || npcEdit.extendedLoading;
         const opts = Array.isArray(vf.options) && vf.options.length ? vf.options : DEFAULT_VOICE_FILTERS;
         for (const opt of opts) select.add(new Option(opt.label, opt.value));
         if (currentVal && ![...select.options].some(o => o.value === currentVal)) {
@@ -2716,7 +2723,12 @@
 
     function loadNpcExtended(npcId, historyOffset = 0) {
         if (!npcId || !npcEditor.open) return;
+        const epoch = npcEdit.sessionEpoch;
+        const token = ++npcEdit.extendedToken;
+        npcEdit.extendedLoading = true;
+        updateNpcActions();
         serverRequest({ op: 'npc.detail', npc_id: npcId, history_offset: historyOffset }).then(data => {
+            if (epoch !== npcEdit.sessionEpoch || token !== npcEdit.extendedToken) return;
             if (!npcEditor.open || npcEdit.snapshot?.id !== npcId || !data || data.ok !== true) return;
             npcEdit.extended = data;
             if (data.schedules) {
@@ -2734,6 +2746,10 @@
             renderNpcEditor();
         }).catch(() => {
             // Extended details are optional; native readback remains fully functional.
+        }).finally(() => {
+            if (epoch !== npcEdit.sessionEpoch || token !== npcEdit.extendedToken) return;
+            npcEdit.extendedLoading = false;
+            renderNpcEditor();
         });
     }
 
@@ -2799,8 +2815,9 @@
         npcEditRequest = command.request;
         npcEdit.work = command;
         npcEditTimer = setTimeout(() => receiveNpcEditor({ ...command, ok: false }), 10000);
-        try { window.synthMcmCommand(text); }
-        catch { receiveNpcEditor({ ...command, ok: false }); }
+        try {
+            if (window.synthMcmCommand(text) === false) receiveNpcEditor({ ...command, ok: false });
+        } catch { receiveNpcEditor({ ...command, ok: false }); }
         return npcEdit.work === command;
     }
 
@@ -2813,27 +2830,45 @@
     }
 
     function persistNpcVoiceFilter() {
-        if (!npcHasVoiceFilterEdit() || !npcEdit.snapshot) return Promise.resolve(false);
+        if (!npcHasVoiceFilterEdit() || !npcEdit.snapshot) return Promise.resolve({ stale: false, saved: false });
         const nextFilter = npcEdit.voiceFilterDraft;
+        const epoch = npcEdit.sessionEpoch;
+        const token = ++npcEdit.voiceFilterToken;
+        npcEdit.voiceFilterSaving = true;
+        updateNpcActions();
         return serverRequest({ op: 'npc.save_extended', npc_id: npcEdit.snapshot.id, voicefilter: nextFilter }).then(res => {
+            if (epoch !== npcEdit.sessionEpoch || token !== npcEdit.voiceFilterToken) {
+                return { stale: true, saved: false };
+            }
             if (res && res.ok === true) {
                 if (npcEdit.extended?.voiceFilter) npcEdit.extended.voiceFilter.value = nextFilter;
                 npcEdit.voiceFilterDraft = null;
-                return true;
+                return { stale: false, saved: true };
             }
             throw new Error(res?.error || res?.message || 'Voice filter could not be saved.');
+        }).catch(err => {
+            if (epoch !== npcEdit.sessionEpoch || token !== npcEdit.voiceFilterToken) {
+                return { stale: true, saved: false };
+            }
+            throw err;
+        }).finally(() => {
+            if (epoch !== npcEdit.sessionEpoch || token !== npcEdit.voiceFilterToken) return;
+            npcEdit.voiceFilterSaving = false;
+            updateNpcActions();
         });
     }
 
     function saveNpcEditor() {
-        if (npcEditorSave.disabled) return;
+        if (npcEditorSave.disabled || npcEdit.voiceFilterSaving || npcEdit.extendedLoading) return;
         if (!npcEdit.draft.size && npcHasVoiceFilterEdit()) {
+            const epoch = npcEdit.sessionEpoch;
             npcStatus('Saving voice filter...');
-            npcEditorSave.disabled = true;
-            persistNpcVoiceFilter().then(() => {
+            persistNpcVoiceFilter().then(result => {
+                if (result?.stale || epoch !== npcEdit.sessionEpoch) return;
                 npcStatus('Saved voice filter.');
                 renderNpcEditor();
             }).catch(err => {
+                if (epoch !== npcEdit.sessionEpoch) return;
                 npcStatus('Not saved. ' + (err?.message || 'Try again.'), true);
                 renderNpcEditor();
             });
@@ -2892,14 +2927,16 @@
             const followUpVoiceFilter = !!npcEdit.pendingVoiceFilter && npcHasVoiceFilterEdit();
             npcEdit.pendingVoiceFilter = false;
             if (followUpVoiceFilter) {
+                const epoch = npcEdit.sessionEpoch;
                 npcStatus('Saving voice filter...');
                 renderNpcEditor();
-                npcEditorSave.disabled = true;
-                persistNpcVoiceFilter().then(() => {
+                persistNpcVoiceFilter().then(result => {
+                    if (result?.stale || epoch !== npcEdit.sessionEpoch) return;
                     const total = saved + 1;
                     npcStatus(total === 1 ? 'Saved 1 change.' : 'Saved ' + total + ' changes.');
                     renderNpcEditor();
                 }).catch(err => {
+                    if (epoch !== npcEdit.sessionEpoch) return;
                     npcStatus('Saved text, but voice filter failed: ' + (err?.message || 'Try again.'), true);
                     renderNpcEditor();
                 });
@@ -2921,8 +2958,12 @@
     function openNpcEditor(target, web, onClose) {
         if (!npcEditorAvailable() || npcEditor.open || !confirmed || expired || retired || pending) return false;
         clearTimeout(npcEditTimer);
+        npcEdit.sessionEpoch += 1;
+        npcEdit.extendedToken += 1;
+        npcEdit.voiceFilterToken += 1;
         Object.assign(npcEdit, { target, web, snapshot: null, work: null, blocked: '', tab: 'roleplay', onClose,
-            extended: null, voiceFilterDraft: null, moveBusy: false, moveNote: '', moveKind: '' });
+            extended: null, voiceFilterDraft: null, voiceFilterSaving: false, extendedLoading: false,
+            moveBusy: false, moveNote: '', moveKind: '' });
         npcEdit.draft.clear();
         resetNpcTabs();
         resetNpcHistory();
@@ -2941,8 +2982,14 @@
     // Close without a callback when the list itself is being cleared.
     function resetNpcEditor() {
         clearTimeout(npcEditTimer);
+        npcEdit.sessionEpoch += 1;
+        npcEdit.extendedToken += 1;
+        npcEdit.voiceFilterToken += 1;
         npcEdit.work = npcEdit.snapshot = npcEdit.onClose = null;
         npcEdit.draft.clear();
+        npcEdit.voiceFilterDraft = null;
+        npcEdit.voiceFilterSaving = false;
+        npcEdit.extendedLoading = false;
         if (review?.open && npcEditor?.open) review.close();
         if (npcEditor?.open) npcEditor.close();
     }
@@ -2953,17 +3000,21 @@
         onClose?.();
     }
 
-    function requestCloseNpcEditor() {
-        if (!npcEditor.open) return;
-        if (['save', 'historyAdd'].includes(npcEdit.work?.editor)) return npcStatus('A save is still running.', true);
-        if (byId('history-text')?.value.trim()) return npcStatus('Add or clear the History note before closing the NPC.', true);
-        if (!npcHasAnyDraft()) return closeNpcEditor();
-        if (review.open) return;
-        // The unsaved-changes review on close, as for Global Settings and profiles.
+    // What the NPC unsaved-changes confirmation leads to when Discard is pressed: '' to close, or 'visit' for Go To NPC.
+    let npcUnsavedThen = '';
+    let focusBeforeNpcReview = null;
+
+    function openNpcUnsaved(then) {
+        if (!npcEditor.open || review.open) return;
+        npcUnsavedThen = then || '';
+        focusBeforeNpcReview = document.activeElement;
+        const titleEl = byId('review-title');
         const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
+        const keepBtn = byId('review-keep'), discardBtn = byId('review-discard');
         const name = npcEdit.snapshot?.name.trim() || 'NPC';
         const changedLabels = [...npcEdit.draft.keys()].map(col => npcEdit.inputs.get(col).label);
         if (npcHasVoiceFilterEdit()) changedLabels.push('Voice Filter');
+        titleEl.textContent = 'Discard Unsaved Changes?';
         byId('review-summary').textContent = (changedLabels.length === 1 ? '1 unsaved change' : changedLabels.length + ' unsaved changes') +
             ' will be lost.';
         first.replaceChildren();
@@ -2981,14 +3032,54 @@
         };
         expand(false);
         more.onclick = () => expand(rest.hidden);
-        byId('review-keep').onclick = () => review.close();
-        byId('review-discard').onclick = () => {
-            if (!review.open) return;
+        keepBtn.textContent = 'Keep Editing';
+        discardBtn.textContent = npcUnsavedThen === 'visit'
+            ? (changedLabels.length ? 'Discard And Go To NPC' : 'Go To NPC')
+            : 'Discard And Close';
+        let restoreFocusOnClose = true;
+        let cleaned = false;
+        const cleanup = () => {
+            if (cleaned) return;
+            cleaned = true;
+            npcUnsavedThen = '';
+            titleEl.textContent = 'Discard Unsaved Changes?';
+            keepBtn.textContent = 'Keep Editing';
+            discardBtn.textContent = 'Discard And Close';
+            const target = focusBeforeNpcReview;
+            focusBeforeNpcReview = null;
+            if (restoreFocusOnClose && target && typeof target.focus === 'function' && document.contains(target) && !target.disabled) {
+                target.focus();
+            }
+        };
+        review.addEventListener('close', cleanup, { once: true });
+        keepBtn.onclick = () => {
             review.close();
+            cleanup();
+        };
+        discardBtn.onclick = () => {
+            if (!review.open) return;
+            const action = npcUnsavedThen;
+            restoreFocusOnClose = false;
+            review.close();
+            cleanup();
+            if (action === 'visit') {
+                // Keep local edits intact until the host confirms the move or closes the window.
+                sendNpcVisit();
+                return;
+            }
             closeNpcEditor();
         };
         review.showModal();
         first.parentElement.scrollTop = 0;
+        keepBtn.focus();
+    }
+
+    function requestCloseNpcEditor() {
+        if (!npcEditor.open) return;
+        if (['save', 'historyAdd'].includes(npcEdit.work?.editor)) return npcStatus('A save is still running.', true);
+        if (byId('history-text')?.value.trim()) return npcStatus('Add or clear the History note before closing the NPC.', true);
+        if (!npcHasAnyDraft()) return closeNpcEditor();
+        openNpcUnsaved('');
     }
 
     // NPC editor tabs: Actions, Schedules and History. Every request follows the last answered one; the host
@@ -3002,7 +3093,8 @@
 
     // A tab request may start only after a good NPC read and while nothing else is running.
     function npcCanAsk() {
-        return npcEditor.open && !!npcEdit.snapshot && !npcEdit.work && !npcEdit.blocked;
+        return npcEditor.open && !!npcEdit.snapshot && !npcEdit.work && !npcEdit.blocked &&
+            !npcEdit.voiceFilterSaving && !npcEdit.extendedLoading;
     }
 
     // Load the shown tab's data the first time it is shown, or after a failure was cleared by a read.
@@ -3091,6 +3183,39 @@
 
     // One tab answer. Any failed one leaves the host without its read: Refresh must read the NPC again.
     function receiveNpcTab(work, data) {
+        if (work.editor === 'move') {
+            if (data.ok === true) {
+                if (work.op === 'visit') {
+                    npcEdit.draft.clear();
+                    npcEdit.voiceFilterDraft = null;
+                    npcEdit.moveNote = 'You travelled to this NPC.';
+                    npcEdit.moveKind = 'ok';
+                    closeNpcEditor();
+                    return;
+                }
+                npcEdit.moveNote = work.op === 'teleport' ? 'This NPC was brought to you.' : 'This NPC was sent back.';
+                npcEdit.moveKind = 'ok';
+                renderNpcEditor();
+                return;
+            }
+            // Refused or failed move keeps the host's base read and preserves unsaved edits.
+            if (typeof work.base === 'number') npcEditRequest = work.base;
+            const moveReasons = {
+                absent: 'This NPC is not in the world right now.',
+                blocked: 'This NPC cannot be moved right now.',
+                no_return: 'Nothing to send back. This NPC was not brought here.',
+                full: 'Too many NPCs are away from home. Send some of them back first.',
+                busy: 'A save is still running. Try again in a moment.'
+            };
+            const detail = (typeof data.message === 'string' && data.message.trim())
+                || (typeof data.outcome === 'string' && moveReasons[data.outcome])
+                || 'Press Refresh and try again.';
+            npcEdit.moveNote = 'Not moved. ' + detail;
+            npcEdit.moveKind = 'error';
+            npcStatus(npcEdit.moveNote, true);
+            renderNpcEditor();
+            return;
+        }
         const values = data.values;
         const valid = data.ok === true && !!values && work.editor === 'schedules' &&
             typeof values.available === 'boolean' && Array.isArray(values.entries) &&
@@ -3098,8 +3223,7 @@
         if (!valid) {
             npcEdit.blocked = 'read';
             if (work.editor === 'schedules') npcSchedulesState = 'error';
-            npcStatus(work.editor === 'move' ? 'Not moved. Press Refresh and try again.' :
-                'Could not show this. Press Refresh to try again.', true);
+            npcStatus('Could not show this. Press Refresh to try again.', true);
         } else {
             npcSchedules = values;
             npcSchedulesState = 'ready';
@@ -3107,14 +3231,20 @@
         renderNpcEditor();
     }
 
+    function sendNpcVisit() {
+        if (!npcCanAsk() || npcEdit.moveBusy) return;
+        npcEdit.moveNote = 'Working...';
+        npcEdit.moveKind = '';
+        if (sendNpcEditor('move', { base: npcEditRequest, op: 'visit' })) npcStatus('Closing Settings...');
+        updateNpcActions();
+    }
+
     // Bring Here (teleport) and Send Back (return) execute inline without closing Settings; Go To NPC (visit) closes Settings.
     function npcMove(op) {
         if (!npcCanAsk() || npcEdit.moveBusy) return;
         if (op === 'visit') {
-            if (npcHasAnyDraft()) return npcStatus('Save or undo your edits first. Settings closes to travel to this NPC.', true);
-            if (sendNpcEditor('move', { base: npcEditRequest, op })) npcStatus('Closing Settings...');
-            updateNpcActions();
-            return;
+            if (npcHasAnyDraft()) return openNpcUnsaved('visit');
+            return sendNpcVisit();
         }
         if (!npcEdit.snapshot) return;
         npcEdit.moveBusy = true;
