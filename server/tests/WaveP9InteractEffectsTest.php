@@ -141,8 +141,8 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
             self::assertSame('value_range', $this->validateSingleStep($name, INF));
         }
 
-        // Compositions refuse duration, direction, and axis step fields.
-        foreach (['duration' => 15, 'direction' => 'away', 'axis' => 'z'] as $field => $val) {
+        // Only the zero duration of an untimed recipe is accepted. Direction and axis belong to planner steps.
+        foreach ([['duration', 0], ['duration', 15], ['direction', 'away'], ['axis', 'z']] as [$field, $val]) {
             $res = InteractCompositions::validate([
                 'id' => 'synth:test_extra',
                 'rev' => 1,
@@ -159,7 +159,12 @@ final class WaveP9InteractEffectsTest extends DatabaseTestCase
                     $field => $val,
                 ]],
             ]);
-            self::assertSame('unknown_key', $res, "Field {$field} must be refused on recipe steps");
+            if ($val === 0) {
+                self::assertIsArray($res);
+                self::assertArrayNotHasKey('duration', $res['steps'][0]);
+            } else {
+                self::assertSame($field === 'duration' ? 'invalid_duration' : 'unknown_key', $res);
+            }
         }
     }
 

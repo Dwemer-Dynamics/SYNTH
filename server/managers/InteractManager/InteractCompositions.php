@@ -182,7 +182,7 @@ final class InteractCompositions
             if (is_string($named) && InteractEffects::definition($named) === null) {
                 return 'unknown_effect';
             }
-            $stepKeys = self::keys($step, ['effect', 'value', 'requires', 'alive', 'narration', 'failure_narration'], []);
+            $stepKeys = self::keys($step, ['effect', 'value', 'requires', 'alive', 'narration', 'failure_narration'], ['duration']);
             if ($stepKeys !== null) {
                 return $stepKeys;
             }
@@ -211,6 +211,9 @@ final class InteractCompositions
             }
             if ($step['alive'] !== $definition['alive']) {
                 return 'alive_mismatch';
+            }
+            if (array_key_exists('duration', $step) && ($step['duration'] !== 0 || $definition['timed'])) {
+                return 'invalid_duration';
             }
             $requires = self::requires($step['requires'], $index);
             if (is_string($requires)) {
@@ -729,6 +732,7 @@ final class InteractCompositions
             $definition = is_string($effect) ? InteractEffects::definition($effect) : null;
             if ($definition !== null) {
                 $step['alive'] = $definition['alive'];
+                unset($step['duration']);
             }
             $filled[] = $step;
         }
