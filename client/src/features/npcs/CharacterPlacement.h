@@ -42,14 +42,12 @@ namespace synth {
             bool          equip = false;
         };
 
-        // Start location or travel destination: either a plugin-local BGSLocation FormID or a curated Commonwealth slug.
+        // Start location or travel destination: an exact plugin-local BGSLocation FormID.
         struct LocationTarget {
             std::string   plugin;
             std::uint32_t localFormId = 0;
-            std::string   slug;
 
-            [[nodiscard]] bool isFormRef() const noexcept { return !plugin.empty() && localFormId != 0 && slug.empty(); }
-            [[nodiscard]] bool isSlug() const noexcept { return plugin.empty() && localFormId == 0 && !slug.empty(); }
+            [[nodiscard]] bool isFormRef() const noexcept { return !plugin.empty() && localFormId != 0; }
             [[nodiscard]] bool operator==(const LocationTarget&) const = default;
         };
 
@@ -68,7 +66,6 @@ namespace synth {
             std::vector<Item>             items;
             std::optional<LocationTarget> location;
             std::optional<LocationTarget> destination;
-            bool                          background = false;
         };
 
         // What the game thread answered: an actor this key already placed in this load, the ticket of the running script,
@@ -79,10 +76,13 @@ namespace synth {
             std::string   error;
         };
 
-        // What the second game-thread step reports: the actor, and whether naming and every item were verified.
+        // What the second game-thread step reports: the actor, whether synchronous steps were verified, any Travel To
+        // ticket to await, and whether disposition must run after travel completes.
         struct Receipt {
             std::uint32_t actor = 0;
             bool          complete = false;
+            std::string   travelTicket;
+            bool          applyDisposition = false;
         };
 
         static CharacterPlacement& get();
@@ -104,12 +104,18 @@ namespace synth {
         // The actor a running placement placed once the script answered (0: nothing), or nullopt while it runs.
         [[nodiscard]] std::optional<std::uint32_t> result(std::string_view argTicket) const;
 
+        // Opens one post-placement Papyrus step (e.g. disposition after travel) and returns its ticket.
+        [[nodiscard]] std::optional<std::string> beginStep(Clock::time_point argNow = Clock::now());
+        [[nodiscard]] bool currentStep(std::string_view argTicket) const;
+        void finishStep(std::string_view argTicket, bool argOk);
+        [[nodiscard]] std::optional<bool> stepResult(std::string_view argTicket) const;
+
         // The actor this load placed for argKey, or 0.
         [[nodiscard]] std::uint32_t placed(std::string_view argKey) const;
 
-        // Whether the name and items were given to the actor placed for argKey; a late placement gets them on its retry.
-        [[nodiscard]] bool applied(std::string_view argKey) const;
-        void markApplied(std::string_view argKey);
+        // Reserve before giving items. Only the first caller gets nullopt and may apply the recipe.
+        [[nodiscard]] std::optional<bool> claimCompletion(std::string_view argKey);
+        void recordCompletion(std::string_view argKey, std::uint32_t argActor, bool argComplete);
 
         // Whether a placement for argKey is still running.
         [[nodiscard]] bool running(std::string_view argKey, Clock::time_point argNow = Clock::now()) const;
@@ -126,10 +132,18 @@ namespace synth {
             std::uint32_t     actor = 0;
         };
 
+        struct StepJob {
+            std::string       ticket;
+            Clock::time_point started;
+            bool              done = false;
+            bool              ok = false;
+        };
+
         mutable std::mutex                                          mutex;
         std::optional<Job>                                          job;
+        std::optional<StepJob>                                      step;
         std::unordered_map<std::string, std::uint32_t>              placements;
-        std::unordered_map<std::string, bool>                       given;
+        std::unordered_map<std::string, bool>                       completions;
         std::unordered_map<std::string, Clock::time_point>          tickets;
         std::uint64_t                                               counter = 0;
     };

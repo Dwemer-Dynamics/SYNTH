@@ -7,9 +7,8 @@
 #include "fallout/flat/flat_menu_pause.hpp"
 #include "features/npcs/NpcTravel.h"
 
-#include <algorithm>
-#include <array>
 #include <bit>
+#include <cmath>
 #include <string>
 #include <string_view>
 
@@ -19,55 +18,6 @@ namespace synth {
         // SYNTH.esp's Create Character bases start here, three per catalog face (normal, protected, essential).
         constexpr std::uint32_t CREATOR_FIRST = 0xD00;
         constexpr std::uint32_t CREATOR_MOST = 3 * 128;
-
-        struct SlugMapping {
-            std::string_view slug;
-            std::string_view primaryName;
-            std::string_view alternateName;
-        };
-
-        // Curated Commonwealth slugs from CharacterCreator::COMMONWEALTH_LOCATIONS mapped to Fallout4.esm BGSLocation names.
-        constexpr std::array<SlugMapping, 31> COMMONWEALTH_SLUGS{{
-            {"sanctuary_hills", "Sanctuary Hills", "SanctuaryLocation"},
-            {"red_rocket", "Red Rocket Truck Stop", "Red Rocket"},
-            {"abernathy_farm", "Abernathy Farm", "AbernathyFarmLocation"},
-            {"diamond_city", "Diamond City Market", "Diamond City"},
-            {"goodneighbor", "Goodneighbor", "GoodneighborLocation"},
-            {"bunker_hill", "Bunker Hill", "BunkerHillLocation"},
-            {"vault_81", "Vault 81", "Vault81Location"},
-            {"covenant", "Covenant", "CovenantLocation"},
-            {"the_castle", "The Castle", "TheCastleLocation"},
-            {"starlight_drive_in", "Starlight Drive-In", "StarlightDriveInLocation"},
-            {"tenpines_bluff", "Tenpines Bluff", "TenpinesBluffLocation"},
-            {"graygarden", "Graygarden", "GraygardenLocation"},
-            {"oberland_station", "Oberland Station", "OberlandStationLocation"},
-            {"hangmans_alley", "Hangman's Alley", "Hangmans Alley"},
-            {"the_slog", "The Slog", "TheSlogLocation"},
-            {"finch_farm", "Finch Farm", "FinchFarmLocation"},
-            {"county_crossing", "County Crossing", "CountyCrossingLocation"},
-            {"nordhagen_beach", "Nordhagen Beach", "NordhagenBeachLocation"},
-            {"taffington_boathouse", "Taffington Boathouse", "TaffingtonBoathouseLocation"},
-            {"greentop_nursery", "Greentop Nursery", "GreentopNurseryLocation"},
-            {"outpost_zimonja", "Outpost Zimonja", "OutpostZimonjaLocation"},
-            {"sunshine_tidings", "Sunshine Tidings Co-op", "SunshineTidingsLocation"},
-            {"egret_tours_marina", "Egret Tours Marina", "EgretToursMarinaLocation"},
-            {"jamaica_plain", "Jamaica Plain", "JamaicaPlainLocation"},
-            {"somerville_place", "Somerville Place", "SomervillePlaceLocation"},
-            {"warwick_homestead", "Warwick Homestead", "WarwickHomesteadLocation"},
-            {"spectacle_island", "Spectacle Island", "SpectacleIslandLocation"},
-            {"kingsport_lighthouse", "Kingsport Lighthouse", "KingsportLighthouseLocation"},
-            {"croup_manor", "Croup Manor", "CroupManorLocation"},
-            {"coastal_cottage", "Coastal Cottage", "CoastalCottageLocation"},
-            {"murkwater", "Murkwater Construction Site", "MurkwaterConstructionSiteLocation"},
-        }};
-
-        bool asciiEqualIgnoreCase(std::string_view argLeft, std::string_view argRight) noexcept {
-            if (argLeft.size() != argRight.size()) return false;
-            return std::equal(argLeft.begin(), argLeft.end(), argRight.begin(), [](char a, char b) {
-                const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-                return lower(a) == lower(b);
-            });
-        }
 
         // Papyrus guard: true only while argTicket is the running placement.
         bool currentCreation(std::monostate, std::string_view argTicket) {
@@ -79,30 +29,21 @@ namespace synth {
             CharacterPlacement::get().finished(argTicket, std::bit_cast<std::uint32_t>(argActor));
         }
 
-        // Resolves a BGSLocation by plugin-local FormID or curated Fallout4.esm slug.
+        // Papyrus guard: true only while argTicket is the running post-placement step.
+        bool currentCreationStep(std::monostate, std::string_view argTicket) {
+            return CharacterPlacement::get().currentStep(argTicket);
+        }
+
+        // Post-placement step answer: whether the step succeeded.
+        void finishedCreationStep(std::monostate, std::string_view argTicket, bool argOk) {
+            CharacterPlacement::get().finishStep(argTicket, argOk);
+        }
+
+        // Resolves a BGSLocation strictly by exact plugin + local FormID.
         RE::BGSLocation* resolveLocation(RE::TESDataHandler& argData, const CharacterPlacement::LocationTarget& argTarget) {
-            if (argTarget.isFormRef()) {
-                auto* location = argData.LookupForm<RE::BGSLocation>(argTarget.localFormId, argTarget.plugin);
-                return location && !location->IsDeleted() && !location->IsCreated() ? location : nullptr;
-            }
-            if (!argTarget.isSlug()) return nullptr;
-            const auto found = std::ranges::find_if(COMMONWEALTH_SLUGS, [&](const SlugMapping& entry) {
-                return entry.slug == argTarget.slug;
-            });
-            if (found == COMMONWEALTH_SLUGS.end()) return nullptr;
-            for (auto* location : argData.GetFormArray<RE::BGSLocation>()) {
-                if (!location || location->IsDeleted() || location->IsCreated()) continue;
-                const auto* file = location->GetFile(0);
-                if (!file || !adapters::commonlib::plugin_name_equal(file->GetFilename(), "Fallout4.esm")) continue;
-                const char* fullName = location->GetFullName();
-                const char* editorId = location->GetFormEditorID();
-                if ((fullName && (asciiEqualIgnoreCase(fullName, found->primaryName) ||
-                                  asciiEqualIgnoreCase(fullName, found->alternateName))) ||
-                    (editorId && asciiEqualIgnoreCase(editorId, found->alternateName))) {
-                    return location;
-                }
-            }
-            return nullptr;
+            if (!argTarget.isFormRef()) return nullptr;
+            auto* location = argData.LookupForm<RE::BGSLocation>(argTarget.localFormId, argTarget.plugin);
+            return location && !location->IsDeleted() && !location->IsCreated() ? location : nullptr;
         }
 
         // The reference a Fallout 4 location is reached at: center marker, else world marker, else map marker.
@@ -132,45 +73,34 @@ namespace synth {
             return location ? markerOf(*location) : nullptr;
         }
 
-        // Moves the newly spawned actor to a validated Fallout 4 marker: directly in the same cell, or via
-        // ObjectReference.MoveTo across cells. Never fabricates success when dispatch fails.
-        bool moveActorToMarker(RE::Actor& argActor, RE::TESObjectREFR& argMarker) {
-            try {
-                if (argMarker.GetParentCell() && argMarker.GetParentCell() == argActor.GetParentCell()) {
-                    argActor.SetPosition(argMarker.GetPosition(), true);
-                    return true;
-                }
-                auto* game = RE::GameVM::GetSingleton();
-                const auto vm = game ? game->GetVM() : nullptr;
-                if (!vm) return false;
-                const auto& handles = vm->GetObjectHandlePolicy();
-                const auto actorHandle = handles.GetHandleForObject(RE::BSScript::GetVMTypeID<RE::Actor>(), static_cast<const void*>(&argActor));
-                if (actorHandle == handles.EmptyHandle()) return false;
-                const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-                return vm->DispatchMethodCall(actorHandle, "ObjectReference", "MoveTo", callback,
-                                              static_cast<RE::TESObjectREFR*>(&argMarker), 0.0f, 0.0f, 0.0f, true);
-            } catch (...) {
-                return false;
-            }
+        // PlaceAtMe can adjust a spawn to nearby free space. Cell identity alone cannot prove placement.
+        bool atStartMarker(const RE::Actor& argActor, const RE::TESObjectREFR& argMarker) {
+            const auto* actorCell = argActor.GetParentCell();
+            const auto* markerCell = argMarker.GetParentCell();
+            if (!actorCell || !markerCell) return false;
+            if (actorCell != markerCell && (actorCell->IsInterior() || markerCell->IsInterior() ||
+                !actorCell->worldSpace || actorCell->worldSpace != markerCell->worldSpace)) return false;
+            const float distance = argActor.GetPosition().GetDistance(argMarker.GetPosition());
+            return std::isfinite(distance) && distance <= 256.0f;
         }
 
-        // Starts travel to a validated Fallout 4 destination marker through SYNTHWait.TravelByFormIds mode 4.
-        bool startDestinationTravel(RE::Actor& argActor, RE::TESObjectREFR& argMarker) {
+        // Use the existing travel ticket, but wait for pathing before reporting an outcome.
+        std::optional<std::string> startDestinationTravel(RE::Actor& argActor, RE::TESObjectREFR& argMarker) {
             try {
                 auto ticket = NpcTravel::get().begin(argActor.GetFormID(), NpcTravel::Action::PLACE);
-                if (!ticket) return false;
+                if (!ticket) return std::nullopt;
                 auto* game = RE::GameVM::GetSingleton();
                 const auto vm = game ? game->GetVM() : nullptr;
                 const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-                if (!vm || !vm->DispatchStaticCall("SYNTHWait", "TravelByFormIds", callback, *ticket, std::int32_t{4},
+                if (!vm || !vm->DispatchStaticCall("SYNTHWait", "TravelCreatedCharacter", callback, *ticket,
                                                    std::bit_cast<std::int32_t>(argActor.GetFormID()),
                                                    std::bit_cast<std::int32_t>(argMarker.GetFormID()))) {
                     NpcTravel::get().finished(*ticket, NpcTravel::SCRIPT_BLOCKED, 0);
-                    return false;
+                    return std::nullopt;
                 }
-                return true;
+                return ticket;
             } catch (...) {
-                return false;
+                return std::nullopt;
             }
         }
 
@@ -223,7 +153,9 @@ namespace synth {
 
     bool FlatCharacterSpawn::bind(RE::BSScript::IVirtualMachine& argVm) {
         return argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait", "CurrentCreation", currentCreation, false)) &&
-               argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait", "FinishedCreation", finishedCreation, false));
+               argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait", "FinishedCreation", finishedCreation, false)) &&
+               argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait", "CurrentCreationStep", currentCreationStep, false)) &&
+               argVm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait", "FinishedCreationStep", finishedCreationStep, false));
     }
 
     CharacterPlacement::Start FlatCharacterSpawn::start(const CharacterPlacement::Request& argRequest) {
@@ -233,7 +165,10 @@ namespace synth {
             return {0, {}, "failed"};  // No stable playthrough yet: nothing is placed.
         }
         auto& book = CharacterPlacement::get();
-        if (const auto actor = book.placed(argRequest.creationKey); actor != 0 && placedActor(actor)) return {actor, {}, {}};
+        if (const auto actor = book.placed(argRequest.creationKey)) {
+            if (!placedActor(actor)) return {0, {}, "failed"};
+            return {actor, {}, {}};
+        }
         if (book.running(argRequest.creationKey)) return {0, {}, "busy"};
         if (!argRequest.allowNew) return {0, {}, "failed"};
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -244,9 +179,16 @@ namespace synth {
         for (const auto& item : argRequest.items) {
             if (!recipeItem(*data, item)) return {0, {}, "invalid_params"};
         }
-        if ((argRequest.location && !creationMarker(*data, *argRequest.location)) ||
-            (argRequest.destination && !creationMarker(*data, *argRequest.destination))) {
-            REX::INFO("SYNTH Create Character: placement refused, location or destination has no usable marker");
+        RE::TESObjectREFR* startMarker = nullptr;
+        if (argRequest.location) {
+            startMarker = creationMarker(*data, *argRequest.location);
+            if (!startMarker) {
+                REX::INFO("SYNTH Create Character: placement refused, start location has no usable marker");
+                return {0, {}, "invalid_params"};
+            }
+        }
+        if (argRequest.destination && !creationMarker(*data, *argRequest.destination)) {
+            REX::INFO("SYNTH Create Character: placement refused, destination has no usable marker");
             return {0, {}, "invalid_params"};
         }
         auto ticket = book.begin(argRequest.creationKey);
@@ -254,18 +196,17 @@ namespace synth {
         auto* game = RE::GameVM::GetSingleton();
         const auto vm = game ? game->GetVM() : nullptr;
         const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-        const std::int32_t disposition = argRequest.disposition == CharacterPlacement::Disposition::FRIENDLY  ? 1
-                                         : argRequest.disposition == CharacterPlacement::Disposition::HOSTILE ? 2
-                                                                                                              : 0;
-        if (!vm || !vm->DispatchStaticCall("SYNTHWait", "CreateCharacterByFormIds", callback, *ticket,
-                                           std::bit_cast<std::int32_t>(base->GetFormID()), disposition)) {
+        const std::uint32_t startMarkerId = startMarker ? startMarker->GetFormID() : 0;
+        if (!vm || !vm->DispatchStaticCall("SYNTHWait", "CreateCharacterAtMarker", callback, *ticket,
+                                           std::bit_cast<std::int32_t>(base->GetFormID()),
+                                           std::bit_cast<std::int32_t>(startMarkerId))) {
             book.finished(*ticket, 0);
             REX::WARN("SYNTH Create Character: DispatchStaticCall failed for base {:08X}", base->GetFormID());
             return {0, {}, "failed"};
         }
-        // Release our own SYNTHPause immediately so Papyrus CreateCharacterByFormIds (PlaceAtMe) executes in live frames.
+        // Release our own SYNTHPause immediately so Papyrus CreateCharacterAtMarker (PlaceAtMe) executes in live frames.
         adapters::FlatMenuPause::sync(false);
-        REX::INFO("SYNTH Create Character: placement queued from base {:08X}", base->GetFormID());
+        REX::INFO("SYNTH Create Character: placement queued from base {:08X} startMarker={:08X}", base->GetFormID(), startMarkerId);
         return {0, std::move(*ticket), {}};
     }
 
@@ -274,52 +215,84 @@ namespace synth {
         auto* actor = placedActor(argActor);
         auto* data = RE::TESDataHandler::GetSingleton();
         if (!actor || !data) return std::nullopt;
-        bool complete = true;
-        (void)argRepeated;
         auto& book = CharacterPlacement::get();
-        if (!book.applied(argRequest.creationKey)) {
+        if (book.placed(argRequest.creationKey) != argActor) return std::nullopt;
+        if (const auto recorded = book.claimCompletion(argRequest.creationKey)) {
+            (void)core::runtime_actor_store().want(actor->GetFormID());
+            REX::INFO("SYNTH Create Character: actor {:08X} repeated complete={}", actor->GetFormID(), *recorded);
+            return CharacterPlacement::Receipt{actor->GetFormID(), *recorded, {}, false};
+        }
+        bool complete = true;
+        try {
+            if (!actor->extraList) actor->extraList = RE::make_smart<RE::ExtraDataList>();
+            if (actor->extraList) actor->extraList->SetOverrideName(argRequest.name.c_str());
+            const auto* shown = actor->GetDisplayFullName();
+            complete = shown && argRequest.name == shown;
+        } catch (...) {
+            complete = false;
+        }
+        auto* equipment = RE::ActorEquipManager::GetSingleton();
+        for (const auto& item : argRequest.items) {
+            auto* object = recipeItem(*data, item);
+            if (!object) {
+                complete = false;
+                continue;
+            }
             try {
-                if (!actor->extraList) actor->extraList = RE::make_smart<RE::ExtraDataList>();
-                if (actor->extraList) actor->extraList->SetOverrideName(argRequest.name.c_str());
-                const auto* shown = actor->GetDisplayFullName();
-                complete = shown && argRequest.name == shown;
+                actor->AddObjectToContainer(object, RE::BSTSmartPointer<RE::ExtraDataList>{}, static_cast<std::int32_t>(item.count),
+                                            nullptr, RE::ITEM_REMOVE_REASON::kNone);
+                if (item.equip) {
+                    complete &= equipment &&
+                                equipment->EquipObject(actor, RE::BGSObjectInstance{object, nullptr}, 0, 1, nullptr, false, false,
+                                                       false, true, false);
+                }
             } catch (...) {
                 complete = false;
             }
-            auto* equipment = RE::ActorEquipManager::GetSingleton();
-            for (const auto& item : argRequest.items) {
-                auto* object = recipeItem(*data, item);
-                if (!object) {
-                    complete = false;
-                    continue;
-                }
-                try {
-                    actor->AddObjectToContainer(object, RE::BSTSmartPointer<RE::ExtraDataList>{}, static_cast<std::int32_t>(item.count),
-                                                nullptr, RE::ITEM_REMOVE_REASON::kNone);
-                    if (item.equip) {
-                        complete &= equipment &&
-                                    equipment->EquipObject(actor, RE::BGSObjectInstance{object, nullptr}, 0, 1, nullptr, false, false,
-                                                           false, true, false);
-                    }
-                } catch (...) {
-                    complete = false;
-                }
+        }
+        if (argRequest.location) {
+            auto* startMarker = creationMarker(*data, *argRequest.location);
+            complete &= startMarker != nullptr && atStartMarker(*actor, *startMarker);
+        }
+        std::string travelTicket;
+        if (argRequest.destination) {
+            auto* destMarker = creationMarker(*data, *argRequest.destination);
+            auto started = destMarker ? startDestinationTravel(*actor, *destMarker) : std::nullopt;
+            if (started) {
+                travelTicket = std::move(*started);
+            } else {
+                complete = false;
             }
-            if (argRequest.location) {
-                auto* marker = creationMarker(*data, *argRequest.location);
-                complete &= marker != nullptr && moveActorToMarker(*actor, *marker);
-            }
-            if (argRequest.destination) {
-                auto* destMarker = creationMarker(*data, *argRequest.destination);
-                complete &= destMarker != nullptr && startDestinationTravel(*actor, *destMarker);
-            }
-            book.markApplied(argRequest.creationKey);
+        }
+        const bool applyDisposition = argRequest.disposition != CharacterPlacement::Disposition::NEUTRAL;
+        if (travelTicket.empty() && !applyDisposition) {
+            book.recordCompletion(argRequest.creationKey, argActor, complete);
         }
         // Runtime actor registration names it next frame; the server links it to the created profile by its reference.
         (void)core::runtime_actor_store().want(actor->GetFormID());
-        REX::INFO("SYNTH Create Character: actor {:08X} {} complete={} background={}", actor->GetFormID(),
-                  argRepeated ? "repeated" : "placed", complete, argRequest.background);
-        return CharacterPlacement::Receipt{actor->GetFormID(), complete};
+        REX::INFO("SYNTH Create Character: actor {:08X} {} syncComplete={} travelPending={} dispositionPending={}",
+                  actor->GetFormID(), argRepeated ? "repeated" : "placed", complete, !travelTicket.empty(), applyDisposition);
+        return CharacterPlacement::Receipt{actor->GetFormID(), complete, std::move(travelTicket), applyDisposition};
+    }
+
+    std::optional<std::string> FlatCharacterSpawn::applyDisposition(std::uint32_t argActor,
+                                                                    CharacterPlacement::Disposition argDisposition) {
+        if (argDisposition == CharacterPlacement::Disposition::NEUTRAL) return std::nullopt;
+        auto* actor = placedActor(argActor);
+        if (!actor) return std::nullopt;
+        auto& book = CharacterPlacement::get();
+        auto ticket = book.beginStep();
+        if (!ticket) return std::nullopt;
+        auto* game = RE::GameVM::GetSingleton();
+        const auto vm = game ? game->GetVM() : nullptr;
+        const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
+        const std::int32_t code = argDisposition == CharacterPlacement::Disposition::FRIENDLY ? 1 : 2;
+        if (!vm || !vm->DispatchStaticCall("SYNTHWait", "SetCharacterDispositionByFormIds", callback, *ticket,
+                                           std::bit_cast<std::int32_t>(actor->GetFormID()), code)) {
+            book.finishStep(*ticket, false);
+            return std::nullopt;
+        }
+        return ticket;
     }
 
 }

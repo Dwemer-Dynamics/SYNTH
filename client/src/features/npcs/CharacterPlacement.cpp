@@ -73,21 +73,62 @@ namespace synth {
         return job->actor;
     }
 
+    std::optional<std::string> CharacterPlacement::beginStep(Clock::time_point argNow) {
+        std::scoped_lock lock{mutex};
+        if (step && !step->done && argNow - step->started < STALE_AFTER) {
+            return std::nullopt;
+        }
+        std::random_device entropy;
+        std::string ticket = "creation-step-" + std::to_string(++counter);
+        for (int part = 0; part < 4; ++part) {
+            ticket += "-" + std::to_string(entropy());
+        }
+        step = StepJob{ticket, argNow, false, false};
+        return ticket;
+    }
+
+    bool CharacterPlacement::currentStep(std::string_view argTicket) const {
+        std::scoped_lock lock{mutex};
+        return step && !step->done && step->ticket == argTicket;
+    }
+
+    void CharacterPlacement::finishStep(std::string_view argTicket, bool argOk) {
+        std::scoped_lock lock{mutex};
+        if (!step || step->done || step->ticket != argTicket) {
+            return;
+        }
+        step->done = true;
+        step->ok = argOk;
+    }
+
+    std::optional<bool> CharacterPlacement::stepResult(std::string_view argTicket) const {
+        std::scoped_lock lock{mutex};
+        if (!step || step->ticket != argTicket || !step->done) {
+            return std::nullopt;
+        }
+        return step->ok;
+    }
+
     std::uint32_t CharacterPlacement::placed(std::string_view argKey) const {
         std::scoped_lock lock{mutex};
         const auto found = placements.find(std::string{argKey});
         return found == placements.end() ? 0 : found->second;
     }
 
-    bool CharacterPlacement::applied(std::string_view argKey) const {
+    std::optional<bool> CharacterPlacement::claimCompletion(std::string_view argKey) {
         std::scoped_lock lock{mutex};
-        const auto found = given.find(std::string{argKey});
-        return found != given.end() && found->second;
+        const std::string key{argKey};
+        if (!placements.contains(key)) return false;
+        const auto [entry, first] = completions.try_emplace(key, false);
+        return first ? std::nullopt : std::optional<bool>{entry->second};
     }
 
-    void CharacterPlacement::markApplied(std::string_view argKey) {
+    void CharacterPlacement::recordCompletion(std::string_view argKey, std::uint32_t argActor, bool argComplete) {
         std::scoped_lock lock{mutex};
-        if (placements.contains(std::string{argKey})) given.insert_or_assign(std::string{argKey}, true);
+        const auto placed = placements.find(std::string{argKey});
+        if (placed != placements.end() && placed->second == argActor) {
+            completions.at(placed->first) = argComplete;
+        }
     }
 
     bool CharacterPlacement::running(std::string_view argKey, Clock::time_point argNow) const {
@@ -98,8 +139,9 @@ namespace synth {
     void CharacterPlacement::reset() {
         std::scoped_lock lock{mutex};
         job.reset();
+        step.reset();
         placements.clear();
-        given.clear();
+        completions.clear();
         tickets.clear();
     }
 

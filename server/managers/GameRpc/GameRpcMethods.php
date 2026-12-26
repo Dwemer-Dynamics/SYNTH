@@ -275,7 +275,7 @@ final class GameRpcMethods
     /**
      * character.spawn (Create Character): the load, the menu's request id, the placement's creation key, the name,
      * `character` (the Fallout4.esm face donor, race, sex, protection and disposition), up to 64 distinct Fallout4.esm
-     * items, and optional placement `location`, `destination` and `background` fields. Whether a key or marker is
+     * items, and optional placement `location` and `destination` ({plugin, baseid} or null). Whether a key or marker is
      * acceptable to place is the game's check.
      *
      * @param array<string, mixed> $params
@@ -284,7 +284,7 @@ final class GameRpcMethods
     private static function cleanCharacterSpawn(array $params): ?array
     {
         $required = ['allow_new', 'character', 'creation_key', 'items', 'name', 'playthrough_id', 'request_id', 'session_id'];
-        $optional = ['background', 'destination', 'location'];
+        $optional = ['destination', 'location'];
         $given = array_keys($params);
         $character = $params['character'] ?? null;
         $traits = is_array($character) ? array_keys($character) : [];
@@ -326,22 +326,11 @@ final class GameRpcMethods
                 continue;
             }
             $place = $params[$field];
-            if (is_string($place)) {
-                if (preg_match('/^[a-z0-9_]{1,64}$/D', $place) !== 1) {
-                    return null;
-                }
-                continue;
-            }
             if (!is_array($place) || count($place) !== 2
-                || !is_string($place['plugin'] ?? null) || !is_string($place['baseid'] ?? null)
-                || strlen($place['plugin']) > 255
-                || preg_match('#^[^/\\\\]+\.(esm|esp|esl)$#D', $place['plugin']) !== 1
+                || ($place['plugin'] ?? null) !== 'Fallout4.esm' || !is_string($place['baseid'] ?? null)
                 || preg_match('/^00(?!000000)[0-9A-F]{6}$/D', $place['baseid']) !== 1) {
                 return null;
             }
-        }
-        if (array_key_exists('background', $params) && !is_bool($params['background'])) {
-            return null;
         }
 
         return $params;

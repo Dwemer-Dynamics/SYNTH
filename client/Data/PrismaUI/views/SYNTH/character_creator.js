@@ -378,7 +378,7 @@ function createCharacterCreator(byId, send, back) {
                 const locParts = [];
                 if (recipe.location) locParts.push('Start: ' + (locs[recipe.location] || recipe.location));
                 if (recipe.destination) locParts.push('Travel To: ' + (locs[recipe.destination] || recipe.destination));
-                if (recipe.background) locParts.push('Background Life On');
+                if (recipe.background) locParts.push('Background Life unavailable');
                 add('small', locParts.join(' · '));
             }
             add('p', inputs.npc_static_bio.value);
@@ -968,7 +968,11 @@ function createCharacterCreator(byId, send, back) {
                 if (root.isConnected) saved = await state(id);
             }
             status.textContent = (saved.confirmed ? 'Character is in your game.' : 'Spawn not confirmed. Press Retry Spawn.') +
-                (result.complete ? '' : ' Some placement steps could not be verified.');
+                (result.complete ? '' : ' Some placement steps could not be verified.') +
+                (result.background_unsupported && result.background_note ? ' ' + result.background_note : '');
+            if (!saved.confirmed || !result.complete || result.background_unsupported) {
+                status.scrollIntoView({block: 'nearest'});
+            }
         }
         const save = button('Save', () => run(saveDraft));
         const spawn = button('Spawn Character', () => run(spawnSaved));

@@ -6,9 +6,10 @@ Flat only. The menu's `creator` action (payload as JSON text, under 32 KiB) goes
 `POST /api/v1/character/creator`; each request gets a UUID ticket, and a spawn's ticket is the one-use grant
 `character.spawn` must name. AI drafts are queued server-side and polled (`generate_status`), so no request holds the
 network lane. `character.spawn` places a SYNTH.esp Create Character base (`build_gameplay.py`, 0xD00 on, three per catalog
-face: normal, protected, essential, Traits only from the Fallout4.esm donor) through `SYNTHWait.CreateCharacterByFormIds`
-(PlaceAtMe, relationship rank, combat for hostile), then names the actor, adds and equips the recipe's items and asks for
-runtime-actor registration (`fallout/flat/FlatCharacterSpawn`). The tile shows only while the session offers the method and
+face: normal, protected, essential, Traits only from the Fallout4.esm donor) through `SYNTHWait.CreateCharacterAtMarker`
+(PlaceAtMe at the selected marker or the player), then checks the placement, names and equips the actor and asks for
+runtime-actor registration. Travel To waits for pathing before disposition. Retry reuses the first outcome
+(`fallout/flat/FlatCharacterSpawn`). The tile shows only while the session offers the method and
 SYNTH.esp has the bases. Needs SYNTH.esp and SYNTHWait.pex rebuilt at packaging.
 
 Verify in game: the base's face and body come from the donor (presets are character-creation faces); the Traits voice type

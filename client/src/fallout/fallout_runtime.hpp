@@ -593,6 +593,11 @@ public:
         assert_game_thread();
         return std::nullopt;
     }
+    [[nodiscard]] virtual std::optional<std::string> apply_character_disposition(std::uint32_t,
+                                                                                 CharacterPlacement::Disposition) {
+        assert_game_thread();
+        return std::nullopt;
+    }
     // Game thread: starts one NPC editor move (game RPC npc.travel). Only the flat adapter moves anyone; every other adapter
     // returns nothing and the method is never advertised there.
     [[nodiscard]] virtual std::optional<NpcTravel::Start> start_npc_travel(const NpcTravel::Request&) {
