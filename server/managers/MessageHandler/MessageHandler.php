@@ -167,6 +167,11 @@ final class MessageHandler
         return $result;
     }
 
+    public function cancelPending(int $id): bool
+    {
+        return $this->dao->cancelPending($id);
+    }
+
     // A cancelled utterance does not revoke the request's reply or its other speech.
     public function cancelSpeech(int $id): bool
     {

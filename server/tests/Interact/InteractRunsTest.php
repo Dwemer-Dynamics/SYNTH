@@ -15,12 +15,16 @@ use DateTimeZone;
 use InvalidArgumentException;
 use Synth\Bootstrap;
 use Synth\Core\DbManager\Database;
+use Synth\Core\DbManager\Dao\RuntimeSessionDao;
+use Synth\Core\Entities\System\InteractRun;
 use Synth\Managers\ConfigManager\ConfigManager;
 use Synth\Managers\InteractManager\InteractCompositions;
 use Synth\Managers\InteractManager\InteractDelivery;
 use Synth\Managers\InteractManager\InteractEffects;
 use Synth\Managers\InteractManager\InteractPlugins;
 use Synth\Managers\InteractManager\InteractRuns;
+use Synth\Managers\MessageHandler\MessageHandler;
+use Synth\Managers\Narrator\NarratorSettings;
 
 final class InteractRunsTest extends \DatabaseTestCase
 {
@@ -37,6 +41,9 @@ final class InteractRunsTest extends \DatabaseTestCase
 
             public function withManagementTransaction(callable $work): mixed
             {
+                if ($this->inTx) {
+                    throw new \LogicException('Management requires an idle database connection.');
+                }
                 $this->execQuery('BEGIN');
                 $this->inTx = true;
                 try {
@@ -342,6 +349,244 @@ final class InteractRunsTest extends \DatabaseTestCase
         $conflictReceipt = InteractRuns::record($badReceipt, $now->modify('+12 seconds'));
         self::assertSame(409, $conflictReceipt['status']);
         self::assertSame('interact_receipt_mismatch', $conflictReceipt['body']['error']);
+    }
+
+    public function testSessionRowLockAndGenerationBumpRejectStaleWritesOnPostgres(): void
+    {
+        $playthroughId = '55555555-5555-4555-8555-555555555555';
+        $sessionId = '66666666-6666-4666-8666-666666666666';
+        $requestId = '77777777-7777-4777-8777-777777777777';
+        $now = new DateTimeImmutable('2026-12-26T12:30:00Z', new DateTimeZone('UTC'));
+
+        $conn = Database::getEntityManager()->getConnection();
+        $conn->executeStatement(
+            "INSERT INTO public.core_runtime_session (session_id, game, runtime_variant, runtime_version, client_version, active_generation, playthrough_id, state, capabilities)
+             VALUES (?, 'fo4', 'flat', '1.11.240.0', '1.0.0', 1, ?, 'active', '[]'::jsonb)",
+            [$sessionId, $playthroughId]
+        );
+
+        // Verify withActivePlaythrough locks public.core_runtime_session (FOR UPDATE -> RowShareLock) inside the transaction.
+        $locked = InteractRun::withActivePlaythrough($playthroughId, static function () use ($conn): bool {
+            $mode = $conn->fetchOne(
+                "SELECT mode FROM pg_locks
+                  WHERE pid = pg_backend_pid()
+                    AND relation = 'public.core_runtime_session'::regclass
+                    AND mode = 'RowShareLock'
+                  LIMIT 1"
+            );
+
+            return $mode === 'RowShareLock';
+        }, $sessionId);
+        self::assertSame(InteractRun::ACCEPTED, $locked['outcome']);
+        self::assertTrue($locked['result']);
+
+        $admitInput = [
+            'composition_id' => 'synth:mend',
+            'rev' => 1,
+            'playthrough_id' => $playthroughId,
+            'session_id' => $sessionId,
+            'target_rid' => '0001A4D7',
+            'target_kind' => 'living',
+            'effects_supported' => [
+                ['name' => 'heal', 'v' => 1],
+                ['name' => 'restore_limbs', 'v' => 1],
+            ],
+            'request_id' => $requestId,
+        ];
+
+        $admitted = InteractRuns::admit($admitInput, $now);
+        self::assertSame(200, $admitted['status']);
+        $runId = $admitted['body']['run_id'];
+
+        $storedPlan = json_decode((string) $conn->fetchOne('SELECT plan FROM public.core_interact_run WHERE run_id = ?', [$runId]), true);
+        self::assertSame(1, $storedPlan['session_generation'] ?? null);
+
+        // Simulate a load transition / init bumping active_generation on the same session_id.
+        $conn->executeStatement(
+            'UPDATE public.core_runtime_session SET active_generation = 2 WHERE session_id = ?',
+            [$sessionId]
+        );
+
+        // Reusing the prior generation's request_id on the bumped session is refused with 409 interact_session_mismatch.
+        $staleAdmit = InteractRuns::admit($admitInput, $now->modify('+3 seconds'));
+        self::assertSame(409, $staleAdmit['status']);
+        self::assertSame('interact_session_mismatch', $staleAdmit['body']['error']);
+
+        // Submitting a receipt for the generation-1 run after generation bumped to 2 is refused cleanly without storing a receipt.
+        $staleReceipt = InteractRuns::record([
+            'run_id' => $runId,
+            'request_id' => $requestId,
+            'session_id' => $sessionId,
+            'playthrough_id' => $playthroughId,
+            'target_rid' => '0001A4D7',
+            'steps' => [
+                ['index' => 0, 'effect' => 'heal', 'outcome' => 'applied', 'observed' => ['av' => 'health', 'before' => 50, 'after' => 75]],
+                ['index' => 1, 'effect' => 'restore_limbs', 'outcome' => 'refused', 'reason' => 'full'],
+            ],
+        ], $now->modify('+5 seconds'));
+        self::assertSame(409, $staleReceipt['status']);
+        self::assertSame('interact_session_mismatch', $staleReceipt['body']['error']);
+        self::assertSame(0, (int) $conn->fetchOne('SELECT COUNT(*) FROM public.core_interact_receipt WHERE run_id = ?', [$runId]));
+
+        // Halting the session rejects further admission as inactive_playthrough.
+        RuntimeSessionDao::current()->halt($sessionId);
+        $halted = InteractRuns::admit(array_merge($admitInput, ['request_id' => '88888888-8888-4888-8888-888888888888']), $now->modify('+6 seconds'));
+        self::assertSame(409, $halted['status']);
+        self::assertSame('inactive_playthrough', $halted['body']['error']);
+    }
+
+    public function testDeliveryPopulatesNarratorAndNpcAudioAndDegradesGracefullyWhenTtsFails(): void
+    {
+        $playthroughId = '99999999-9999-4999-8999-999999999999';
+        $sessionId = '12121212-1212-4121-8121-121212121212';
+        $now = new DateTimeImmutable('2026-12-26T13:00:00Z', new DateTimeZone('UTC'));
+
+        $conn = Database::getEntityManager()->getConnection();
+        $conn->executeStatement(
+            "INSERT INTO public.core_runtime_session (session_id, game, runtime_variant, runtime_version, client_version, active_generation, playthrough_id, state, capabilities)
+             VALUES (?, 'fo4', 'flat', '1.11.240.0', '1.0.0', 1, ?, 'active', '[]'::jsonb)",
+            [$sessionId, $playthroughId]
+        );
+        $llmId = (int) $conn->fetchOne(
+            "INSERT INTO public.core_llm_connector (label, driver, service, url, model)
+             VALUES ('Interact Test LLM', 'openrouterjson', 'local', 'http://127.0.0.1:1/v1/chat/completions', 'local')
+             RETURNING id"
+        );
+        $ttsId = (int) $conn->fetchOne(
+            "INSERT INTO public.core_tts_connector (label, driver, url)
+             VALUES ('Interact Test TTS', 'pockettts', 'http://127.0.0.1:8020')
+             RETURNING id"
+        );
+        $profileId = (int) $conn->fetchOne(
+            "INSERT INTO public.core_profiles (label, llm_primary_id, tts_connector_id)
+             VALUES ('Interact Test Profile', ?, ?)
+             RETURNING id",
+            [$llmId, $ttsId]
+        );
+        $actorId = (int) $conn->fetchOne(
+            "INSERT INTO public.core_actor_identity (game, playthrough_id, full_form_id, origin_plugin, display_name)
+             VALUES ('fo4', ?, '0x0001A4D7', 'Fallout4.esm', 'Preston Garvey')
+             RETURNING id",
+            [$playthroughId]
+        );
+        $conn->executeStatement(
+            "INSERT INTO public.core_npc (npc_name, actor_identity_id, scope_playthrough_id, profile_id, voiceid, metadata)
+             VALUES ('Preston Garvey', ?, ?, ?, 'MaleEvenToned', '{}'::jsonb)",
+            [$actorId, $playthroughId, $profileId]
+        );
+        NarratorSettings::save(['profile_id' => $profileId, 'voiceid' => 'TheNarrator']);
+        ConfigManager::shared()->setEditable('INTERACT_NPC_REACTION', true);
+
+        $admit = InteractRuns::admit([
+            'composition_id' => 'synth:mend',
+            'rev' => 1,
+            'playthrough_id' => $playthroughId,
+            'session_id' => $sessionId,
+            'target_rid' => '0001A4D7',
+            'target_kind' => 'living',
+            'effects_supported' => [
+                ['name' => 'heal', 'v' => 1],
+                ['name' => 'restore_limbs', 'v' => 1],
+            ],
+            'request_id' => '34343434-3434-4343-8343-343434343434',
+        ], $now);
+        self::assertSame(200, $admit['status']);
+
+        $recorded = InteractRuns::record([
+            'run_id' => $admit['body']['run_id'],
+            'request_id' => '34343434-3434-4343-8343-343434343434',
+            'session_id' => $sessionId,
+            'playthrough_id' => $playthroughId,
+            'target_rid' => '0001A4D7',
+            'steps' => [
+                ['index' => 0, 'effect' => 'heal', 'outcome' => 'applied', 'observed' => ['av' => 'health', 'before' => 40, 'after' => 65]],
+                ['index' => 1, 'effect' => 'restore_limbs', 'outcome' => 'refused', 'reason' => 'full'],
+            ],
+        ], $now->modify('+5 seconds'));
+        self::assertSame(200, $recorded['status']);
+        self::assertArrayHasKey('recorded', $recorded);
+
+        $messages = new MessageHandler(\Synth\Core\DbManager\Dao\MessageQueueDao::current(), static fn (): bool => true);
+        $prepared = InteractDelivery::prepare($recorded['recorded'], $messages);
+        self::assertSame(['narration' => 'narrator', 'reaction' => 'queued'], $prepared['delivery']);
+
+        $ttsCalls = [];
+        InteractDelivery::deliver(
+            $prepared['work'],
+            static function (string $role, array $context, string $text) use (&$ttsCalls, $ttsId): string {
+                $ttsCalls[] = ['role' => $role, 'connector_id' => (int) ($context['connector']['id'] ?? 0), 'text' => $text];
+                self::assertSame($ttsId, (int) ($context['connector']['id'] ?? 0));
+
+                return $role === 'narrator' ? 'narrator_audio_01.wav' : 'npc_audio_02.wav';
+            },
+            static fn (): string => 'Much obliged, General.'
+        );
+
+        self::assertCount(2, $ttsCalls);
+        self::assertSame('narrator', $ttsCalls[0]['role']);
+        self::assertSame('npc', $ttsCalls[1]['role']);
+
+        $narrationRow = $messages->deliver((int) $prepared['work']['narration']['message']);
+        $reactionRow = $messages->deliver((int) $prepared['work']['reaction']['message']);
+        self::assertIsArray($narrationRow);
+        self::assertIsArray($reactionRow);
+        $narrationPayload = json_decode((string) $narrationRow['payload'], true);
+        $reactionPayload = json_decode((string) $reactionRow['payload'], true);
+        self::assertSame('narrator_audio_01.wav', $narrationPayload['result']['speech']['audio_file'] ?? null);
+        self::assertSame('npc_audio_02.wav', $reactionPayload['result']['speech']['audio_file'] ?? null);
+        self::assertSame('Much obliged, General.', $reactionPayload['result']['speech']['text'] ?? null);
+
+        // When TTS throws (unavailable), both Narrator and NPC completion messages still succeed with empty audio_file.
+        $admit2 = InteractRuns::admit([
+            'composition_id' => 'synth:mend',
+            'rev' => 1,
+            'playthrough_id' => $playthroughId,
+            'session_id' => $sessionId,
+            'target_rid' => '0001A4D7',
+            'target_kind' => 'living',
+            'effects_supported' => [
+                ['name' => 'heal', 'v' => 1],
+                ['name' => 'restore_limbs', 'v' => 1],
+            ],
+            'request_id' => '56565656-5656-4565-8565-565656565656',
+        ], $now->modify('+10 seconds'));
+        $recorded2 = InteractRuns::record([
+            'run_id' => $admit2['body']['run_id'],
+            'request_id' => '56565656-5656-4565-8565-565656565656',
+            'session_id' => $sessionId,
+            'playthrough_id' => $playthroughId,
+            'target_rid' => '0001A4D7',
+            'steps' => [
+                ['index' => 0, 'effect' => 'heal', 'outcome' => 'applied', 'observed' => ['av' => 'health', 'before' => 65, 'after' => 90]],
+                ['index' => 1, 'effect' => 'restore_limbs', 'outcome' => 'refused', 'reason' => 'full'],
+            ],
+        ], $now->modify('+12 seconds'));
+        $prepared2 = InteractDelivery::prepare($recorded2['recorded'], $messages);
+        InteractDelivery::deliver(
+            $prepared2['work'],
+            static function (): never {
+                throw new \RuntimeException('tts offline');
+            },
+            static fn (): string => 'Still standing.'
+        );
+        $narrationFallback = json_decode((string) ($messages->deliver((int) $prepared2['work']['narration']['message'])['payload'] ?? '{}'), true);
+        $reactionFallback = json_decode((string) ($messages->deliver((int) $prepared2['work']['reaction']['message'])['payload'] ?? '{}'), true);
+        self::assertSame('', $narrationFallback['result']['speech']['audio_file'] ?? null);
+        self::assertSame('', $reactionFallback['result']['speech']['audio_file'] ?? null);
+        self::assertSame('Still standing.', $reactionFallback['result']['speech']['text'] ?? null);
+    }
+
+    public function testInteractRoutesExposeOnlyTheFiveSupportedMethods(): void
+    {
+        // Read route table directly without dispatching a handler.
+        $source = file_get_contents(dirname(__DIR__, 2) . '/api/routes.php');
+        self::assertIsString($source);
+        self::assertStringContainsString("'interact/config' => [['GET'], 'interact/config.php']", $source);
+        self::assertStringContainsString("'interact/compositions' => [['GET'], 'interact/compositions.php']", $source);
+        self::assertStringContainsString("'interact/plan' => [['POST'], 'interact/plan.php']", $source);
+        self::assertStringContainsString("'interact/runs' => [['POST'], 'interact/runs.php']", $source);
+        self::assertStringContainsString("'interact/receipt' => [['POST'], 'interact/receipt.php']", $source);
+        self::assertStringNotContainsString("'interact/run'", $source);
     }
 
     /**

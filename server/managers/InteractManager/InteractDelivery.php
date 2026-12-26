@@ -21,15 +21,20 @@ declare(strict_types=1);
 
 namespace Synth\Managers\InteractManager;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Synth\Bootstrap;
+use Synth\Core\DbManager\Characters\NpcMaster;
 use Synth\Core\DbManager\Connectors\LLMConnector;
+use Synth\Core\DbManager\Connectors\TTSConnector;
 use Synth\Core\DbManager\Dao\ProfileDao;
-use Synth\Core\DbManager\Dao\RuntimeSessionDao;
 use Synth\Core\Entities\System\ContextEvent;
 use Synth\Core\Entities\System\InteractRun;
 use Synth\Drivers\Llm\LlmWrapper;
+use Synth\Drivers\Tts\ProfileSpeechDriver;
+use Synth\Drivers\Tts\NarratorSpeechDriver;
+use Synth\Managers\SpeechManager\StreamedSpeech;
 use Synth\Lib\Logger;
 use Synth\Managers\ConfigManager\ConfigManager;
 use Synth\Managers\MessageHandler\MessageHandler;
@@ -102,7 +107,8 @@ final class InteractDelivery
                     'text' => $text,
                 ],
                 $gamets,
-                $localts
+                $localts,
+                self::expectedGeneration($recorded)
             );
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'InteractDelivery', 'Run ' . $recorded['run_id'] . ': player.action not recorded (' . $exception::class . ').');
@@ -131,16 +137,13 @@ final class InteractDelivery
             $expires = $now->modify('+' . self::LIFETIME_SECONDS . ' seconds');
             $text = (string) ($recorded['narration']['text'] ?? '');
             $reaction = self::reactionSpeaker($recorded);
-            $reserved = InteractRun::withActivePlaythrough((string) $recorded['playthrough_id'], static function () use (
+            $reserved = InteractRun::withActivePlaythrough((string) $recorded['playthrough_id'], static function (?int $generation) use (
                 $recorded, $messages, $text, $reaction
             ): ?array {
-                if (!InteractRun::sessionMatches((string) $recorded['playthrough_id'], (string) $recorded['session_id'])) {
+                $expectedGeneration = self::expectedGeneration($recorded);
+                if ($generation === null || $generation !== $expectedGeneration) {
                     return null;
                 }
-                $sessionRow = RuntimeSessionDao::current()->generationAndState((string) $recorded['session_id']);
-                $generation = is_array($sessionRow) && (int) ($sessionRow['active_generation'] ?? 0) >= 1
-                    ? (int) $sessionRow['active_generation']
-                    : 1;
                 $work = [];
                 if ($text !== '') {
                     $work['narration'] = [
@@ -169,7 +172,7 @@ final class InteractDelivery
                 }
 
                 return $work;
-            });
+            }, (string) $recorded['session_id']);
             if (($reserved['outcome'] ?? null) !== InteractRun::ACCEPTED || !is_array($reserved['result'] ?? null)) {
                 return $none;
             }
@@ -192,28 +195,33 @@ final class InteractDelivery
     /**
      * Delivers what prepare() reserved: the Narrator line first, then the NPC reaction; unused reservations are cancelled.
      *
+     * Optional $tts and $askReaction replace external TTS/LLM calls in tests while keeping profile, connector and queue wiring live.
+     *
      * @param array<string, mixed> $work The work prepare() returned.
+     * @param (Closure(string, array<string, mixed>, string, string): ?string)|null $tts
+     * @param (Closure(array<string, mixed>, array<string, mixed>): ?string)|null $askReaction
      */
-    public static function deliver(array $work): void
+    public static function deliver(array $work, ?Closure $tts = null, ?Closure $askReaction = null): void
     {
         if (!isset($work['messages'])) {
             return;
         }
         $narrationId = null;
         if (isset($work['narration'])) {
-            $narrationId = self::narrate($work) ? (int) $work['narration']['message'] : null;
+            $narrationId = self::narrate($work, $tts) ? (int) $work['narration']['message'] : null;
         }
         if (isset($work['reaction'])) {
-            self::react($work, $narrationId);
+            self::react($work, $narrationId, $tts, $askReaction);
         }
     }
 
     /**
-     * Completes the narration message in the Narrator's identity.
+     * Voices and completes the narration message in the Narrator's identity; a failed voice sends text only.
      *
      * @param array<string, mixed> $work
+     * @param (Closure(string, array<string, mixed>, string, string): ?string)|null $tts
      */
-    private static function narrate(array $work): bool
+    private static function narrate(array $work, ?Closure $tts = null): bool
     {
         /** @var MessageHandler $messages */
         $messages = $work['messages'];
@@ -221,12 +229,17 @@ final class InteractDelivery
         $id = (int) $work['narration']['message'];
         $delivered = false;
         try {
+            if (!self::current($messages, $recorded, $id, $work['expires'])) {
+                return false;
+            }
             $settings = NarratorSettings::read();
             $text = (string) ($recorded['narration']['text'] ?? '');
-            $completed = InteractRun::withActivePlaythrough((string) $recorded['playthrough_id'], static function () use (
-                $messages, $recorded, $id, $settings, $text, $work
+            $audio = self::narratorAudio($settings, $text, (string) $recorded['run_id'], $tts);
+            $completed = InteractRun::withActivePlaythrough((string) $recorded['playthrough_id'], static function (?int $generation) use (
+                $messages, $recorded, $id, $settings, $text, $audio, $work
             ): bool {
-                if (!self::current($messages, $recorded, $id, $work['expires'])) {
+                // complete() conditionally updates a pending, unexpired row. status() would nest a replay transaction.
+                if ($generation === null || $generation !== self::expectedGeneration($recorded) || new DateTimeImmutable() >= $work['expires']) {
                     return false;
                 }
 
@@ -245,11 +258,11 @@ final class InteractDelivery
                             'text' => $text,
                             'parts' => $recorded['narration']['parts'] ?? [],
                             'listener_rid' => InteractPlanner::PLAYER_RID,
-                            'audio_file' => '',
+                            'audio_file' => $audio ?? '',
                         ],
                     ],
                 ]);
-            });
+            }, (string) $recorded['session_id']);
             $delivered = ($completed['outcome'] ?? null) === InteractRun::ACCEPTED && ($completed['result'] ?? false) === true;
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'InteractDelivery', 'Run ' . $recorded['run_id'] . ': narration failed (' . $exception::class . ').');
@@ -261,11 +274,13 @@ final class InteractDelivery
     }
 
     /**
-     * Writes and completes the target NPC's reaction to the recorded outcomes.
+     * Writes, voices and completes the target NPC's reaction to the recorded outcomes.
      *
      * @param array<string, mixed> $work
+     * @param (Closure(string, array<string, mixed>, string, string): ?string)|null $tts
+     * @param (Closure(array<string, mixed>, array<string, mixed>): ?string)|null $askReaction
      */
-    private static function react(array $work, ?int $narrationId): void
+    private static function react(array $work, ?int $narrationId, ?Closure $tts = null, ?Closure $askReaction = null): void
     {
         /** @var MessageHandler $messages */
         $messages = $work['messages'];
@@ -276,14 +291,16 @@ final class InteractDelivery
             if (!self::current($messages, $recorded, $id, $work['expires'])) {
                 return;
             }
-            $text = self::reactionLine($recorded, $speaker);
-            if ($text === null || !self::current($messages, $recorded, $id, $work['expires'])) {
+            $text = $askReaction !== null ? $askReaction($recorded, $speaker) : self::reactionLine($recorded, $speaker);
+            if (!is_string($text) || $text === '' || !self::current($messages, $recorded, $id, $work['expires'])) {
                 return;
             }
-            InteractRun::withActivePlaythrough((string) $recorded['playthrough_id'], static function () use (
-                $messages, $recorded, $speaker, $id, $text, $narrationId, $work
+            $audio = self::npcAudio($recorded, $speaker, (string) $recorded['run_id'], $text, $tts);
+            InteractRun::withActivePlaythrough((string) $recorded['playthrough_id'], static function (?int $generation) use (
+                $messages, $recorded, $speaker, $id, $text, $audio, $narrationId, $work
             ): void {
-                if (!self::current($messages, $recorded, $id, $work['expires'])) {
+                // complete() conditionally updates a pending, unexpired row. status() would nest a replay transaction.
+                if ($generation === null || $generation !== self::expectedGeneration($recorded) || new DateTimeImmutable() >= $work['expires']) {
                     return;
                 }
                 $messages->complete($id, [
@@ -301,16 +318,237 @@ final class InteractDelivery
                         'speech' => [
                             'text' => $text,
                             'listener_rid' => InteractPlanner::PLAYER_RID,
-                            'audio_file' => '',
+                            'audio_file' => $audio ?? '',
                         ],
                     ],
                 ]);
-            });
+            }, (string) $recorded['session_id']);
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'InteractDelivery', 'Run ' . $recorded['run_id'] . ': reaction failed (' . $exception::class . ').');
         } finally {
             self::cancelIfPending($messages, $id);
         }
+    }
+
+    /**
+     * Voices the narration with the Narrator's profile TTS connector into the shared soundcache.
+     *
+     * Returns the cached WAV filename (or cache key from a test hook), or null when no voice
+     * connector is set or synthesis fails (the line then goes as text).
+     *
+     * @param array<string, mixed> $settings
+     * @param (Closure(string, array<string, mixed>, string, string): ?string)|null $tts
+     */
+    private static function narratorAudio(array $settings, string $text, string $requestId, ?Closure $tts = null): ?string
+    {
+        $spoken = trim(str_replace("\n", ' ', $text));
+        if ($spoken === '') {
+            return null;
+        }
+        try {
+            $profileId = (int) ($settings['profile_id'] ?? 1);
+            $profile = $profileId > 0 ? ProfileDao::current()->rowById($profileId) : null;
+            $connectorId = is_array($profile) ? (int) ($profile['tts_connector_id'] ?? 0) : 0;
+            if ($connectorId < 1) {
+                return null;
+            }
+            $connector = (new TTSConnector())->getById($connectorId);
+            if (!is_array($connector) || strtolower(trim((string) ($connector['driver'] ?? 'none'))) === 'none') {
+                return null;
+            }
+            $speakerName = trim((string) ($settings['roleplay_name'] ?? 'The Narrator'));
+            if ($speakerName === '') {
+                $speakerName = 'The Narrator';
+            }
+            $voiceId = trim((string) ($settings['voiceid'] ?? ''));
+            if ($tts !== null) {
+                $audio = $tts('narrator', [
+                    'settings' => $settings,
+                    'profile' => $profile,
+                    'connector' => $connector,
+                    'speaker' => $speakerName,
+                    'voice_id' => $voiceId,
+                ], $spoken, $requestId);
+
+                return is_string($audio) && trim($audio) !== '' ? trim($audio) : null;
+            }
+
+            return self::synthesizeAudio(
+                'narrator',
+                $speakerName,
+                $voiceId,
+                $spoken,
+                $requestId,
+                ['npc_name' => $speakerName, 'voiceid' => $voiceId],
+                $profile,
+                $connector
+            );
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'InteractDelivery', "Request {$requestId}: narration sent without audio (" . $exception::class . ').');
+
+            return null;
+        }
+    }
+
+    /**
+     * Voices the reaction with the target NPC's profile TTS connector; a failed voice leaves the text.
+     *
+     * @param array<string, mixed> $recorded
+     * @param array<string, mixed> $speaker
+     * @param (Closure(string, array<string, mixed>, string, string): ?string)|null $tts
+     */
+    private static function npcAudio(array $recorded, array $speaker, string $requestId, string $text, ?Closure $tts = null): ?string
+    {
+        $spoken = trim(str_replace("\n", ' ', $text));
+        if ($spoken === '') {
+            return null;
+        }
+        try {
+            $profile = $speaker['profile'];
+            $connectorId = is_array($profile) ? (int) ($profile['tts_connector_id'] ?? 0) : 0;
+            if ($connectorId < 1) {
+                return null;
+            }
+            $connector = (new TTSConnector())->getById($connectorId);
+            if (!is_array($connector) || strtolower(trim((string) ($connector['driver'] ?? 'none'))) === 'none') {
+                return null;
+            }
+            $npcRow = $speaker['npc_row'];
+            $voiceId = trim((string) ($npcRow['voiceid'] ?? ''));
+            if ($tts !== null) {
+                $audio = $tts('npc', [
+                    'recorded' => $recorded,
+                    'speaker' => $speaker,
+                    'npc_row' => $npcRow,
+                    'profile' => $profile,
+                    'connector' => $connector,
+                    'voice_id' => $voiceId,
+                ], $spoken, $requestId);
+
+                return is_string($audio) && trim($audio) !== '' ? trim($audio) : null;
+            }
+
+            return self::synthesizeAudio(
+                'npc',
+                (string) ($speaker['name'] ?? ''),
+                $voiceId,
+                $spoken,
+                $requestId,
+                $npcRow,
+                $profile,
+                $connector
+            );
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'InteractDelivery', "Request {$requestId}: reaction sent without audio (" . $exception::class . ').');
+
+            return null;
+        }
+    }
+
+    /**
+     * Synthesizes one line through SYNTH's TTS plan + soundcache/media store helpers and returns "<cacheKey>.wav".
+     *
+     * @param array<string, mixed> $npcRow
+     * @param array<string, mixed> $profile
+     * @param array<string, mixed> $connector
+     */
+    private static function synthesizeAudio(
+        string $role,
+        string $speakerName,
+        string $voiceId,
+        string $text,
+        string $requestId,
+        array $npcRow,
+        array $profile,
+        array $connector
+    ): ?string {
+        $root = dirname(__DIR__, 2);
+        require_once $root . '/managers/TtsStudio/Native/synth_tts_plan.php';
+        require_once $root . '/lib/chat_helper_functions.php';
+        require_once $root . '/managers/TtsStudio/Native/npc_tts_status.php';
+        require_once $root . '/drivers/tts/Native/media_store.php';
+
+        if ($role === 'npc' && function_exists('synth_tts_is_temporary_silent_voice') && synth_tts_is_temporary_silent_voice($voiceId)) {
+            return null;
+        }
+
+        $serverConfig = [
+            'LANG_LLM_XTTS' => Bootstrap::config('LANG_LLM_XTTS') ?? false,
+            'TTS_FFMPEG_FILTERS' => Bootstrap::config('TTS_FFMPEG_FILTERS') ?? [],
+        ];
+
+        $plan = null;
+        if ($role === 'npc') {
+            $settings = ProfileSpeechDriver::profileSettings($npcRow, $profile, $serverConfig);
+            if ($settings !== null) {
+                $plan = synth_capture_tts_plan($root, $speakerName, $text, 'default', $text, $settings);
+            }
+        } else {
+            $driver = new NarratorSpeechDriver(Bootstrap::db(), $root, $serverConfig, static fn (Closure $work) => $work());
+            $settings = $driver->settings($npcRow, $profile);
+            if ($settings !== null) {
+                $plan = synth_capture_tts_plan($root, $speakerName, $text, 'default', $text, $settings);
+            }
+        }
+
+        if ($plan === null) {
+            $savedKeys = [
+                'TTSFUNCTION', 'TTS_FUNCTION', 'TTS', 'SYNTH_NAME', 'SYNTH_SPEECH_ROLE',
+                'SYNTH_CORE_CURRENT_NPC_DATA', 'SYNTH_CORE_CURRENT_PROFILE_DATA',
+                'SYNTH_CORE_CURRENT_TTS_CONNECTOR_ID', 'PATCH_OVERRIDE_VOICE',
+            ];
+            $prior = [];
+            foreach ($savedKeys as $key) {
+                if (Bootstrap::exists($key)) {
+                    $prior[$key] = Bootstrap::config($key);
+                }
+            }
+            try {
+                (new TTSConnector())->setOldGlobals($connector);
+                if ($role === 'npc') {
+                    $voice = (new NpcMaster())->resolveNpcTtsVoiceForProfile($npcRow, $profile);
+                    $reference = trim((string) ($voice['resolved_voice_reference'] ?? $voice['resolved_voice'] ?? ''));
+                    if ($reference === '') {
+                        return null;
+                    }
+                    foreach (NpcMaster::ttsVoiceSettings($reference, trim((string) ($voice['resolved_voice'] ?? ''))) as $provider => $values) {
+                        foreach ($values as $k => $v) {
+                            Bootstrap::setPath('TTS', [$provider, $k], $v);
+                        }
+                    }
+                    Bootstrap::set('PATCH_OVERRIDE_VOICE', $reference);
+                } elseif ($voiceId !== '') {
+                    foreach (NpcMaster::ttsVoiceSettings($voiceId, $voiceId) as $provider => $values) {
+                        foreach ($values as $k => $v) {
+                            Bootstrap::setPath('TTS', [$provider, $k], $v);
+                        }
+                    }
+                    Bootstrap::set('PATCH_OVERRIDE_VOICE', $voiceId);
+                }
+                Bootstrap::set('SYNTH_NAME', $speakerName);
+                Bootstrap::set('SYNTH_SPEECH_ROLE', $role);
+                Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $npcRow);
+                Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $profile);
+                $plan = synth_capture_tts_plan($root, $speakerName, $text, 'default');
+            } finally {
+                foreach ($savedKeys as $key) {
+                    if (array_key_exists($key, $prior)) {
+                        Bootstrap::set($key, $prior[$key]);
+                    } else {
+                        Bootstrap::forget($key);
+                    }
+                }
+            }
+        }
+
+        $seed = (string) $plan['cache_seed'];
+        $output = StreamedSpeech::generateInline(
+            $plan, $text, 'default', $seed,
+            ['request_id' => $requestId, 'utterance_id' => $requestId . ':' . $role],
+            ['speaker' => $speakerName]
+        );
+
+        return $output ? md5($seed) . '.wav' : null;
     }
 
     /**
@@ -347,7 +585,14 @@ final class InteractDelivery
         $priorConnector = Bootstrap::config('CONNECTOR');
         try {
             $llm->setOldGlobals($row);
-            $raw = $llm->getConnector($row)->fast_request($prompt, ['MAX_TOKENS' => 128], 'interact_reaction');
+            $raw = $llm->getConnector($row)->fast_request($prompt, [
+                'MAX_TOKENS' => 128,
+                'response_format' => ['type' => 'json_object'],
+                'CONNECT_TIMEOUT' => 3.0,
+                'READ_TIMEOUT' => 12.0,
+                'TIMEOUT' => 12.0,
+                'MAX_RESPONSE_BYTES' => 32768,
+            ], 'interact_reaction');
         } finally {
             if ($hadConnector) {
                 Bootstrap::set('CONNECTOR', $priorConnector);
@@ -367,7 +612,7 @@ final class InteractDelivery
             ? trim($decoded['message'])
             : '';
         if ($text === '' || mb_strlen($text) > self::MAX_REACTION_CHARACTERS || preg_match('/[\r\n]/', $text) === 1
-            || preg_match_all('/[\p{L}\p{N}]+(?:[’\x27-][\p{L}\p{N}]+)*/u', $text) > self::MAX_REACTION_WORDS) {
+            || preg_match_all('/[\p{L}\p{N}]+(?:[\x{2019}\x27-][\p{L}\p{N}]+)*/u', $text) > self::MAX_REACTION_WORDS) {
             return null;
         }
 
@@ -409,6 +654,8 @@ final class InteractDelivery
             'character_id' => (int) $row['id'],
             'name' => (string) $row['npc_name'],
             'connector_id' => $connectorId,
+            'npc_row' => $row,
+            'profile' => $profile,
         ];
     }
 
@@ -436,7 +683,7 @@ final class InteractDelivery
     }
 
     /**
-     * Tells whether a reserved line is still wanted: pending, before expiry, on the same active load.
+     * Tells whether a reserved line is still wanted: pending, before expiry, on the same active load and generation.
      *
      * @param array<string, mixed> $recorded
      */
@@ -444,7 +691,24 @@ final class InteractDelivery
     {
         return new DateTimeImmutable('now', new DateTimeZone('UTC')) < $expires
             && $messages->status($messageId) === 'pending'
-            && InteractRun::sessionMatches((string) $recorded['playthrough_id'], (string) $recorded['session_id']);
+            && InteractRun::sessionMatches(
+                (string) $recorded['playthrough_id'],
+                (string) $recorded['session_id'],
+                self::expectedGeneration($recorded)
+            );
+    }
+
+    /**
+     * @param array<string, mixed> $recorded
+     */
+    private static function expectedGeneration(array $recorded): ?int
+    {
+        if (is_int($recorded['session_generation'] ?? null)) {
+            return $recorded['session_generation'];
+        }
+        $plan = $recorded['plan'] ?? null;
+
+        return is_array($plan) && is_int($plan['session_generation'] ?? null) ? $plan['session_generation'] : null;
     }
 
     /**
@@ -453,9 +717,7 @@ final class InteractDelivery
     private static function cancelIfPending(MessageHandler $messages, int $messageId): void
     {
         try {
-            if ($messages->status($messageId) === 'pending') {
-                $messages->cancelSpeech($messageId);
-            }
+            $messages->cancelPending($messageId);
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'InteractDelivery', "Message {$messageId} could not be cancelled (" . $exception::class . ').');
         }
