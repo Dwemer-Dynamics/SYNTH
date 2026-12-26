@@ -3732,15 +3732,18 @@ public:
         if (is_npc_portrait) portraits_.captured(core::SnapshotClock::now());
         auto captured_subject = std::make_shared<std::optional<protocol_native::Identity>>();
         const auto generation = cancellation_.token().generation().value();
+        const auto seq = is_npc_portrait ? (portrait_op_seq_.fetch_add(1, std::memory_order_acq_rel) + 1) : 0ULL;
         VisualCapture::PortraitComplete on_complete;
         if (is_npc_portrait) {
-            on_complete = [this, generation, captured_subject](VisualCapture::PortraitResult result) {
+            on_complete = [this, generation, seq, captured_subject](VisualCapture::PortraitResult result) {
                 if (!*captured_subject) return;
                 const auto& subject = **captured_subject;
                 if (subject.playthrough_id.empty() || subject.origin_plugin.empty() || subject.form_id.empty()) return;
                 const auto form = confirm::detail::parse_form_id(subject.form_id);
-                CompletedPortrait completed{
+                PortraitUpdate update{
+                    PortraitUpdate::Kind::capture,
                     generation,
+                    seq,
                     wire_actor_key(subject),
                     subject.display_name,
                     form.value_or(0U),
@@ -3748,7 +3751,7 @@ public:
                     false,
                     std::move(result),
                 };
-                queue_portrait_completion(std::move(completed));
+                queue_portrait_update(std::move(update));
             };
         }
         return vision_.submit(std::move(snapshot), std::move(interaction_mode),
@@ -3836,7 +3839,28 @@ public:
         drain_portrait_completions(cancellation_.token().generation().value(), now);
         if (!snapshot || !background_camera_idle()) return;
 
+        // If a newer capture or activation status already applied for the actor of the pending
+        // periodic check, discard the stale periodic check before observe() absorbs it.
+        if (observe_portrait_check_ &&
+            (observe_portrait_check_->present.load(std::memory_order_acquire) ||
+             observe_portrait_check_->missing.load(std::memory_order_acquire) ||
+             observe_portrait_check_->unregistered.load(std::memory_order_acquire) ||
+             observe_portrait_check_->failed.load(std::memory_order_acquire))) {
+            const auto norm = AutoPortraits::normalize_key(observe_portrait_check_->key);
+            const auto applied = portrait_applied_seq_.find(norm);
+            if (applied != portrait_applied_seq_.end() && observe_portrait_check_seq_ < applied->second) {
+                portraits_.cancel();
+            } else if (observe_portrait_check_->present.load(std::memory_order_acquire) ||
+                       observe_portrait_check_->missing.load(std::memory_order_acquire)) {
+                portrait_applied_seq_[norm] = observe_portrait_check_seq_;
+            }
+            observe_portrait_check_.reset();
+            observe_portrait_check_seq_ = 0;
+        }
+
         if (auto check = portraits_.observe(*snapshot, now, cancellation_.token())) {
+            observe_portrait_check_ = check;
+            observe_portrait_check_seq_ = portrait_op_seq_.fetch_add(1, std::memory_order_acq_rel) + 1;
             const auto token = portraits_.token();
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
             REX::INFO("SYNTH AutoPortraits: checking portrait status for {} (ref={:08X} plugin={} waiting={})",
@@ -3909,6 +3933,8 @@ public:
                 REX::WARN("SYNTH AutoPortraits: network lane rejected status check for {} (ref={:08X})",
                     check->actor_name.empty() ? check->key : check->actor_name, check->actor.form);
 #endif
+                observe_portrait_check_.reset();
+                observe_portrait_check_seq_ = 0;
                 portraits_.cancel();
             }
         }
@@ -4784,7 +4810,8 @@ private:
         }
     }
 
-    // Network thread (activation completed): confirm the newly managed NPC's portrait status with the server.
+    // Network thread (activation completed): confirm the newly managed NPC's portrait status with the server
+    // and route the confirmed result through the game-thread apply queue ordered per actor and generation.
     void on_npc_activated(const protocol_native::Identity& actor) {
         if (!portraits_.enabled() || !client_.isolated_portrait_ready() ||
             terminal_.load(std::memory_order_acquire) || halting_.load(std::memory_order_acquire) ||
@@ -4800,9 +4827,11 @@ private:
         const auto plugin = actor.origin_plugin;
         const auto display_name = actor.display_name;
         const auto form_id = *form;
+        const auto generation = cancellation_.token().generation().value();
+        const auto seq = portrait_op_seq_.fetch_add(1, std::memory_order_acq_rel) + 1;
         const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::seconds{8};
         (void)network_.try_submit("network", tasks::TaskClass::background, deadline, cancellation_.token(),
-            [this, key, playthrough, plugin, display_name, form_id, deadline](const core::CancellationToken& cancel) {
+            [this, key, playthrough, plugin, display_name, form_id, generation, seq, deadline](const core::CancellationToken& cancel) {
                 const auto stopped = [&] {
                     return cancel.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
                            halting_.load(std::memory_order_acquire) ||
@@ -4814,16 +4843,22 @@ private:
                     const auto status = client_.query_npc_portrait_status(
                         playthrough, form_id, plugin, stopped, &http_status);
                     if (stopped() || !status) return;
-                    portraits_.on_status_confirmed(
-                        key, client_.runtime_session_id(), status->has_portrait, status->image_id,
-                        status->refresh, status->registered, core::SnapshotClock::now());
-#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
-                    REX::INFO("SYNTH AutoPortraits: activation status for {} (ref={:08X} has_portrait={} image={} registered={})",
-                        display_name.empty() ? key : display_name, form_id, status->has_portrait,
-                        status->image_id, status->registered);
-#else
-                    (void)display_name;
-#endif
+                    PortraitUpdate update{
+                        PortraitUpdate::Kind::status,
+                        generation,
+                        seq,
+                        key,
+                        display_name,
+                        form_id,
+                        false,
+                        false,
+                        {},
+                        status->has_portrait,
+                        status->image_id,
+                        status->refresh,
+                        status->registered,
+                    };
+                    queue_portrait_update(std::move(update));
                 } catch (const std::exception& error) {
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
                     REX::WARN("SYNTH AutoPortraits: activation status exception for {} (ref={:08X}): {}",
@@ -4835,24 +4870,31 @@ private:
             });
     }
 
-    struct CompletedPortrait final {
+    struct PortraitUpdate final {
+        enum class Kind : std::uint8_t { capture, status };
+        Kind kind{Kind::capture};
         std::uint64_t generation{};
+        std::uint64_t seq{};
         std::string key;
         std::string actor_name;
         std::uint32_t form{};
         bool refresh{};
         bool is_automatic{};
-        VisualCapture::PortraitResult result;
+        VisualCapture::PortraitResult capture_result{};
+        bool status_has_portrait{};
+        std::string status_image_id;
+        bool status_refresh{};
+        bool status_registered{};
     };
 
-    void queue_portrait_completion(CompletedPortrait completed) {
+    void queue_portrait_update(PortraitUpdate update) {
         std::scoped_lock lock{portrait_completions_mutex_};
-        portrait_completions_.push_back(std::move(completed));
+        portrait_completions_.push_back(std::move(update));
     }
 
-    // Game thread: apply committed /itt.php portrait outcomes (or cancellation/failure for retry).
+    // Game thread: apply status checks and committed /itt.php portrait outcomes in per-actor sequence order.
     void drain_portrait_completions(std::uint64_t generation, core::SnapshotClock::time_point now) noexcept {
-        std::deque<CompletedPortrait> ready;
+        std::deque<PortraitUpdate> ready;
         {
             std::scoped_lock lock{portrait_completions_mutex_};
             ready.swap(portrait_completions_);
@@ -4861,37 +4903,61 @@ private:
                                      !halting_.load(std::memory_order_acquire) &&
                                      !cancellation_.is_cancelled();
         for (auto& item : ready) {
-            if (item.is_automatic) {
+            if (item.kind == PortraitUpdate::Kind::capture && item.is_automatic) {
                 auto_portrait_inflight_ = false;
             }
             if (!session_current || item.generation != generation) continue;
-            if (item.result.succeeded) {
-                if (!item.result.media_id.empty()) {
+            const auto norm = AutoPortraits::normalize_key(item.key);
+            const auto applied = portrait_applied_seq_.find(norm);
+            const bool stale_for_actor = applied != portrait_applied_seq_.end() && item.seq < applied->second;
+
+            if (item.kind == PortraitUpdate::Kind::status) {
+                if (stale_for_actor) continue;
+                portrait_applied_seq_[norm] = item.seq;
+                portraits_.on_status_confirmed(
+                    norm, client_.runtime_session_id(), item.status_has_portrait, item.status_image_id,
+                    item.status_refresh, item.status_registered, now);
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
+                REX::INFO("SYNTH AutoPortraits: activation status applied for {} (ref={:08X} has_portrait={} image={} registered={})",
+                    item.actor_name.empty() ? norm : item.actor_name, item.form, item.status_has_portrait,
+                    item.status_image_id, item.status_registered);
+#endif
+                continue;
+            }
+
+            const auto& result = item.capture_result;
+            if (result.succeeded) {
+                if (!result.media_id.empty()) {
+                    if (stale_for_actor) continue;
+                    portrait_applied_seq_[norm] = item.seq;
                     if (item.is_automatic) {
-                        portraits_.finish_render(item.key, true, item.result.media_id, now, false, item.refresh);
+                        portraits_.finish_render(norm, true, result.media_id, now, false, item.refresh);
                     } else {
-                        portraits_.on_managed(item.key, client_.runtime_session_id(), item.result.media_id, now);
+                        portraits_.on_managed(norm, client_.runtime_session_id(), result.media_id, now);
                     }
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
                     REX::INFO("SYNTH AutoPortraits: committed headshot for {} (ref={:08X} media={} kept={})",
-                        item.actor_name.empty() ? item.key : item.actor_name,
-                        item.form, item.result.media_id, item.result.kept);
+                        item.actor_name.empty() ? norm : item.actor_name,
+                        item.form, result.media_id, result.kept);
 #endif
-                } else if (item.result.kept && item.is_automatic) {
-                    portraits_.recheck_after_kept(item.key, now);
+                } else if (result.kept) {
+                    if (!stale_for_actor) {
+                        portrait_applied_seq_[norm] = item.seq;
+                    }
+                    portraits_.recheck_after_kept(norm, now);
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
-                    REX::INFO("SYNTH AutoPortraits: server kept existing portrait for {} (ref={:08X}); scheduling status read",
-                        item.actor_name.empty() ? item.key : item.actor_name, item.form);
+                    REX::INFO("SYNTH AutoPortraits: server kept existing portrait for {} (ref={:08X}); scheduled status read",
+                        item.actor_name.empty() ? norm : item.actor_name, item.form);
 #endif
                 } else if (item.is_automatic) {
-                    portraits_.finish_render(item.key, false, {}, now, false, item.refresh);
+                    portraits_.finish_render(norm, false, {}, now, false, item.refresh);
                 }
             } else if (item.is_automatic) {
-                portraits_.finish_render(item.key, false, {}, now, item.result.cancelled, item.refresh);
+                portraits_.finish_render(norm, false, {}, now, result.cancelled, item.refresh);
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR)
                 REX::WARN("SYNTH AutoPortraits: commit failed for {} (ref={:08X} cancelled={} refresh={})",
-                    item.actor_name.empty() ? item.key : item.actor_name,
-                    item.form, item.result.cancelled, item.refresh);
+                    item.actor_name.empty() ? norm : item.actor_name,
+                    item.form, result.cancelled, item.refresh);
 #endif
             }
         }
@@ -5015,6 +5081,7 @@ private:
             const auto form = auto_portrait_pending_->actor.form;
             const bool was_refresh = auto_portrait_pending_->refresh;
             if (subject) {
+                const auto seq = portrait_op_seq_.fetch_add(1, std::memory_order_acq_rel) + 1;
                 VisualCapture::IsolatedFrame frame;
                 frame.image = std::move(image);
                 frame.current = [this] { return auto_isolated_portrait_.current(); };
@@ -5022,9 +5089,10 @@ private:
                     [&subject](const core::RuntimeSnapshot&) { return subject; },
                     [](std::string) { return core::CancellationToken{}; },
                     dialogue_.background_turn(), nullptr, std::move(frame), !was_refresh,
-                    [this, generation, key, name, form, was_refresh](VisualCapture::PortraitResult result) {
-                        queue_portrait_completion(CompletedPortrait{
-                            generation, key, name, form, was_refresh, true, std::move(result)});
+                    [this, generation, seq, key, name, form, was_refresh](VisualCapture::PortraitResult result) {
+                        queue_portrait_update(PortraitUpdate{
+                            PortraitUpdate::Kind::capture, generation, seq, key, name, form, was_refresh, true,
+                            std::move(result)});
                     });
             }
             if (submitted) {
@@ -5101,8 +5169,12 @@ private:
     IsolatedPortrait auto_isolated_portrait_;
     std::optional<PendingAutoPortrait> auto_portrait_pending_;
     bool auto_portrait_inflight_{};
+    std::atomic<std::uint64_t> portrait_op_seq_{0};
+    std::unordered_map<std::string, std::uint64_t> portrait_applied_seq_;
+    std::shared_ptr<AutoPortraits::Check> observe_portrait_check_;
+    std::uint64_t observe_portrait_check_seq_{0};
     std::mutex portrait_completions_mutex_;
-    std::deque<CompletedPortrait> portrait_completions_;
+    std::deque<PortraitUpdate> portrait_completions_;
     std::string auto_portraits_gate_logged_;
     bool looks_menu_was_open_{};
     bool line_sent_while_composing_{};

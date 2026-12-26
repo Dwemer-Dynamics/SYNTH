@@ -250,7 +250,8 @@ public:
         }
     }
 
-    // Server kept an existing non-media portrait under its row lock: re-read status to cache its path.
+    // Server kept an existing non-media portrait under its row lock: always schedule a status read
+    // to cache its path, even if the actor already has a cached image in this session.
     void recheck_after_kept(const std::string& key, Clock::time_point now = Clock::now()) {
         if (key.empty()) return;
         const auto norm = normalize_key(key);
@@ -260,6 +261,9 @@ public:
         if (auto it = waiting_.find(norm); it != waiting_.end()) {
             it->second.confirmed_missing = false;
             it->second.next_status_check_at = now;
+            it->second.force_status_recheck = true;
+        } else if (waiting_.size() < MAX_WAITING) {
+            waiting_.emplace(norm, PendingPortrait{0, now + AUTOMATIC_PAUSE, false, {}, {}, now, true});
         }
     }
 
@@ -333,6 +337,7 @@ public:
             } else if (check_->missing.load(std::memory_order_acquire)) {
                 if (auto it = waiting_.find(check_->key); it != waiting_.end()) {
                     it->second.confirmed_missing = true;
+                    it->second.force_status_recheck = false;
                 }
                 if (check_->refresh.load(std::memory_order_acquire) &&
                     std::none_of(refreshes_.begin(), refreshes_.end(),
@@ -343,6 +348,7 @@ public:
             } else if (check_->unregistered.load(std::memory_order_acquire)) {
                 if (auto it = waiting_.find(check_->key); it != waiting_.end()) {
                     // Defer unregistered NPCs longer without burning render attempts.
+                    it->second.force_status_recheck = false;
                     it->second.next_status_check_at = now + UNREGISTERED_RECHECK_INTERVAL;
                 }
                 cancel_locked();
@@ -357,7 +363,7 @@ public:
             if (!eligible(actor) || actor.playthrough_id() != snapshot.player().playthrough_id()) continue;
             if (targeting::distance(player_pos, actor.position()) > MAX_DISTANCE) continue;
             const auto key = actor_key(actor);
-            if (images_.contains(key)) continue;
+            if (images_.contains(key) && !waiting_.contains(key)) continue;
             Actor id{actor.form_id(), actor.base_form_id(), actor.origin_plugin(), actor.base_origin_plugin(), {}};
             auto it = waiting_.find(key);
             if (it == waiting_.end()) {
@@ -386,8 +392,9 @@ public:
             if (dist > MAX_DISTANCE) continue;
             const auto key = actor_key(actor);
             const auto it = waiting_.find(key);
-            const bool check_due = it != waiting_.end() && !it->second.confirmed_missing &&
-                it->second.attempts < MAX_ATTEMPTS &&
+            const bool check_due = it != waiting_.end() &&
+                (it->second.force_status_recheck ||
+                 (!it->second.confirmed_missing && it->second.attempts < MAX_ATTEMPTS)) &&
                 (it->second.next_status_check_at == Clock::time_point{} || now >= it->second.next_status_check_at);
             if (!check_due) {
                 continue;
@@ -560,6 +567,7 @@ private:
         Actor actor;
         std::string actor_name;
         Clock::time_point next_status_check_at{};
+        bool force_status_recheck{};
     };
 
     void switch_session_locked(const std::string& session_id) {

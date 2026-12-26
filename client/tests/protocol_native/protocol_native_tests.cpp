@@ -1425,6 +1425,11 @@ int main(int argc,char** argv){
   if(!visual.ok || visual.generation!=2 || visual.detail!="A settlement.") throw std::runtime_error{"visual response decoding"};
   const auto replayed_visual=synth::protocol_native::decode_visual_response("{\"schema\":\"synth.visual_context.response.v1\",\"request_id\":\"visual:2:1\",\"turn_id\":\"turn:2:2\",\"generation\":2,\"capture_id\":\"capture:2:3\",\"ok\":true,\"status\":\"success\",\"record_id\":1,\"replayed\":true}");
   if(!replayed_visual.ok) throw std::runtime_error{"visual replay decoding"};
+  const std::string psha(64,'b');
+  const auto portrait_kept_visual=synth::protocol_native::decode_visual_response("{\"schema\":\"synth.visual_context.response.v1\",\"request_id\":\"visual:2:1\",\"turn_id\":\"turn:2:2\",\"generation\":2,\"capture_id\":\"capture:2:3\",\"ok\":true,\"status\":\"success\",\"code\":\"portrait_kept\",\"portrait_media\":{\"schema\":\"synth.media.v1\",\"media_id\":\"media/"+psha+"\",\"content_type\":\"image/jpeg\",\"sha256\":\""+psha+"\",\"size\":2048}}");
+  if(!portrait_kept_visual.ok || portrait_kept_visual.code!="portrait_kept" || !portrait_kept_visual.portrait_media || portrait_kept_visual.portrait_media->media_id!="media/"+psha) throw std::runtime_error{"visual portrait_kept decoding"};
+  const auto portrait_kept_nomedia=synth::protocol_native::decode_visual_response("{\"schema\":\"synth.visual_context.response.v1\",\"request_id\":\"visual:2:1\",\"turn_id\":\"turn:2:2\",\"generation\":2,\"capture_id\":\"capture:2:3\",\"ok\":true,\"status\":\"success\",\"code\":\"portrait_kept\"}");
+  if(!portrait_kept_nomedia.ok || portrait_kept_nomedia.code!="portrait_kept" || portrait_kept_nomedia.portrait_media.has_value()) throw std::runtime_error{"visual portrait_kept no-media decoding"};
   const synth::protocol_native::ActorState state{actor,"0x0001A4D7","Fallout4.esm",10.0,20.0,30.0,125.0,true,false,false,false,false,10,
                                                   "HumanRace","male","MaleBoston",true,82.5,65.0,
                                                   {{"0x0001F66A","Fallout4.esm","Laser Musket",1,41,57,8.0,true}},

@@ -5304,6 +5304,14 @@ void test_p9_hotkey_portrait_browser() {
                                         true, existing_id, false, true, t0);
         CHECK(reactivated.image_for(marcy_key) == existing_id);
         CHECK(!reactivated.next_render_candidate(snap, t0 + 30s, session.token(), true).has_value());
+
+        // Kept result without media must still schedule a status read even when activation already cached an image.
+        reactivated.recheck_after_kept(marcy_key, t0 + 31s);
+        const auto recheck = reactivated.observe(snap, t0 + 31s, session.token());
+        CHECK(recheck && recheck->key == marcy_key);
+        recheck->mark_present("profile/marcy_gallery.png", false);
+        CHECK(!reactivated.observe(snap, t0 + 32s, session.token()));
+        CHECK(reactivated.image_for(marcy_key) == "profile/marcy_gallery.png");
     }
 
     // 2. MenuBridgeCodec opening with initial_chat=true and portrait=false advertises initialChat/chat and omits npcPortrait,

@@ -291,18 +291,26 @@ public:
                         }
                         return;
                     }
+                    const bool is_npc_portrait = frozen.interaction_mode == "npc_portrait";
+                    const bool portrait_kept = described->code == "portrait_kept";
+                    const std::string committed_media_id = described->portrait_media ? described->portrait_media->media_id : std::string{};
+                    const bool portrait_committed = !is_npc_portrait || (!committed_media_id.empty() && !portrait_kept);
                     if (completion_guard) {
                         completion_guard->deliver(PortraitResult{
-                            .succeeded = true,
-                            .kept = described->code == "portrait_kept",
+                            .succeeded = !is_npc_portrait || !committed_media_id.empty() || portrait_kept,
+                            .kept = portrait_kept,
                             .cancelled = false,
-                            .media_id = described->portrait_media ? described->portrait_media->media_id : std::string{},
+                            .media_id = committed_media_id,
                         });
                     }
                     if (background_portrait) return;
+                    if (is_npc_portrait && !portrait_committed) {
+                        notify_("SYNTH PipVision: NPC portrait was not updated");
+                        return;
+                    }
                     if (frozen.interaction_mode == "describe" && frozen.subject && !react(frozen, *described, cancellation)) return;
                     if (background_mode(frozen.interaction_mode) || frozen.interaction_mode == "player_portrait") return;
-                    notify_(frozen.interaction_mode == "npc_portrait"
+                    notify_(is_npc_portrait
                                 ? "SYNTH PipVision NPC portrait updated"
                                 : frozen.interaction_mode == "describe"
                                       ? "SYNTH PipVision scene described"
