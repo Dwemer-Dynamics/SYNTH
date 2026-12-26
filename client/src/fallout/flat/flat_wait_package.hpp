@@ -1,6 +1,8 @@
 #pragma once
 
+#include "client/conversation_holds.hpp"
 #include "fallout/commonlib_capture.hpp"
+#include "fallout/conversation_approach.hpp"
 #include "fallout/wait_recovery.hpp"
 #include "fallout/native_fault_recorder.hpp"
 #include <RE/M/MiddleHighProcessData.h>
@@ -59,7 +61,9 @@ class FlatWaitPackage final {
     inline static std::optional<core::SnapshotClock::time_point> paused_at_;
     inline static std::size_t refresh_cursor_{},dirty_cursor_{};
     struct AliasInventory {std::array<RE::ObjectRefHandle,512> actors{};std::size_t count{};};
+    struct DismissedConversation {std::uint32_t form{};core::CancellationToken cancellation;};
     inline static AliasInventory recovery_actors_{};
+    inline static std::optional<DismissedConversation> dismissed_conv_{};
     inline static bool reset_verifying_{};
     inline static runtime::WaitResetClock reset_clock_{};
     inline static core::SnapshotClock::time_point reset_verify_started_{};
@@ -269,6 +273,47 @@ private:
     static void clear(Lease& lease) {
         const bool quarantined=lease.quarantined;lease={};lease.quarantined=quarantined;
     }
+    static bool same_actor_identity(const runtime::RuntimeActorIdentity& a,const runtime::RuntimeActorIdentity& b) {
+        return a.form_id==b.form_id&&a.playthrough_id==b.playthrough_id&&plugin_equal(a.origin_plugin,b.origin_plugin);
+    }
+    static runtime::ConversationHoldCandidate capture_conversation_hold(RE::Actor* actor,const runtime::RuntimeActorIdentity& identity) {
+        runtime::ConversationHoldCandidate live{};
+        auto* player=RE::PlayerCharacter::GetSingleton();
+        live.player_available=player&&player->Get3D()&&!player->IsDead(false)&&!player->IsDisabled();
+        live.player_in_combat=player&&player->IsInCombat();
+        if(!live.player_available||!actor||actor->GetFormID()!=identity.form_id||identity.form_id==0||
+            identity.form_id==0x14||identity.playthrough_id!=playthrough_id()||
+            !plugin_equal(origin_plugin(*actor),identity.origin_plugin)) return live;
+        live.actor_available=actor->Get3D()&&actor->currentProcess&&!actor->IsDeleted()&&!actor->IsDisabled()&&!actor->IsDead(false);
+        live.actor_in_combat=actor->IsInCombat();
+        live.hostile=actor->GetHostileToActor(player);
+        live.standing_normal=actor->DoGetSitSleepState()==RE::SIT_SLEEP_STATE::kNormal;
+        live.calm_state=actor->lifeState==0&&actor->knockState==0&&!actor->inSyncAnim;
+        live.in_scene=actor->GetCurrentScene()!=nullptr||actor->boolFlags.any(RE::Actor::BOOL_FLAGS::kScenePackage);
+        live.talking_to_player=actor->talkingToPlayer!=0;
+        const auto* a=actor->GetParentCell();const auto* b=player->GetParentCell();
+        live.same_area=a&&b&&(a==b||(!a->IsInterior()&&!b->IsInterior()&&a->worldSpace&&a->worldSpace==b->worldSpace));
+        const auto p=point(actor->GetPosition()),q=point(player->GetPosition());
+        const auto dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;
+        live.distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+        return live;
+    }
+    static void close_conversational(Lease& lease,const char* reason,bool dismiss=false) {
+        if(!lease.actor||!lease.conversational)return;
+        const auto form=lease.form;
+        if(dismiss)dismissed_conv_=DismissedConversation{form,lease.cancellation};
+        REX::INFO("SYNTH conversation hold: release actor={:08X} reason={}",form,reason?reason:"reply_done");
+        const auto slot=static_cast<std::size_t>(&lease-leases_.data());
+        if(lease.waiting&&lease.dirty&&!lease.settling&&!lease.verified&&!lease.observation) {
+            bool in_flight{};
+            {
+                std::scoped_lock lock{job_mutex_};
+                in_flight=job_&&!job_->reset&&job_->slot==slot;
+            }
+            if(!in_flight) {clear(lease);return;}
+        }
+        close(lease,"Conversational hold released");
+    }
     // Migration only: clear the old local-800 run-once slot by exact identity, never another owner's package.
     static void release_legacy(RE::Actor& actor) {
         const auto module = REX::FModule::GetExecutingModule();
@@ -300,7 +345,7 @@ public:
     static void retire() {
         std::scoped_lock lock{job_mutex_};job_.reset();leases_={};commands_.clear();initialized_=false;
         recovery_requested_=false;next_sweep_={};paused_at_.reset();refresh_cursor_=0;dirty_cursor_=0;
-        recovery_actors_={};reset_verifying_=false;reset_clock_={};reset_verify_started_={};
+        recovery_actors_={};dismissed_conv_.reset();reset_verifying_=false;reset_clock_={};reset_verify_started_={};
         reset_refresh_actor_=0;reset_refresh_cursor_=0;recovery_overflow_=false;
     }
     static void cancel_all() {for(auto& lease:leases_)if(lease.actor)close(lease,"Wait stopped; owned hold released");}
@@ -337,6 +382,10 @@ public:
         }
         const auto it=std::ranges::find_if(leases_,[&](const auto& lease){return lease.form==form&&lease.actor&&!lease.conversational;});
         if(it==leases_.end()) {
+            // A live conversational hold legitimately owns a 0x900+slot Wait package; it is not an explicit Wait
+            // and must not trigger untracked-package recovery during snapshot capture.
+            if(std::ranges::any_of(leases_,[&](const auto& lease){return lease.form==form&&lease.actor&&lease.conversational;}))
+                return sample?std::nullopt:std::optional{false};
             auto* actor=RE::TESForm::GetFormByID<RE::Actor>(form);if(!actor)return {};
             const auto aliases=aliases_match_leases();if(!aliases)return {};
             if(!*aliases){request_recovery();return {};}
@@ -362,11 +411,93 @@ public:
     }
     static bool conversation_held(std::uint32_t form) {
         const auto it=std::ranges::find_if(leases_,[&](const auto& lease){return lease.form==form&&lease.actor&&lease.conversational;});
-        return it!=leases_.end()&&it->waiting&&it->verified&&!it->cancellation.is_cancelled()&&proof(*it).held();
+        if(it==leases_.end()||!it->waiting||!it->verified||it->cancellation.is_cancelled())return false;
+        const auto state=proof(*it);
+        return state.held()&&state.restrained;
     }
-    static void update_conversation(std::span<const runtime::RuntimeConversationHold>,bool discard) {
+    // CHIM 4 ConversationManners parity: hold the single addressed listener in place using an owned
+    // 0x900+slot Wait package (never 0xB10 follow/approach), releasing on walk-away (>1024u), combat,
+    // chat close without send, PTT cancel, end_conversation, new listener, or post-speech expiry.
+    static void update_conversation(std::span<const runtime::RuntimeConversationHold> holds,bool discard) {
         if(discard)return;
-        for(auto& lease:leases_)if(lease.conversational&&lease.actor)close(lease,"Conversational hold retired");
+        auto active_conv=std::ranges::find_if(leases_,[](const auto& lease){return lease.conversational&&lease.actor;});
+        if(active_conv!=leases_.end()) {
+            if(!active_conv->waiting)return; // Cleanup always precedes any replacement.
+            const auto matched=std::ranges::find_if(holds,[&](const auto& hold){
+                return !hold.cancellation.is_cancelled()&&same_actor_identity(hold.actor,active_conv->identity);
+            });
+            if(matched==holds.end()) {
+                const char* reason=client::ConversationHolds::take_release_reason(active_conv->form);
+                if(!reason) {
+                    auto* player=RE::PlayerCharacter::GetSingleton();
+                    if(!holds.empty())reason="new_listener";
+                    else if(player&&player->IsInCombat())reason="combat";
+                    else reason="reply_done";
+                }
+                close_conversational(*active_conv,reason,false);
+                return;
+            }
+            if(!active_conv->cancellation.same_owner(matched->cancellation)) {
+                active_conv->cancellation=matched->cancellation;
+                if(active_conv->hold_clock.started())active_conv->hold_clock.start(core::SnapshotClock::now());
+            }
+            if(!menu_mode_active()) {
+                const auto actor=active_conv->actor.get();
+                const auto live=capture_conversation_hold(actor.get(),active_conv->identity);
+                if(const char* reason=live.interrupt_reason())close_conversational(*active_conv,reason,true);
+            }
+            return;
+        }
+        if(dismissed_conv_) {
+            const bool still_present=!dismissed_conv_->cancellation.is_cancelled()&&
+                std::ranges::any_of(holds,[&](const auto& hold){
+                    return !hold.cancellation.is_cancelled()&&hold.actor.form_id==dismissed_conv_->form&&
+                        dismissed_conv_->cancellation.same_owner(hold.cancellation);
+                });
+            if(!still_present)dismissed_conv_.reset();
+        }
+        if(holds.empty()||menu_mode_active())return;
+        {
+            std::scoped_lock lock{job_mutex_};
+            if(!initialized_||recovery_requested_||(job_&&job_->timed_out))return;
+        }
+        auto* data=RE::TESDataHandler::GetSingleton();
+        if(!data||!data->LookupForm<RE::TESQuest>(0x801,"SYNTH.esp"))return;
+        const auto save=playthrough_id();
+        for(const auto& hold:holds) {
+            if(hold.actor.form_id==0||hold.actor.form_id==0x14||hold.cancellation.is_cancelled()||
+                hold.actor.playthrough_id!=save||hold.actor.origin_plugin.empty())continue;
+            if(dismissed_conv_&&dismissed_conv_->form==hold.actor.form_id&&
+                dismissed_conv_->cancellation.same_owner(hold.cancellation))continue;
+            auto* actor=RE::TESForm::GetFormByID<RE::Actor>(hold.actor.form_id);
+            const auto live=capture_conversation_hold(actor,hold.actor);
+            if(!live.eligible())continue;
+            const auto native_handle=actor->GetHandle();RE::ActorHandle handle;
+            static_assert(sizeof(handle)==sizeof(native_handle));
+            std::memcpy(static_cast<void*>(&handle),&native_handle,sizeof(handle));
+            if(!handle)continue;
+            if(std::ranges::any_of(leases_,[&](const auto& value){return value.actor==handle;}))continue;
+            const auto aliases=aliases_match_leases();
+            if(!aliases||!*aliases)return;
+            const auto owned=active_owned_package(*actor);
+            if(!owned||*owned!=0)continue;
+            auto slot=std::ranges::find_if(leases_,[](const auto& value){return !value.actor&&!value.quarantined;});
+            if(slot==leases_.end())return;
+            const auto* cell=actor->GetParentCell();if(!cell)continue;
+            const auto slot_index=static_cast<std::size_t>(slot-leases_.begin());
+            auto* package=data->LookupForm<RE::TESPackage>(0x900+static_cast<std::uint32_t>(slot_index),"SYNTH.esp");
+            if(!package)return;
+            const bool quarantined=slot->quarantined;
+            *slot={};slot->actor=handle;slot->identity=hold.actor;slot->form=actor->GetFormID();
+            slot->cell=cell->GetFormID();slot->package=package->GetFormID();
+            slot->cancellation=hold.cancellation;slot->position=actor->GetPosition();
+            slot->revision=++revision_;slot->waiting=true;slot->dirty=true;
+            slot->conversational=true;slot->quarantined=quarantined;
+            (void)client::ConversationHolds::take_release_reason(slot->form);
+            REX::INFO("SYNTH conversation hold: begin actor={:08X} slot={} package={:08X} distance={:.1f}",
+                slot->form,slot_index,slot->package,live.distance);
+            return;
+        }
     }
     static runtime::RuntimeActionResult apply(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
         const auto now=core::SnapshotClock::now();
@@ -399,6 +530,10 @@ public:
         static_assert(sizeof(handle)==sizeof(native_handle));std::memcpy(static_cast<void*>(&handle),&native_handle,sizeof(handle));
         if(!handle)return {Status::unavailable,"NPC reference handle is unavailable"};
         auto lease=std::ranges::find_if(leases_,[&](const auto& value){return value.actor==handle;});
+        if(lease!=leases_.end()&&lease->conversational) {
+            if(lease->waiting)close_conversational(*lease,"action_suspend",false);
+            return pending("Previous conversational hold is releasing");
+        }
         const bool releasing=request.name==runtime::RuntimeActionName::release_wait;
         if(request.schedule_hold) {
             if(releasing || lease!=leases_.end() || !request.action_id.starts_with("schedule:stay:") ||
@@ -495,14 +630,23 @@ public:
         for(auto& lease:leases_)if(lease.actor) {
             auto state=proof(lease);
             if(!lease.waiting) {
-                if(lease.release_verifying&&state.released()) {
+                if(lease.release_verifying&&(state.released()||(lease.conversational&&state.aliases_clear&&!state.actor_available))) {
                     complete_command(lease,false,state,"Release Wait verified: owned aliases and package removed; unrelated restraint unchanged");
-                    REX::INFO("SYNTH wait: actor {:08X} package release verified; remaining restraint={}",lease.form,state.restrained);
+                    if(lease.conversational)REX::INFO("SYNTH conversation hold: release verified actor={:08X} remaining_restraint={}",lease.form,state.restrained);
+                    else REX::INFO("SYNTH wait: actor {:08X} package release verified; remaining restraint={}",lease.form,state.restrained);
                     clear(lease);
                 } else if(lease.release_verifying&&now>=lease.next_verify) {
                     lease.release_verifying=false;lease.dirty=true;
                 }
                 continue;
+            }
+            if(lease.conversational) {
+                const auto actor=lease.actor.get();
+                const auto live=capture_conversation_hold(actor.get(),lease.identity);
+                if(const char* interrupt_reason=live.interrupt_reason()) {
+                    close_conversational(lease,interrupt_reason,true);
+                    continue;
+                }
             }
             const bool session_cancelled=lease.cancellation.is_cancelled();
             const bool lease_expired=lease.hold_clock.expired(now);
@@ -510,27 +654,37 @@ public:
             const bool owner_current=!session_cancelled&&!lease_expired&&command_current_now;
             const bool position_interrupted=lease.position_guard.interrupted(state);
             if(!owner_current||position_interrupted) {
-                const bool distance_finite=std::isfinite(state.distance),speed_finite=std::isfinite(state.speed);
-                const char* reason=session_cancelled?"session_cancelled":lease_expired?"lease_expired":
-                    !command_current_now?"command_inactive":!state.actor_available?"actor_unavailable":
-                    !state.same_cell?"cell_changed":(!distance_finite||state.distance<0)?"invalid_position":"escaped";
-                const auto actor=lease.actor.get();
-                const auto native=actor?active_package_id(*actor):std::optional<std::uint32_t>{};
-                const bool vm_observed=lease.observation.has_value();
-                REX::WARN("SYNTH wait: interrupted reason={} session_cancelled={} lease_expired={} command_current={} actor_available={} same_cell={} anchor={} package_observed={} package_owned={} target_owned={} distance_finite={} distance={:.1f} speed_finite={} speed={:.1f} life_state={} vm_observed={} vm_package_owned={} native_observed={} native_package_owned={} vm_native_agree={}",
-                    reason,session_cancelled,lease_expired,command_current_now,state.actor_available,state.same_cell,
-                    lease.position_guard.anchored(),state.package_observed,state.package_owned,state.target_owned,
-                    distance_finite,distance_finite?state.distance:0.0,speed_finite,speed_finite?state.speed:0.0,
-                    actor?life_state(*actor):std::string{"unavailable"},vm_observed,
-                    vm_observed&&lease.observation->active==lease.package,native.has_value(),native&&*native==lease.package,
-                    vm_observed&&native&&lease.observation->active==*native);
-                close(lease,"Wait interrupted or expired; owned hold cleanup required");
+                if(lease.conversational) {
+                    const char* conv_reason=session_cancelled||lease_expired?"reply_done":"listener_lost";
+                    close_conversational(lease,conv_reason,!session_cancelled);
+                } else {
+                    const bool distance_finite=std::isfinite(state.distance),speed_finite=std::isfinite(state.speed);
+                    const char* reason=session_cancelled?"session_cancelled":lease_expired?"lease_expired":
+                        !command_current_now?"command_inactive":!state.actor_available?"actor_unavailable":
+                        !state.same_cell?"cell_changed":(!distance_finite||state.distance<0)?"invalid_position":"escaped";
+                    const auto actor=lease.actor.get();
+                    const auto native=actor?active_package_id(*actor):std::optional<std::uint32_t>{};
+                    const bool vm_observed=lease.observation.has_value();
+                    REX::WARN("SYNTH wait: interrupted reason={} session_cancelled={} lease_expired={} command_current={} actor_available={} same_cell={} anchor={} package_observed={} package_owned={} target_owned={} distance_finite={} distance={:.1f} speed_finite={} speed={:.1f} life_state={} vm_observed={} vm_package_owned={} native_observed={} native_package_owned={} vm_native_agree={}",
+                        reason,session_cancelled,lease_expired,command_current_now,state.actor_available,state.same_cell,
+                        lease.position_guard.anchored(),state.package_observed,state.package_owned,state.target_owned,
+                        distance_finite,distance_finite?state.distance:0.0,speed_finite,speed_finite?state.speed:0.0,
+                        actor?life_state(*actor):std::string{"unavailable"},vm_observed,
+                        vm_observed&&lease.observation->active==lease.package,native.has_value(),native&&*native==lease.package,
+                        vm_observed&&native&&lease.observation->active==*native);
+                    close(lease,"Wait interrupted or expired; owned hold cleanup required");
+                }
             } else {
                 state=anchor_position(lease,state,owner_current);
                 if(lease.settling&&lease.position_guard.anchored()&&lease.settle_clock.observe(state,now)) {
                     lease.settling=false;lease.verified=true;lease.hold_clock.start(now);
-                    complete_command(lease,true,state,"Wait Here verified: active owned package and stopped near its package-start position");
-                    REX::INFO("SYNTH wait: actor {:08X} owned package {:08X} verified; displacement {:.1f}, speed {:.1f}",lease.form,state.owned_package,state.distance,state.speed);
+                    if(lease.conversational) {
+                        lease.next_verify=now+std::chrono::seconds{1};
+                        REX::INFO("SYNTH conversation hold: active actor={:08X} package={:08X} displacement={:.1f} speed={:.1f}",lease.form,state.owned_package,state.distance,state.speed);
+                    } else {
+                        complete_command(lease,true,state,"Wait Here verified: active owned package and stopped near its package-start position");
+                        REX::INFO("SYNTH wait: actor {:08X} owned package {:08X} verified; displacement {:.1f}, speed {:.1f}",lease.form,state.owned_package,state.distance,state.speed);
+                    }
                 }
             }
         }
@@ -578,7 +732,10 @@ public:
                             if(lease.position_guard.anchored())(void)lease.settle_clock.observe(anchored,now);
                         }
                         else {lease.verified=state.held();lease.next_verify=now+std::chrono::seconds{1};}
-                    } else if(lease.waiting)close(lease,"Wait alias ownership could not be verified");
+                    } else if(lease.waiting) {
+                        if(lease.conversational)close_conversational(lease,"listener_lost",true);
+                        else close(lease,"Wait alias ownership could not be verified");
+                    }
                 } else {
                     ok=ok&&state.aliases_clear;
                     if(ok) {

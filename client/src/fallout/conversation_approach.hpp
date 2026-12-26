@@ -5,6 +5,27 @@
 #include <span>
 
 namespace synth::runtime {
+inline constexpr double kConversationHoldWalkAwayDistance = 1024.0;
+
+// Engine-free CHIM 4 ConversationManners eligibility and live interrupt check for in-place Wait holds.
+struct ConversationHoldCandidate final {
+    double distance{};
+    bool player_available{}, player_in_combat{};
+    bool actor_available{}, actor_in_combat{}, hostile{};
+    bool same_area{}, standing_normal{}, calm_state{}, in_scene{}, talking_to_player{};
+
+    // Returns nullptr while the NPC may remain held in place, or the CHIM 4 release reason.
+    [[nodiscard]] const char* interrupt_reason() const noexcept {
+        if (!player_available) return "listener_lost";
+        if (player_in_combat || actor_in_combat || hostile) return "combat";
+        if (!actor_available || !standing_normal || !calm_state || in_scene || talking_to_player) return "listener_lost";
+        if (!same_area || !std::isfinite(distance) || distance < 0.0 || distance > kConversationHoldWalkAwayDistance)
+            return "player_left";
+        return nullptr;
+    }
+    [[nodiscard]] bool eligible() const noexcept { return interrupt_reason() == nullptr; }
+};
+
 inline bool same_approach_actor(const RuntimeActorIdentity& a,const RuntimeActorIdentity& b) noexcept {
     return a.form_id==b.form_id && a.origin_plugin==b.origin_plugin && a.playthrough_id==b.playthrough_id;
 }
