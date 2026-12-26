@@ -66,6 +66,8 @@ struct SessionOptions final {
     std::function<void(std::uint64_t, const std::string&, std::vector<protocol_native::Identity>)> deactivated_actors_synced;
     std::function<ReplyObserver(const core::CancellationToken&)> begin_reply;
     std::function<void(std::shared_ptr<FillerTurn>)> submit_filler{};
+    // Called outside locks when batched outbox acknowledgements are ready to flush on a background worker.
+    std::function<void()> acknowledgements_due{};
 };
 
 // Immutable acknowledgement owned by a turn, never inferred from the latest client state.
@@ -776,11 +778,11 @@ public:
         return quest_reactions_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
 
-    // Worker-only ownership of a context publication and the request that consumes it.
-    // Individual HTTP methods re-enter this lock; other workers cannot replace the
-    // server's v1 session context between the two calls. Hard-halt transport cancellation bypasses this lock.
+    // Worker-only ownership of a context publication and the dialogue turn that consumes it.
+    // Background non-turn HTTP calls (receipts, settings control, profile refresh, media upload,
+    // visual capture, outbox acks) run concurrently without taking this lock.
     [[nodiscard]] std::unique_lock<std::recursive_mutex> begin_context_turn() {
-        return std::unique_lock<std::recursive_mutex>{request_mutex_};
+        return std::unique_lock<std::recursive_mutex>{dialogue_turn_mutex_};
     }
 
     // The client owns one immutable session ID. Retain its init token so replacement revokes the grant immediately.
@@ -794,7 +796,7 @@ public:
         std::uint64_t generation, bool hmd_pose_fresh,
         const std::vector<protocol_native::LoadedPlugin>& loaded_plugins = {},
         core::CancellationToken cancellation = {}) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -1417,7 +1419,7 @@ public:
         const std::optional<protocol_native::MerchantStock>& merchant_stock = std::nullopt,
         const std::optional<protocol_native::PowerArmorDetail>& power_armor_detail = std::nullopt,
         const std::optional<protocol_native::PlayerStats>& player_stats = std::nullopt) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -1698,7 +1700,7 @@ public:
                                             protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
                                             const protocol_native::PlayerAction* action = nullptr,
                                             std::optional<std::string> performer_role = std::nullopt) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -1738,8 +1740,8 @@ public:
     // Worker-only, fail-closed delivery receipt, sent once and never retried or recovered. A transport failure leaves
     // the outcome unknown, because the server may already have committed it with its heard row. Callers raise the
     // save checkpoint frontier only for an exact speech_receipt_accepted reply that stored "spoken".
+    // Runs concurrently with active dialogue turns (does not take dialogue_turn_mutex_).
     [[nodiscard]] RequestOutcome send_speech_receipt(const protocol_native::SpeechReceipt& receipt, ContextBinding binding) {
-        std::scoped_lock request_lock{request_mutex_};
         std::string request_id, turn_id, body;
         std::uint64_t generation{};
         {
@@ -2225,7 +2227,7 @@ public:
     // accepted only on a negotiated session; a transport failure leaves the outcome unknown. Never retried here.
     [[nodiscard]] RequestOutcome send_narrator(std::string_view type, ContextBinding binding,
                                                const std::function<std::string(const protocol_native::EventContext&)>& encode) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id, turn_id, body;
         std::uint64_t generation{};
         const auto turn = type == "narrator_turn";
@@ -2262,7 +2264,7 @@ public:
         return request;
     }
     [[nodiscard]] RequestOutcome send_note(const NoteRequest& request, core::CancellationToken cancellation) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
@@ -2278,7 +2280,7 @@ public:
     // call, so the answer may take a while; a transport failure leaves the outcome unknown and is never retried here.
     [[nodiscard]] RequestOutcome send_npc_hypnosis(ContextBinding binding,
                                                    const std::function<std::string(const protocol_native::EventContext&)>& encode) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id, turn_id, body;
         std::uint64_t generation{};
         {
@@ -2299,7 +2301,7 @@ public:
 
     [[nodiscard]] RequestOutcome activate(const protocol_native::Identity& actor,
                                           std::string source, ContextBinding binding = {}) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -2335,7 +2337,7 @@ public:
                                          std::optional<protocol_native::RechatParent> rechat_parent = std::nullopt,
                                          const std::vector<protocol_native::Identity>& candidates = {},
                                          std::optional<std::string> performer_role = std::nullopt) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -2397,7 +2399,7 @@ public:
 
     [[nodiscard]] RequestOutcome social_task_progress(const runtime::SocialTaskCommand& command,
                                                       LineCallback callback = {}, ContextBinding binding = {}) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id,turn_id,body;
         std::uint64_t generation{};
         {
@@ -2418,7 +2420,7 @@ public:
                                             LineCallback callback = {}, ContextBinding binding = {}, const protocol_native::ControlSelection& selection = {},
                                             const std::vector<protocol_native::Identity>& name_candidates = {},
                                             std::optional<std::string> performer_role = std::nullopt) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -2450,7 +2452,6 @@ public:
 
     // Worker-only, generation-owned settings RPC; it never starts or cancels a dialogue turn.
     [[nodiscard]] RequestOutcome control(std::string setting, std::string value) {
-        std::scoped_lock request_lock{request_mutex_};
         std::string request_id, turn_id, body;
         std::uint64_t generation{};
         {
@@ -2469,7 +2470,6 @@ public:
 
     [[nodiscard]] RequestOutcome refresh_dynamic_profiles(
         const std::vector<protocol_native::Identity>& actors, bool include_narrator, ContextBinding binding = {}, bool requested = false) {
-        std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -2501,7 +2501,7 @@ public:
     }
 
     [[nodiscard]] DiaryAdmission request_diary(const protocol_native::DiaryRequest& request, ContextBinding binding) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id, turn_id, body;
         std::uint64_t generation{};
         const auto batch = request.actors.size() + static_cast<std::size_t>(request.include_player) +
@@ -2531,7 +2531,6 @@ public:
 
     // Poll the exact admission owner with a short RPC; this endpoint never starts or replays generation.
     [[nodiscard]] RequestOutcome fetch_diary_status(const DiaryAdmission& receipt) {
-        std::scoped_lock request_lock{request_mutex_};
         const auto& admission = receipt.outcome_;
         {
             std::scoped_lock state_lock{state_mutex_};
@@ -2558,7 +2557,6 @@ public:
                                           std::string bytes,
                                           const Cancelled& cancelled = {},
                                           PortraitUpload* isolated = nullptr) {
-        std::scoped_lock request_lock{request_mutex_};
         HttpRequest::Portrait portrait;
         if (isolated) *isolated = {};
         {
@@ -2631,7 +2629,6 @@ public:
         const std::vector<protocol_native::Identity>& nearby_actors,
         const Cancelled& cancelled = {}, ContextBinding binding = {}, std::string action_id = {}, bool only_if_missing = false,
         PortraitUpload* isolated = nullptr) {
-        std::scoped_lock request_lock{request_mutex_};
         VisualOutcome outcome;
         const auto capture_cancelled = [&] {
             return (binding.cancellation.generation().valid() && binding.cancellation.is_cancelled()) || (cancelled && cancelled()) ||
@@ -2704,6 +2701,7 @@ public:
             .timeout_ms = options_.request_timeout_ms,
             .accept = "application/json",
             .maximum_response_bytes = 256U * 1024U,
+            .cancellation = binding.cancellation,
         }, capture_cancelled);
         if (capture_cancelled()) { outcome.status = RequestStatus::cancelled; return outcome; }
         {
@@ -2817,14 +2815,53 @@ public:
     // Serialize consumption with generation reset. Without an outbox the server already consumed the result.
     [[nodiscard]] bool take_speech_message(std::uint64_t message_id, const core::CancellationToken& cancellation,
                                            std::chrono::steady_clock::time_point deadline) {
-        std::scoped_lock state_lock{state_mutex_};
-        std::scoped_lock ack_lock{ack_mutex_};
-        if (message_id == 0 || generation_ != cancellation.generation().value() || cancellation.is_cancelled() ||
-            halted_.load(std::memory_order_acquire) || std::chrono::steady_clock::now() >= deadline) return false;
-        if (!message_outbox_ready()) return true;
-        if (std::ranges::find(ack_messages_, message_id) != ack_messages_.end()) return false;
-        if (ack_messages_.size() < 64) ack_messages_.push_back(message_id);
+        bool notify_ack{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            std::scoped_lock ack_lock{ack_mutex_};
+            if (message_id == 0 || generation_ != cancellation.generation().value() || cancellation.is_cancelled() ||
+                halted_.load(std::memory_order_acquire) || std::chrono::steady_clock::now() >= deadline) return false;
+            if (!message_outbox_ready()) return true;
+            if (std::ranges::find(ack_messages_, message_id) != ack_messages_.end()) return false;
+            if (ack_messages_.size() < 64) ack_messages_.push_back(message_id);
+            notify_ack = acknowledgements_due_locked();
+        }
+        if (notify_ack && options_.acknowledgements_due) {
+            try { options_.acknowledgements_due(); } catch (...) {}
+        }
         return true;
+    }
+
+    // Sends waiting outbox acknowledgements in one background request, at most every 5 seconds unless 16 are waiting.
+    // Best effort: never called synchronously on the dialogue turn critical path.
+    [[nodiscard]] bool acknowledgements_due() const {
+        std::scoped_lock lock{ack_mutex_};
+        return acknowledgements_due_locked();
+    }
+
+    void flush_acknowledgements() {
+        std::vector<std::string> requests;
+        std::vector<std::uint64_t> messages;
+        {
+            std::scoped_lock lock{ack_mutex_};
+            if (!acknowledgements_due_locked()) return;
+            ack_flushed_ = std::chrono::steady_clock::now();
+            requests.swap(ack_requests_);
+            messages.swap(ack_messages_);
+        }
+        try {
+            (void)transport_.send(HttpRequest{
+                .method = HttpMethod::post,
+                .target = "/api/v1/messages/ack",
+                .content_type = "application/json",
+                .body = protocol_native::encode_message_ack(options_.runtime_session_id, requests, messages),
+                .timeout_ms = 2'000,
+                .accept = "application/json",
+                .maximum_response_bytes = 4U * 1024U,
+            }, [this] { return halted_.load(std::memory_order_acquire); });
+        } catch (const std::exception&) {
+            // A malformed or failed acknowledgement is dropped; the server expires the messages.
+        }
     }
 
     // Fetches one queued result by id. The server hands a completed message out exactly once, so the caller must keep what
@@ -2892,10 +2929,13 @@ public:
             request_id = next_id("cancel");
             turn_id = next_id("turn");
             generation = generation_;
-            const bool cancels_context = published_context_ && published_context_->context_request_id == cancel_request_id;
+            const bool cancels_pending_context = published_context_ &&
+                published_context_->context_request_id == cancel_request_id &&
+                published_context_->sequence != context_sequence_;
             body = protocol_native::encode_cancel(context(request_id, turn_id), std::move(cancel_request_id));
-            // The server can revoke a completed context even if the cancel response is lost.
-            if (cancels_context) {
+            // Only revoke an in-flight context publication that was not yet accepted by the server;
+            // an already-accepted context stays valid for subsequent turns.
+            if (cancels_pending_context) {
                 std::scoped_lock receipt_lock{context_receipt_mutex_};
                 published_context_.reset();
                 if (!context_refresh_attempts_) context_refresh_attempts_ = 2;
@@ -2939,7 +2979,7 @@ public:
                                                     std::optional<protocol_native::ActionTransferObservation> transfer = std::nullopt,
                                                     bool caps_transfer = false, bool player_caps_transfer = false, bool player_item_transfer = false, bool gift_menu_transfer = false,
                                                     std::optional<protocol_native::ActionReceipt> receipt = std::nullopt) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -2977,7 +3017,7 @@ public:
     [[nodiscard]] RequestOutcome send_confirm_result(std::string action_id, std::string idempotency_key, std::string status,
                                                      std::string detail, protocol_native::ActionReceipt receipt,
                                                      ContextBinding binding, LineCallback callback, bool owns_turn) {
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -3021,7 +3061,7 @@ public:
         paired_menu_grant_.store(nullptr, std::memory_order_release);
         transport_.cancel_all();
         if (process_exiting_.load(std::memory_order_acquire)) return std::nullopt;
-        std::scoped_lock request_lock{request_mutex_};
+        std::scoped_lock turn_lock{dialogue_turn_mutex_};
         std::string request_id;
         std::string turn_id;
         std::string body;
@@ -3540,6 +3580,7 @@ private:
                 received_chunks = true;
                 return feed(bytes);
             }} : std::function<bool(std::string_view)>{},
+            .cancellation = binding.cancellation,
         }, cancelled);
         filler.stop();
         if (cancelled()) {
@@ -3627,14 +3668,19 @@ private:
             outcome.detail = error.what();
             return outcome;
         }
-        // The whole reply was taken: acknowledge its queued lines (batched with the next acknowledgements).
+        // The whole reply was taken: queue its acknowledgement for asynchronous background flushing
+        // so a blocking 2s POST /api/v1/messages/ack never stalls the dialogue turn critical path.
         if (ended && queued_turn && message_outbox_ready()) {
+            bool notify_ack{};
             {
                 std::scoped_lock lock{ack_mutex_};
                 if (ack_requests_.size() < 64 && std::ranges::find(ack_requests_, request_id) == ack_requests_.end())
                     ack_requests_.push_back(request_id);
+                notify_ack = acknowledgements_due_locked();
             }
-            flush_acknowledgements();
+            if (notify_ack && options_.acknowledgements_due) {
+                try { options_.acknowledgements_due(); } catch (...) {}
+            }
         }
         return outcome;
     }
@@ -3675,33 +3721,10 @@ private:
         }
     }
 
-    // Sends the waiting acknowledgements in one request, at most every five seconds unless 16 are waiting. Best effort: an
-    // acknowledgement that is lost only leaves the messages to expire on the server.
-    void flush_acknowledgements() {
-        std::vector<std::string> requests;
-        std::vector<std::uint64_t> messages;
-        {
-            std::scoped_lock lock{ack_mutex_};
-            const auto now = std::chrono::steady_clock::now();
-            if (ack_requests_.empty() && ack_messages_.empty()) return;
-            if (ack_requests_.size() + ack_messages_.size() < 16 && now - ack_flushed_ < std::chrono::seconds{5}) return;
-            ack_flushed_ = now;
-            requests.swap(ack_requests_);
-            messages.swap(ack_messages_);
-        }
-        try {
-            (void)transport_.send(HttpRequest{
-                .method = HttpMethod::post,
-                .target = "/api/v1/messages/ack",
-                .content_type = "application/json",
-                .body = protocol_native::encode_message_ack(options_.runtime_session_id, requests, messages),
-                .timeout_ms = 2'000,
-                .accept = "application/json",
-                .maximum_response_bytes = 4U * 1024U,
-            }, [this] { return halted_.load(std::memory_order_acquire); });
-        } catch (const std::exception&) {
-            // A malformed or failed acknowledgement is dropped; the server expires the messages.
-        }
+    [[nodiscard]] bool acknowledgements_due_locked() const noexcept {
+        if (ack_requests_.empty() && ack_messages_.empty()) return false;
+        return ack_requests_.size() + ack_messages_.size() >= 16 ||
+            std::chrono::steady_clock::now() - ack_flushed_ >= std::chrono::seconds{5};
     }
 
     // Diary control replies are exactly start/status/end, never dialogue, actions or partial streams.
@@ -3740,7 +3763,8 @@ private:
 
     IHttpTransport& transport_;
     SessionOptions options_;
-    mutable std::recursive_mutex request_mutex_;
+    // Serializes active dialogue turns and context publications only; background HTTP calls run concurrently.
+    mutable std::recursive_mutex dialogue_turn_mutex_;
     // Serializes location catalog requests only, apart from the dialogue request mutex.
     mutable std::mutex location_request_mutex_;
     mutable std::mutex state_mutex_;
@@ -3897,7 +3921,7 @@ private:
     }
     std::atomic_bool message_outbox_negotiated_{};
     // Acknowledgements waiting for the next flush: whole replies by request id, speech results by message id.
-    std::mutex ack_mutex_;
+    mutable std::mutex ack_mutex_;
     std::vector<std::string> ack_requests_;
     std::vector<std::uint64_t> ack_messages_;
     std::chrono::steady_clock::time_point ack_flushed_{};

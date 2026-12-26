@@ -308,9 +308,11 @@ public:
                           if (FillerAdmission::available(filler_variant_)) speech_.submit_filler(std::move(turn));
                           else turn->cancel();
                       },
+                      .acknowledgements_due = [this] { schedule_acknowledgement_flush(); },
                   }},
           cancellation_{generation},
-          network_({tasks::LaneConfig{"network", configuration_.limits.max_pending_requests, 1, 3}}, 2),
+          network_({tasks::LaneConfig{"network", configuration_.limits.max_pending_requests, 1, 3}},
+                   3, [] { return tasks::TaskLanes::Clock::now(); }, 1),
           quest_events_{generation},
           dialogue_{configuration_, client_, control_, cancellation_.token(), trace_,
                     [this](std::string message) { push_notification(std::move(message)); }},
@@ -458,6 +460,8 @@ public:
                           const core::CancellationToken& cancellation) { handle_line(line, snapshot, cancellation); },
                    [this](std::string message) { push_notification(std::move(message)); }}} {
         dialogue_.set_deactivated_predicate([this](const std::string& key) { return activation_.is_deactivated(key); });
+        // Pre-warm XAudio2 off the game thread at session start so the first spoken line has 0ms init lag.
+        speech_.warm_engine();
         if (variant == core::RuntimeVariant::flat && configuration_.audio.authored_dubs) {
             dubs_.load("Data/F4SE/Plugins/SYNTH/Dubs", generation.value());
             if (dubs_.enabled()) speech_.prepare_dubs();
@@ -3261,9 +3265,16 @@ private:
                 }
             } catch (...) { /* Optional admission cannot discard player input. */ }
         }
+        const bool show_local_echo = retained_controls.has_value() && !action.has_value() &&
+            controls.mode != "AUTOCHAT" && controls.mode != "INJECTION_LOG" &&
+            !PlayerDialogue::should_hide_player_subtitle(controls);
+        const std::string local_echo_text = show_local_echo ? text : std::string{};
         if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner, std::move(action))) {
             if (current_turn_token().same_owner(owner)) speech_.cancel_filler();
             return false;
+        }
+        if (show_local_echo && admitted) {
+            speech_.show_typed_echo(admitted->generation().value(), admitted->player().name(), local_echo_text, owner);
         }
         line_sent_while_composing_ = true;
         conversation_holds_.on_chat_closed(true);
@@ -3979,6 +3990,22 @@ private:
                std::to_string(sequence.fetch_add(1, std::memory_order_relaxed) + 1);
     }
 
+    void schedule_acknowledgement_flush() noexcept {
+        if (terminal_.load(std::memory_order_acquire) || cancellation_.is_cancelled()) return;
+        if (ack_flush_queued_.exchange(true, std::memory_order_acq_rel)) return;
+        const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::seconds{10};
+        const auto accepted = network_.try_submit(
+            "network", tasks::TaskClass::background, deadline, cancellation_.token(),
+            [this](const core::CancellationToken& cancellation) {
+                ack_flush_queued_.store(false, std::memory_order_release);
+                if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                client_.flush_acknowledgements();
+            });
+        if (accepted != tasks::SubmitResult::accepted) {
+            ack_flush_queued_.store(false, std::memory_order_release);
+        }
+    }
+
     [[nodiscard]] RequestOutcome publish_snapshot(const Snapshot& owned_snapshot,
                                                    const std::optional<protocol_native::Identity>& target, core::CancellationToken cancellation,
                                                    std::vector<protocol_native::Identity>* published_audience = nullptr,
@@ -3987,8 +4014,10 @@ private:
                                                    const std::shared_ptr<const ActorEventDelivery::Prepared>& actor_events = {},
                                                    const protocol_native::ControlSelection& controls = {},
                                                    const runtime::SocialTaskDescriptor* social_pair = nullptr) {
+        const bool allow_reuse = !published_audience && !quest_events && !player_event &&
+            !actor_events && !social_pair && !controls.mode.empty();
         return context_.publish(owned_snapshot, target, std::move(cancellation), published_audience, quest_events,
-                                player_event, actor_events, controls, social_pair);
+                                player_event, actor_events, controls, social_pair, {}, {}, {}, allow_reuse);
     }
 
     void handle_line(const protocol_native::Line& line, const Snapshot& snapshot,
@@ -4461,6 +4490,7 @@ private:
     std::vector<std::string> npc_replies_;
     std::mutex hide_subtitle_mutex_;
     core::CancellationToken hide_subtitle_turn_;
+    std::atomic_bool ack_flush_queued_{false};
     // Game-thread Afterglow pump for automatic NPC portraits (never takes raw window screenshots).
     void pump_auto_portrait(std::uint64_t generation, runtime::IFalloutRuntime& runtime) noexcept {
         if (!auto_portrait_pending_) return;

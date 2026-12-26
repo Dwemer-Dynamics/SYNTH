@@ -439,7 +439,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("void join_jobs() noexcept { { std::scoped_lock lock{filler_mutex_}; cancel_filler(); "
                       "if (filler_lane_) filler_lane_->shutdown(tasks::ShutdownMode::cancel_pending); } "
                       "speech_.shutdown(tasks::ShutdownMode::cancel_pending); }", " ".join(delivery.split()))
-        self.assertIn('tasks::TaskLanes speech_{{tasks::LaneConfig{"speech", 16, 4, 3}}, 1};', delivery)
+        self.assertIn('tasks::TaskLanes speech_{{tasks::LaneConfig{"speech", 16, 4, 3}}, 2};', delivery)
         self.assertIn("SpeechDelivery speech_;", session)
         self.assertLess(session.index("presentation::NotificationQueue notifications_;"), session.index("SpeechDelivery speech_;"))
         speech = delivery.split("void queue_speech(", 1)[1].split("void enqueue_prepared_speech(", 1)[0]

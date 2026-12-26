@@ -114,10 +114,11 @@ public:
     [[nodiscard]] bool start_filler(const core::CancellationToken& turn, std::uint64_t generation,
                                     FillerSamples samples, float volume) noexcept;
     void cancel_filler() noexcept;
-    void prepare_dubs() noexcept {
+    void warm_engine() noexcept {
         std::scoped_lock lock{mutex_};
         if (!terminal_ && engine_state_ == EngineState::idle) start_engine_locked();
     }
+    void prepare_dubs() noexcept { warm_engine(); }
     void stop_dub() noexcept {
         if (!dub_.armed.load()) return;
         std::scoped_lock lock{mutex_};

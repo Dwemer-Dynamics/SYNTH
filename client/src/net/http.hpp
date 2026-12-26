@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/cancellation.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -142,6 +144,8 @@ struct HttpRequest final {
         std::string session, capture;
         std::uint64_t generation{};
     } portrait{};
+    // Optional token for immediate transport cancellation wakeup without waiting for a poll slice.
+    core::CancellationToken cancellation{};
 };
 
 struct HttpResponse final {

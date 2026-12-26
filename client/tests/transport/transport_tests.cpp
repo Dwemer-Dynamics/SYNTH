@@ -416,11 +416,11 @@ void test_notify_hint_parsing() {
     CHECK(!parse_notify_frame(R"({"schema":"synth.notify.hint.v1","type":"wake","topic":"speech","message_id":7})"));
     CHECK(!parse_notify_frame(R"({"schema":"synth.notify.hint.v1","type":"welcome","message_id":7})"));
 
-    // A queued message polls slowly beside a live channel and quickly (the fallback) without one.
+    // A queued message polls at 250ms beside a live channel and quickly (100ms fallback) without one.
     WakeSignal signal;
     CHECK(signal.message_poll_interval() == std::chrono::milliseconds{100});
     signal.set_connected(true);
-    CHECK(signal.message_poll_interval() == std::chrono::milliseconds{1'000});
+    CHECK(signal.message_poll_interval() == std::chrono::milliseconds{250});
     signal.set_connected(false);
     CHECK(signal.message_poll_interval() == std::chrono::milliseconds{100});
 }

@@ -91,7 +91,8 @@ static void test_scene_admission_movement(const synth::adapters::AdapterDescript
     posture = "sleeping"; CHECK(reason() == Stage::presentation_actor_unavailable); posture = "normal";
     player_save = "save:b"; CHECK(reason() == Stage::presentation_actor_identity_changed); player_save = "save:a";
     CHECK(admission.rejection_reason(nullptr,core::SnapshotClock::now()) == Stage::presentation_missing_capture);
-    CHECK(admission.rejection_reason(scene.get(),scene->captured_at()+std::chrono::milliseconds{250}) ==
+    CHECK(!admission.rejection_reason(scene.get(),scene->captured_at()+std::chrono::milliseconds{749}).has_value());
+    CHECK(admission.rejection_reason(scene.get(),scene->captured_at()+std::chrono::milliseconds{750}) ==
         Stage::presentation_stale_capture);
     CHECK(admission.rejection_reason(scene.get(),scene->captured_at()-std::chrono::milliseconds{1}) ==
         Stage::presentation_stale_capture);

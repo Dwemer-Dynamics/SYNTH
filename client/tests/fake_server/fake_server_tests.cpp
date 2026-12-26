@@ -4357,7 +4357,8 @@ int main() {
                         live_session.submit_presentation_capture(cand, make_live_snap(++next_frame, with_piper, skully_dropped_ff));
                     }
                     live_session.pump(live_rt.generation().value(), live_rt);
-                    if (auto sub = live_session.subtitle_frame(live_rt.generation().value(), live_session.playback_frame(), false, now_t)) {
+                    if (auto sub = live_session.subtitle_frame(live_rt.generation().value(), live_session.playback_frame(), false, now_t);
+                        sub && !sub->silent_player_echo) {
                         got = sub;
                         break;
                     }

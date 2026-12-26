@@ -423,6 +423,11 @@ private:
             if ((!background_portrait && !frozen.isolated) || !cancellation.is_cancelled()) notify_("SYNTH PipVision capture context failed: " + context_outcome.detail);
             return std::nullopt;
         }
+        // Release the dialogue turn lock before background vision/portrait HTTP calls so slow ITT
+        // requests never serialize behind or stall active player dialogue turns.
+        if (background_portrait || (frozen.interaction_mode != "describe" && frozen.interaction_mode != "action_describe")) {
+            context_turn.unlock();
+        }
         // Isolated Afterglow portraits omit only_if_missing because CaptureProcessor::validateIsolatedPortrait
         // rejects only_if_missing on perspective="isolated" (AutoPortraits already verified missing status).
         const auto outcome = client_.send_visual_capture(

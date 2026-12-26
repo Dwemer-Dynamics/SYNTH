@@ -273,11 +273,23 @@ public:
         const auto delta = last_frame_ == Clock::time_point{} || now < last_frame_
                              ? Clock::duration{} : now - last_frame_;
         last_frame_ = now;
+        // A voiced reply preempting a silent player echo retires the echo immediately so it never
+        // re-flashes after the NPC finishes and captions_idle() unblocks Rechat prefetch.
+        if (!paused && valid(spoken) && active_ && active_->silent_player_echo) {
+            active_->mark_delivery(DialogueDelivery::text_complete);
+            active_.reset();
+        }
         if (paused || valid(spoken)) {
             if (active_) expires_ += delta;
             return (paused || (spoken && spoken->hide_subtitle)) ? Caption{} : spoken;
         }
         if (active_ && !active_->scene_ready(now)) { expires_ += delta; return {}; }
+        // A ready non-echo reply preempts a non-holding silent player echo immediately so text-only replies never stall.
+        if (active_ && active_->silent_player_echo && !active_->echo_holds_reply &&
+            !pending_.empty() && !pending_.front()->silent_player_echo && pending_.front()->scene_ready(now)) {
+            active_->mark_delivery(DialogueDelivery::text_complete);
+            active_.reset();
+        }
         if (active_ && now >= expires_) {
             active_->mark_delivery(DialogueDelivery::text_complete);
             active_.reset();
@@ -305,11 +317,13 @@ public:
 private:
     // Keep optional silent mouth movement on the same timer as the active caption.
     // A silent player echo with speak_player_lines off keeps a short 2-second timer and does not hold replies.
+    // With echo_holds_reply on, align the lower clamp to 2000ms to match LineTiming::readingTime().
     [[nodiscard]] std::chrono::milliseconds reading_duration() const noexcept {
         if (active_->silent_player_echo && !active_->echo_holds_reply) {
             return std::chrono::milliseconds{2000};
         }
-        return std::chrono::milliseconds{std::clamp<std::size_t>(1500 + active_->text.size() * 55, 3000, 30000)};
+        const std::size_t min_ms = active_->echo_holds_reply ? 2000U : 3000U;
+        return std::chrono::milliseconds{std::clamp<std::size_t>(1500 + active_->text.size() * 55, min_ms, 30000)};
     }
 
     // A late player fallback must precede any text already waiting for that same player.

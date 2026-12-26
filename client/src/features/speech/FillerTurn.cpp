@@ -76,7 +76,7 @@ std::shared_ptr<FillerTurn> FillerTurn::prepare(std::string_view argWire, std::s
         const auto* payload = event.find("payload");
         const auto* caps = event.find("capabilities");
         const bool is_text = matches(event, "type", "input_text");
-        const bool is_voice = matches(event, "type", "input_voice");
+        const bool is_voice = matches(event, "type", "input_audio");
         if (!payload || !caps || (!is_text && !is_voice) || !matches(event, "protocol_version", std::uint64_t{2}) ||
             !matches(event, "session_id", std::string{argSession}) || !matches(event, "request_id", std::string{argRequest}) ||
             !matches(event, "turn_id", std::string{argTurn}) || !matches(event, "generation", std::uint64_t{argParent.generation().value()}) ||
@@ -119,11 +119,11 @@ HttpRequest FillerTurn::request() const {
         .accept="application/octet-stream", .maximum_response_bytes=32144, .binding={}, .response_chunk={}};
 }
 
-// Give the primary reply two seconds before spending the only pull attempt.
+// Pull filler at 1200ms so the WAV is pre-decoded and ready when the 2000-3000ms playback due mark arrives.
 bool FillerTurn::waitForPull() {
     using namespace std::chrono_literals;
     if (attempted.exchange(true)) return false;
-    while (!stopped() && Clock::now() < submitted + 2s) std::this_thread::sleep_for(10ms);
+    while (!stopped() && Clock::now() < submitted + 1200ms) std::this_thread::sleep_for(10ms);
     return !stopped();
 }
 

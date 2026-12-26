@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -89,10 +90,10 @@ public:
         return connected() ? std::chrono::milliseconds{250} : std::chrono::milliseconds{100};
     }
 
-    // The same for a queued message: a live channel pushes `message_available`, so the loop only keeps a slow safety poll
-    // beside it; a dropped channel returns the loop to the short interval at once (the poll fallback).
+    // The same for a queued message: a live channel pushes `message_available`, so the loop keeps a tight 250 ms
+    // safety poll beside it; a dropped channel returns the loop to the short 100 ms interval at once (the poll fallback).
     [[nodiscard]] std::chrono::milliseconds message_poll_interval() const noexcept {
-        return connected() ? std::chrono::milliseconds{1'000} : std::chrono::milliseconds{100};
+        return connected() ? std::chrono::milliseconds{250} : std::chrono::milliseconds{100};
     }
 
 private:
@@ -251,9 +252,8 @@ public:
     }
 
     // Binds game RPC to this channel (capability rpc.game): after each welcome the channel sends `hello` with the session's token and
-    // then answers requests through the binding's handler on the channel thread. A handler returns within the request's deadline_ms
-    // (game reads wait on the game thread at most that long), so wake hints are delayed by one deadline at worst. A changed or removed binding drops a running
-    // connection, so the caller starts the channel again afterwards; with no binding the channel never sends anything.
+    // dispatches incoming RPC requests onto a dedicated bounded background worker so the WebSocket reader loop never stalls wake hints.
+    // A changed or removed binding drops a running connection, so the caller starts the channel again afterwards; with no binding the channel never sends anything.
     void set_rpc(std::optional<RpcBinding> binding) {
         std::unique_lock lock{mutex_};
         if (closed_ || (binding.has_value() == rpc_.has_value() && (!binding || *binding == *rpc_))) return;
@@ -275,15 +275,61 @@ public:
     }
 
 private:
+    static constexpr std::size_t maximum_pending_rpc = 16;
+
+    struct LiveConnection final {
+        std::shared_ptr<INotifyConnection> connection;
+        std::mutex send_mutex;
+        std::atomic_bool alive{true};
+
+        explicit LiveConnection(std::shared_ptr<INotifyConnection> conn) noexcept
+            : connection{std::move(conn)} {}
+
+        [[nodiscard]] bool send(std::string_view frame) {
+            if (!alive.load(std::memory_order_acquire) || !connection) return false;
+            std::scoped_lock lock{send_mutex};
+            if (!alive.load(std::memory_order_acquire)) return false;
+            return connection->send(frame);
+        }
+
+        void close() noexcept {
+            alive.store(false, std::memory_order_release);
+            if (connection) connection->abort();
+        }
+    };
+
+    struct RpcJob final {
+        std::shared_ptr<LiveConnection> live;
+        RpcBinding binding;
+        RpcRequest request;
+    };
+
     void stop_locked(std::unique_lock<std::mutex>& lock) {
         stopping_ = true;
-        if (connection_) connection_->abort();
+        if (connection_) connection_->close();
         wake_.notify_all();
         if (thread_.joinable()) {
             auto thread = std::move(thread_);
             lock.unlock();
             thread.join();
             lock.lock();
+        }
+        std::thread rpc_thread;
+        {
+            std::scoped_lock rpc_lock{rpc_mutex_};
+            rpc_stopping_ = true;
+            rpc_queue_.clear();
+            rpc_thread = std::move(rpc_thread_);
+        }
+        rpc_cv_.notify_all();
+        if (rpc_thread.joinable()) {
+            lock.unlock();
+            rpc_thread.join();
+            lock.lock();
+        }
+        {
+            std::scoped_lock rpc_lock{rpc_mutex_};
+            rpc_stopping_ = false;
         }
         signal_.set_connected(false);
     }
@@ -298,9 +344,38 @@ private:
         return rpc_;
     }
 
-    // One RPC frame from the server. False ends the connection (a send failed). A request before the hello_ack is ignored, and a
-    // method the table does not hold answers method_unavailable, so an unknown or unready request never reaches game state.
-    static bool handle_rpc_frame(INotifyConnection& connection, const RpcBinding& binding, std::string_view frame, bool& ready) {
+    void rpc_worker_loop() {
+        for (;;) {
+            RpcJob job;
+            {
+                std::unique_lock lock{rpc_mutex_};
+                rpc_cv_.wait(lock, [this] { return rpc_stopping_ || !rpc_queue_.empty(); });
+                if (rpc_stopping_) return;
+                job = std::move(rpc_queue_.front());
+                rpc_queue_.pop_front();
+            }
+            if (!job.live || !job.live->alive.load(std::memory_order_acquire)) continue;
+            RpcResult outcome = RpcResult::failure("method_unavailable");
+            if (job.binding.handler) {
+                try {
+                    outcome = job.binding.handler(
+                        job.request.method, job.request.params,
+                        std::chrono::milliseconds{job.request.deadline_ms});
+                } catch (...) {
+                    outcome = RpcResult::failure("failed");
+                }
+            }
+            if (!job.live->alive.load(std::memory_order_acquire)) continue;
+            if (!job.live->send(rpc_response_frame(job.request.id, outcome))) {
+                job.live->close();
+            }
+        }
+    }
+
+    // One RPC frame from the server. hello_ack sets ready immediately on the reader loop; RPC requests are
+    // queued onto the dedicated rpc_thread_ so game-thread waits never delay wake / message_available hints.
+    bool dispatch_rpc_frame(const std::shared_ptr<LiveConnection>& live, const RpcBinding& binding,
+                            std::string_view frame, bool& ready) {
         const auto parsed = parse_rpc_frame(frame);
         if (!parsed) return true;
         if (std::holds_alternative<RpcHelloAck>(*parsed)) {
@@ -309,15 +384,25 @@ private:
         }
         if (!ready) return true;
         const auto& request = std::get<RpcRequest>(*parsed);
-        RpcResult outcome = RpcResult::failure("method_unavailable");
-        if (binding.handler) {
-            try {
-                outcome = binding.handler(request.method, request.params, std::chrono::milliseconds{request.deadline_ms});
-            } catch (...) {
-                outcome = RpcResult::failure("failed");
+        bool accepted = false;
+        {
+            std::scoped_lock lock{rpc_mutex_};
+            if (!rpc_stopping_) {
+                if (!rpc_thread_.joinable()) {
+                    rpc_thread_ = std::thread{[this] { rpc_worker_loop(); }};
+                }
+                if (rpc_queue_.size() < maximum_pending_rpc) {
+                    rpc_queue_.push_back(RpcJob{live, binding, request});
+                    accepted = true;
+                }
             }
         }
-        return connection.send(rpc_response_frame(request.id, outcome));
+        if (accepted) {
+            rpc_cv_.notify_one();
+            return true;
+        }
+        // Bounded queue saturated: fail fast without blocking the WS reader loop.
+        return live->send(rpc_response_frame(request.id, RpcResult::failure("busy")));
     }
 
     void say(std::string_view message) const {
@@ -334,7 +419,7 @@ private:
         ReconnectBackoff backoff{timing_.initial_delay, timing_.maximum_delay};
         bool reported_unavailable = false;
         while (!stopping()) {
-            std::unique_ptr<INotifyConnection> connection;
+            std::shared_ptr<INotifyConnection> connection;
             try {
                 connection = transport_.connect(host, port);
             } catch (...) {
@@ -342,20 +427,21 @@ private:
             }
             bool welcomed = false;
             if (connection) {
+                auto live = std::make_shared<LiveConnection>(std::move(connection));
                 {
                     std::scoped_lock lock{mutex_};
                     if (stopping_) break;
-                    connection_ = connection.get();
+                    connection_ = live;
                 }
                 std::string frame;
                 const auto rpc = rpc_binding();
                 bool rpc_ready = false;
-                while (connection->receive(frame) == ReceiveResult::frame) {
+                while (live->connection->receive(frame) == ReceiveResult::frame) {
                     const auto parsed = parse_notify_frame(frame);
                     const auto hint = parsed ? std::optional{parsed->kind} : std::nullopt;
                     if (!hint) {
                         // Not a hint: with game RPC bound it may be the hello_ack or a request; anything else is ignored.
-                        if (rpc && welcomed && !handle_rpc_frame(*connection, *rpc, frame, rpc_ready)) break;
+                        if (rpc && welcomed && !dispatch_rpc_frame(live, *rpc, frame, rpc_ready)) break;
                         continue;
                     }
                     if (*hint == HintKind::welcome) {
@@ -364,7 +450,7 @@ private:
                             backoff.reset();
                             signal_.set_connected(true);
                             reported_unavailable = false;
-                            if (rpc && !connection->send(rpc_hello_frame(*rpc))) break;
+                            if (rpc && !live->send(rpc_hello_frame(*rpc))) break;
                         }
                         // Anything that happened while the channel was down is found by one extra look.
                         signal_.notify();
@@ -387,12 +473,12 @@ private:
                         signal_.notify();
                     }
                 }
+                live->close();
                 {
                     std::scoped_lock lock{mutex_};
-                    connection_ = nullptr;
+                    connection_.reset();
                 }
                 signal_.set_connected(false);
-                connection.reset();
                 if (welcomed && !stopping()) {
                     say("SYNTH: wake-up channel lost; polling continues.");
                     reported_unavailable = true;
@@ -414,12 +500,17 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     std::thread thread_;
-    INotifyConnection* connection_{};
+    std::shared_ptr<LiveConnection> connection_;
     std::string host_;
     std::uint16_t port_{};
     bool stopping_{};
     bool closed_{};
     std::optional<RpcBinding> rpc_;
+    std::mutex rpc_mutex_;
+    std::condition_variable rpc_cv_;
+    std::deque<RpcJob> rpc_queue_;
+    std::thread rpc_thread_;
+    bool rpc_stopping_{};
 };
 
 }  // namespace synth::transport

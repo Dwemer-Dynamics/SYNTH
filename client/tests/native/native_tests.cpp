@@ -32,6 +32,7 @@
 #include "core/runtime_identity.hpp"
 #include "core/save_context.hpp"
 #include "core/snapshot.hpp"
+#include "core/task_lanes.hpp"
 #include "core/world_event.hpp"
 #include "fallout/fake_fallout_runtime.hpp"
 #include "fallout/flat/flat_confirmation_view.hpp"
@@ -59,9 +60,12 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <exception>
+#include <future>
 #include <iostream>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -4029,6 +4033,364 @@ void test_p5_convo_portraits_and_guards() {
     }
 }
 
+void test_p6_client_dialogue_parity() {
+    using namespace synth;
+
+    // 1. Concurrent background HTTP call does not block dialogue turn (dialogue_turn_mutex_ split),
+    //    cancel() preserves already-accepted published_context_, and TaskLanes reserved current_turn worker.
+    {
+        struct ConcurrentTransport final : client::IHttpTransport {
+            std::promise<void> bg_entered;
+            std::promise<void> bg_release;
+            std::shared_future<void> bg_wait{bg_release.get_future().share()};
+            std::atomic_bool bg_signaled{false};
+            std::atomic_uint32_t dialogue_requests{0};
+
+            client::HttpResult send(const client::HttpRequest& request, const client::Cancelled&) override {
+                const auto parsed = json::parse(request.body);
+                const auto type = protocol_native::text(parsed, "type");
+                const auto req_id = protocol_native::text(parsed, "request_id");
+                const auto turn_id = protocol_native::text(parsed, "turn_id");
+                const auto gen = protocol_native::integer(parsed, "generation");
+                const auto seq = protocol_native::integer(parsed, "context_sequence");
+                const auto line = [&](std::string ltype, json::Value payload) {
+                    return json::write(json::Value{protocol_native::object({
+                        {"schema", "synth.response.line.v2"},
+                        {"protocol_version", std::uint64_t{2}},
+                        {"type", std::move(ltype)},
+                        {"line_id", req_id + ":" + type},
+                        {"request_id", req_id},
+                        {"turn_id", turn_id},
+                        {"generation", gen},
+                        {"game", "fo4"},
+                        {"runtime_variant", "flat"},
+                        {"context_sequence", seq},
+                        {"payload", std::move(payload)},
+                    })}) + "\n";
+                };
+                if (type == "control") {
+                    if (!bg_signaled.exchange(true)) bg_entered.set_value();
+                    bg_wait.wait();
+                } else if (type == "input_text") {
+                    dialogue_requests.fetch_add(1);
+                }
+                auto make_line = [&](std::string ltype, std::string lid, json::Value payload) {
+                    return json::write(json::Value{protocol_native::object({
+                        {"schema", "synth.response.line.v2"},
+                        {"protocol_version", std::uint64_t{2}},
+                        {"type", std::move(ltype)},
+                        {"line_id", std::move(lid)},
+                        {"request_id", req_id},
+                        {"turn_id", turn_id},
+                        {"generation", gen},
+                        {"game", "fo4"},
+                        {"runtime_variant", "flat"},
+                        {"context_sequence", seq},
+                        {"payload", std::move(payload)},
+                    })}) + "\n";
+                };
+                std::string body = make_line("response_start", "start",
+                    json::Value{protocol_native::object({{"server_version", "test"}})});
+                if (type == "init") {
+                    body += make_line("status", "st", json::Value{protocol_native::object({{"code", "init_accepted"}})});
+                } else if (type == "context") {
+                    body += make_line("status", "st", json::Value{protocol_native::object({{"code", "context_accepted"}})});
+                } else if (type == "control" || type == "cancel") {
+                    body += make_line("status", "st", json::Value{protocol_native::object({{"code", "ok"}})});
+                }
+                body += make_line("response_end", "end", json::Value{protocol_native::object({{"status", "complete"}})});
+                (void)line;
+                return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(body)}};
+            }
+            void cancel_all() noexcept override {}
+        } transport;
+
+        client::SynthClient client{transport, client::SessionOptions{
+            .runtime_session_id = "session:p6-lock",
+            .runtime_variant = "flat",
+            .client_version = "test",
+            .runtime_version = "1.11.240",
+            .capabilities = {"dialogue.text", "dialogue.turn_ownership", "dialogue.turn_cancel", "control.menu"},
+            .protocol_version = 2,
+        }};
+        CHECK(client.initialize(1, false).status == client::RequestStatus::complete);
+
+        auto bg_future = std::async(std::launch::async, [&] {
+            return client.control("mode", "STANDARD");
+        });
+        transport.bg_entered.get_future().wait();
+
+        // While background control() is blocked in HTTP I/O, dialogue context + send_text must complete immediately.
+        const protocol_native::Identity player{"0x00000014", "Fallout4.esm", "save:p6", "Player"};
+        const protocol_native::Identity piper{"0x00002F1F", "Fallout4.esm", "save:p6", "Piper"};
+        core::CancellationSource turn_src{RuntimeGeneration::initial()};
+        auto dialogue_future = std::async(std::launch::async, [&] {
+            const auto turn_lock = client.begin_context_turn();
+            const auto ctx = client.publish_context(0, "save:p6", player, piper, {}, {}, std::nullopt,
+                {}, {}, {}, {}, turn_src.token());
+            if (ctx.status != client::RequestStatus::complete) return ctx;
+            return client.send_text("hello piper", {}, ctx.context_binding);
+        });
+        CHECK(dialogue_future.wait_for(1000ms) == std::future_status::ready);
+        const auto turn_outcome = dialogue_future.get();
+        CHECK(turn_outcome.status == client::RequestStatus::complete);
+        CHECK(transport.dialogue_requests.load() == 1);
+
+        // Release blocked background HTTP call.
+        transport.bg_release.set_value();
+        CHECK(bg_future.get().status == client::RequestStatus::complete);
+
+        // cancel() on an already-accepted context request ID must NOT wipe published_context_.
+        const auto before_cancel = client.latest_context(RuntimeGeneration::initial());
+        CHECK(before_cancel != nullptr && before_cancel->sequence == 1);
+        CHECK(client.cancel(before_cancel->context_request_id, 1).status == client::RequestStatus::complete);
+        const auto after_cancel = client.latest_context(RuntimeGeneration::initial());
+        CHECK(after_cancel != nullptr && after_cancel->sequence == 1 &&
+              after_cancel->context_request_id == before_cancel->context_request_id);
+
+        // TaskLanes reserved current_turn worker must never be starved by 2 blocked background tasks.
+        tasks::TaskLanes lanes({tasks::LaneConfig{"network", 8, 2, 3}}, 3,
+                               [] { return tasks::TaskLanes::Clock::now(); }, 1);
+        core::CancellationSource lane_src{RuntimeGeneration::initial()};
+        std::atomic_int bg_running{0};
+        std::promise<void> both_bg_entered;
+        std::promise<void> release_bg;
+        auto release_bg_future = release_bg.get_future().share();
+        for (int i = 0; i < 2; ++i) {
+            CHECK(lanes.try_submit("network", tasks::TaskClass::background,
+                tasks::TaskLanes::Clock::now() + 5s, lane_src.token(),
+                [&](const core::CancellationToken&) {
+                    if (bg_running.fetch_add(1) + 1 == 2) both_bg_entered.set_value();
+                    release_bg_future.wait();
+                }) == tasks::SubmitResult::accepted);
+        }
+        both_bg_entered.get_future().wait();
+        std::promise<void> turn_ran;
+        auto turn_ran_future = turn_ran.get_future();
+        CHECK(lanes.try_submit("network", tasks::TaskClass::current_turn,
+            tasks::TaskLanes::Clock::now() + 5s, lane_src.token(),
+            [&](const core::CancellationToken&) { turn_ran.set_value(); }) == tasks::SubmitResult::accepted);
+        CHECK(turn_ran_future.wait_for(500ms) == std::future_status::ready);
+        release_bg.set_value();
+        lanes.shutdown(tasks::ShutdownMode::drain);
+    }
+
+    // 2. Immediate CancellationToken wakeup hook without 25ms poll stall.
+    {
+        const auto gen = RuntimeGeneration::initial();
+        core::CancellationSource session_src{gen};
+        core::CancellationSource turn_src{session_src.token()};
+
+        std::mutex m;
+        std::condition_variable cv;
+        bool woken = false;
+        auto reg = turn_src.token().on_cancel([&] {
+            {
+                std::scoped_lock lock{m};
+                woken = true;
+            }
+            cv.notify_all();
+        });
+
+        std::promise<void> waiter_ready;
+        auto waiter = std::async(std::launch::async, [&] {
+            std::unique_lock lock{m};
+            waiter_ready.set_value();
+            return cv.wait_for(lock, 5s, [&] { return woken; });
+        });
+        waiter_ready.get_future().wait();
+        const auto t0 = std::chrono::steady_clock::now();
+        turn_src.cancel();
+        CHECK(waiter.get());
+        const auto elapsed = std::chrono::steady_clock::now() - t0;
+        CHECK(elapsed < 20ms);
+
+        // RAII unregistration prevents firing on later cancel.
+        core::CancellationSource second_src{gen};
+        bool fired_after_reset = false;
+        {
+            auto scoped = second_src.token().on_cancel([&] { fired_after_reset = true; });
+        }
+        second_src.cancel();
+        CHECK(!fired_after_reset);
+    }
+
+    // 3. NotifyChannel rpc.game dispatch does not block message_available wake frames.
+    {
+        struct FakeNotifyConn final : transport::INotifyConnection {
+            void push(std::string frame) {
+                {
+                    std::scoped_lock lock{m};
+                    frames.push_back(std::move(frame));
+                }
+                cv.notify_all();
+            }
+            transport::ReceiveResult receive(std::string& frame) override {
+                std::unique_lock lock{m};
+                cv.wait(lock, [&] { return !frames.empty() || aborted; });
+                if (aborted) return transport::ReceiveResult::failed;
+                frame = std::move(frames.front());
+                frames.pop_front();
+                return transport::ReceiveResult::frame;
+            }
+            bool send(std::string_view frame) override {
+                {
+                    std::scoped_lock lock{m};
+                    sent.emplace_back(frame);
+                }
+                sent_cv.notify_all();
+                return true;
+            }
+            bool wait_sent_count(std::size_t count, std::chrono::milliseconds timeout) {
+                std::unique_lock lock{m};
+                return sent_cv.wait_for(lock, timeout, [&] { return sent.size() >= count; });
+            }
+            void abort() noexcept override {
+                {
+                    std::scoped_lock lock{m};
+                    aborted = true;
+                }
+                cv.notify_all();
+            }
+            std::mutex m;
+            std::condition_variable cv;
+            std::condition_variable sent_cv;
+            std::deque<std::string> frames;
+            std::vector<std::string> sent;
+            bool aborted{};
+        };
+        struct ForwardingConn final : transport::INotifyConnection {
+            explicit ForwardingConn(std::shared_ptr<FakeNotifyConn> t) : target{std::move(t)} {}
+            transport::ReceiveResult receive(std::string& f) override { return target->receive(f); }
+            bool send(std::string_view f) override { return target->send(f); }
+            void abort() noexcept override { target->abort(); }
+            std::shared_ptr<FakeNotifyConn> target;
+        };
+        struct FakeNotifyTransport final : transport::INotifyTransport {
+            std::shared_ptr<FakeNotifyConn> conn;
+            bool served{};
+            std::unique_ptr<transport::INotifyConnection> connect(std::string_view, std::uint16_t) override {
+                if (served || !conn) return nullptr;
+                served = true;
+                return std::make_unique<ForwardingConn>(conn);
+            }
+        } notify_transport;
+        auto conn = std::make_shared<FakeNotifyConn>();
+        notify_transport.conn = conn;
+
+        transport::WakeSignal signal;
+        CHECK(signal.message_poll_interval() == 100ms);
+        transport::NotifyChannel channel{notify_transport, signal};
+
+        std::promise<void> rpc_entered;
+        std::promise<void> rpc_release;
+        auto rpc_release_future = rpc_release.get_future().share();
+        channel.set_rpc(transport::RpcBinding{
+            .session_id = "session:p6-rpc",
+            .token = std::string(64, 'a'),
+            .handler = [&](std::string_view, const json::Value&, std::chrono::milliseconds) {
+                rpc_entered.set_value();
+                rpc_release_future.wait();
+                return transport::RpcResult::success(json::Value{json::Value::Object{{"ok", true}}});
+            },
+        });
+        channel.start("127.0.0.1", 8111);
+
+        const auto before_welcome = signal.epoch();
+        conn->push(R"({"schema":"synth.notify.hint.v1","type":"welcome"})");
+        CHECK(signal.wait_until(transport::WakeSignal::Clock::now() + 1s, before_welcome));
+        CHECK(signal.connected());
+        CHECK(signal.message_poll_interval() == 250ms);
+        CHECK(conn->wait_sent_count(1, 1000ms)); // hello frame
+
+        conn->push(R"({"schema":"synth.rpc.v1","type":"hello_ack"})");
+        conn->push(R"({"schema":"synth.rpc.v1","type":"request","id":1,"method":"ping","params":{},"deadline_ms":5000})");
+        rpc_entered.get_future().wait();
+
+        // While rpc.game handler is blocked, a message_available frame MUST wake signal immediately!
+        const auto before_msg = signal.epoch();
+        const auto wake_t0 = std::chrono::steady_clock::now();
+        conn->push(R"({"schema":"synth.notify.hint.v1","type":"message_available","message_id":42})");
+        CHECK(signal.wait_until(transport::WakeSignal::Clock::now() + 500ms, before_msg));
+        CHECK(std::chrono::steady_clock::now() - wake_t0 < 200ms);
+
+        // Unblock RPC and verify response is sent + clean shutdown.
+        rpc_release.set_value();
+        CHECK(conn->wait_sent_count(2, 1000ms));
+        channel.shutdown();
+    }
+
+    // 4. DialogueCaptions retires silent_player_echo on voiced NPC playback (unblocking captions_idle() / Rechat)
+    //    and uses 2000ms lower clamp for echo_holds_reply.
+    {
+        presentation::DialogueCaptions captions;
+        const auto gen = RuntimeGeneration::initial();
+        core::CancellationSource cancel{gen};
+        const auto t0 = presentation::DialogueCaptions::Clock::now();
+
+        auto echo = std::make_shared<presentation::DialogueCaption>();
+        echo->generation = gen.value();
+        echo->cancellation = cancel.token();
+        echo->speaker = "RANGROO";
+        echo->text = "neat";
+        echo->silent_player_echo = true;
+        echo->echo_holds_reply = false;
+        captions.enqueue(echo);
+        CHECK(captions.frame(gen.value(), {}, false, t0) == echo);
+        CHECK(!captions.idle());
+
+        // Voiced NPC reply starts at +200ms: echo must retire immediately, unblocking captions.idle()!
+        auto npc = std::make_shared<presentation::DialogueCaption>();
+        npc->generation = gen.value();
+        npc->cancellation = cancel.token();
+        npc->speaker = "Piper";
+        npc->text = "Right back at you, Blue.";
+        CHECK(captions.frame(gen.value(), npc, false, t0 + 200ms) == npc);
+        CHECK(echo->delivered());
+        CHECK(captions.idle());
+
+        // When NPC finishes at +600ms, echo must NOT re-flash as a ghost caption!
+        CHECK(!captions.frame(gen.value(), {}, false, t0 + 600ms));
+        CHECK(captions.idle());
+
+        // echo_holds_reply short line ("hi") uses 2000ms floor (matching LineTiming::readingTime), NOT 3000ms.
+        auto held_echo = std::make_shared<presentation::DialogueCaption>();
+        held_echo->generation = gen.value();
+        held_echo->cancellation = cancel.token();
+        held_echo->speaker = "RANGROO";
+        held_echo->text = "hi";
+        held_echo->silent_player_echo = true;
+        held_echo->echo_holds_reply = true;
+        captions.enqueue(held_echo);
+        const auto t1 = t0 + 1000ms;
+        CHECK(captions.frame(gen.value(), {}, false, t1) == held_echo);
+        CHECK(captions.frame(gen.value(), {}, false, t1 + 1900ms) == held_echo);
+        CHECK(!captions.frame(gen.value(), {}, false, t1 + 2050ms));
+        CHECK(held_echo->delivered());
+    }
+
+    // 5. FillerTurn::prepare accepts "input_audio" (voice turns) as well as "input_text", and rejects "input_voice".
+    {
+        const auto gen = RuntimeGeneration::initial();
+        core::CancellationSource turn_src{gen};
+        const auto make_wire = [&](std::string_view type) {
+            return std::string{R"({"type":")"} + std::string{type} +
+                R"(","protocol_version":2,"session_id":"sess:p6","request_id":"req:1","turn_id":"turn:1","generation":)" +
+                std::to_string(gen.value()) +
+                R"(,"context_sequence":1,"capabilities":["dialogue.native_turn","dialogue.turn_ownership","dialogue.filler.v1"],"payload":{"intent":"conversation","control":{"mode":"STANDARD","audience":"normal"}}})";
+        };
+        const auto text_filler = client::FillerTurn::prepare(
+            make_wire("input_text"), "sess:p6", "req:1", "turn:1", 1, turn_src.token());
+        CHECK(text_filler != nullptr);
+        const auto audio_filler = client::FillerTurn::prepare(
+            make_wire("input_audio"), "sess:p6", "req:1", "turn:1", 1, turn_src.token());
+        CHECK(audio_filler != nullptr);
+        const auto dead_voice_filler = client::FillerTurn::prepare(
+            make_wire("input_voice"), "sess:p6", "req:1", "turn:1", 1, turn_src.token());
+        CHECK(dead_voice_filler == nullptr);
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -4059,6 +4421,7 @@ int main() {
         test_fo12_power_armor_detail_and_player_stats();
         test_p5_saves_popups_rollback_uuid_and_confirmation();
         test_p5_convo_portraits_and_guards();
+        test_p6_client_dialogue_parity();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

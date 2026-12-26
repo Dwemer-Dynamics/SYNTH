@@ -913,7 +913,8 @@ public:
                                          const runtime::SocialTaskDescriptor* social_pair = nullptr,
                                          const DialogueObservationDelivery::Prepared& observed_dialogue = {},
                                          const ReadingEventDelivery::Prepared& reading = {},
-                                         const WorldEventDelivery::Prepared& world_events = {}) {
+                                         const WorldEventDelivery::Prepared& world_events = {},
+                                         bool allow_reuse = false) {
         const auto& snapshot = *owned_snapshot;
         // World events own their scene and share the publication with nothing else.
         if (world_events && (world_events->scene != owned_snapshot || target || quest_events || player_event || actor_events ||
@@ -1248,6 +1249,22 @@ public:
             // A radstorm under way rides only after the server's radstorm_events grant.
             world->radstorm = captured->radstorm && client_.radstorm_events_ready();
         }
+        const bool reusable_shape = !quest_events && !player_event && !actor_events && !social_pair &&
+            !observed_dialogue && !reading && !world_events && !arrival;
+        std::string reuse_fingerprint;
+        if (reusable_shape) {
+            reuse_fingerprint = compute_context_fingerprint(
+                snapshot.player().playthrough_id(), checkpoint_.binding().loaded_context.has_value(),
+                controls, target, audience, actor_states, world, active_quests, nearby_items,
+                points_of_interest, ways_out, settlements, merchant_stock, power_armor_detail, player_stats);
+        }
+        if (allow_reuse && reusable_shape && !cancellation.is_cancelled() &&
+            !terminal_.load(std::memory_order_acquire)) {
+            if (auto reused = try_reuse_context(snapshot, checkpoint_revision, reuse_fingerprint, cancellation,
+                                                published_audience, audience)) {
+                return *reused;
+            }
+        }
         auto outcome = client_.publish_context(0, snapshot.player().playthrough_id(),
                                        identity(snapshot.player()),
                                        target,
@@ -1291,6 +1308,19 @@ public:
                 acknowledged_world_frame_ = snapshot.frame();
                 acknowledged_world_generation_ = snapshot.generation().value();
                 world_context_failure_reported_.store(false, std::memory_order_release);
+                if (reusable_shape && client_.context_accepted(outcome) && outcome.context_binding.sequence != 0 &&
+                    !outcome.context_binding.context_request_id.empty()) {
+                    reusable_context_ = ReusableContext{
+                        snapshot.generation().value(),
+                        outcome.context_binding.sequence,
+                        checkpoint_revision,
+                        snapshot.player().playthrough_id(),
+                        outcome.context_binding.context_request_id,
+                        std::move(reuse_fingerprint),
+                        core::SnapshotClock::now()};
+                } else if (!reusable_shape) {
+                    reusable_context_.reset();
+                }
             }
         }
         // Only an exact context_accepted saves the cutoff and covers the revision read before sending.
@@ -1539,6 +1569,191 @@ private:
     struct QuestNotices { bool started{}; std::uint64_t generation{}; std::string playthrough; std::vector<std::string> seen; };
     std::mutex quest_notices_mutex_;
     QuestNotices quest_notices_;
+    [[nodiscard]] std::optional<RequestOutcome> try_reuse_context(
+        const core::RuntimeSnapshot& snapshot, std::uint64_t checkpoint_revision,
+        std::string_view reuse_fingerprint, const core::CancellationToken& cancellation,
+        std::vector<protocol_native::Identity>* published_audience,
+        std::vector<protocol_native::Identity>& audience) {
+        std::optional<ReusableContext> matched;
+        const auto now = core::SnapshotClock::now();
+        {
+            std::scoped_lock lock{world_context_mutex_};
+            if (reusable_context_ &&
+                reusable_context_->generation == snapshot.generation().value() &&
+                reusable_context_->playthrough_id == snapshot.player().playthrough_id() &&
+                reusable_context_->checkpoint_revision == checkpoint_revision &&
+                reusable_context_->fingerprint == reuse_fingerprint &&
+                now >= reusable_context_->accepted_at &&
+                now - reusable_context_->accepted_at <= std::chrono::milliseconds{5000}) {
+                matched = reusable_context_;
+            }
+        }
+        if (!matched) return std::nullopt;
+        const auto latest = client_.latest_context(snapshot.generation());
+        if (!latest || latest->sequence != matched->sequence ||
+            latest->context_request_id != matched->context_request_id || !save_writer_current()) {
+            return std::nullopt;
+        }
+        if (published_audience) *published_audience = std::move(audience);
+        RequestOutcome reused;
+        reused.status = RequestStatus::complete;
+        reused.request_id = matched->context_request_id;
+        reused.http_status = 200;
+        // Empty turn_id so the consuming send_text/send_audio allocates a fresh unique turn_id
+        // while retaining the exact accepted Protocol v2 context_sequence.
+        reused.context_binding = ContextBinding{
+            matched->generation, matched->sequence, cancellation, {}, matched->context_request_id,
+            [this, cancellation] { invalidate_response_(cancellation); }};
+        return reused;
+    }
+
+    struct ReusableContext final {
+        std::uint64_t generation{};
+        std::uint64_t sequence{};
+        std::uint64_t checkpoint_revision{};
+        std::string playthrough_id;
+        std::string context_request_id;
+        std::string fingerprint;
+        core::SnapshotClock::time_point accepted_at{};
+    };
+
+    [[nodiscard]] static std::string compute_context_fingerprint(
+        std::string_view playthrough_id, bool loaded_context,
+        const protocol_native::ControlSelection& controls,
+        const std::optional<protocol_native::Identity>& target,
+        const std::vector<protocol_native::Identity>& audience,
+        const std::vector<protocol_native::ActorState>& actor_states,
+        const std::optional<protocol_native::WorldState>& world,
+        const std::vector<protocol_native::QuestState>& active_quests,
+        const std::vector<protocol_native::NearbyItemState>& nearby_items,
+        const std::vector<protocol_native::PointOfInterestState>& points_of_interest,
+        const std::vector<protocol_native::WayOut>& ways_out,
+        const std::optional<protocol_native::Settlements>& settlements,
+        const std::optional<protocol_native::MerchantStock>& merchant_stock,
+        const std::optional<protocol_native::PowerArmorDetail>& power_armor_detail,
+        const std::optional<protocol_native::PlayerStats>& player_stats) {
+        std::string buf;
+        buf.reserve(2048);
+        const auto add_str = [&](std::string_view s) {
+            buf.append(s);
+            buf.push_back('\x1f');
+        };
+        const auto add_u64 = [&](std::uint64_t v) {
+            buf.append(std::to_string(v));
+            buf.push_back('\x1f');
+        };
+        const auto add_i64 = [&](std::int64_t v) {
+            buf.append(std::to_string(v));
+            buf.push_back('\x1f');
+        };
+        const auto add_id = [&](const protocol_native::Identity& id) {
+            add_str(id.form_id);
+            add_str(id.origin_plugin);
+            add_str(id.playthrough_id);
+            add_str(id.display_name);
+        };
+        add_str(playthrough_id);
+        add_u64(loaded_context ? 1U : 0U);
+        add_str(controls.mode);
+        add_u64(static_cast<std::uint64_t>(controls.audience));
+        add_u64(controls.private_object ? 1U : 0U);
+        add_u64(controls.group_roster_selected ? 1U : 0U);
+        if (target) {
+            add_u64(1U);
+            add_id(*target);
+        } else {
+            add_u64(0U);
+        }
+        if (world) {
+            add_u64(1U);
+            add_str(world->location);
+            add_str(world->cell);
+            add_str(world->worldspace);
+            add_str(world->weather);
+            add_u64(world->interior ? 1U : 0U);
+            add_u64(world->radstorm ? 1U : 0U);
+            if (world->scene) {
+                add_u64(world->scene->cell_form_id);
+                add_u64(world->scene->worldspace_form_id);
+                add_str(world->scene->cell_origin_plugin);
+                add_str(world->scene->worldspace_origin_plugin);
+            }
+            add_u64(world->player_standing.size());
+        } else {
+            add_u64(0U);
+        }
+        add_u64(audience.size());
+        for (const auto& member : audience) add_id(member);
+        add_u64(actor_states.size());
+        for (const auto& state : actor_states) {
+            add_id(state.actor);
+            add_str(state.base_form_id);
+            add_str(state.base_origin_plugin);
+            add_i64(static_cast<std::int64_t>(state.x / 64.0));
+            add_i64(static_cast<std::int64_t>(state.y / 64.0));
+            add_i64(static_cast<std::int64_t>(state.z / 64.0));
+            add_u64(state.alive ? 1U : 0U);
+            add_u64(state.disabled ? 1U : 0U);
+            add_u64(state.in_combat ? 1U : 0U);
+            add_u64(state.hostile_to_player ? 1U : 0U);
+            add_u64(state.sneaking ? 1U : 0U);
+            add_i64(static_cast<std::int64_t>(state.health_percent));
+            add_u64(state.weapon_drawn ? 1U : 0U);
+            add_u64(state.in_power_armor ? 1U : 0U);
+            add_u64(state.talking_to_player ? 1U : 0U);
+            add_str(state.posture);
+            add_str(state.life_state);
+            add_u64(state.conversation_held ? 1U : 0U);
+            add_u64(state.wait_held.has_value() ? (*state.wait_held ? 2U : 1U) : 0U);
+            add_str(state.current_package.form_id);
+            add_str(state.current_package.origin_plugin);
+            add_str(state.inventory_observation);
+            add_u64(state.inventory.size());
+            for (const auto& item : state.inventory) {
+                add_str(item.form_id);
+                add_str(item.origin_plugin);
+                add_i64(item.count);
+                add_u64(item.equipped ? 1U : 0U);
+                add_u64(item.mod_form_ids.size());
+                for (const auto& mod : item.mod_form_ids) add_str(mod);
+            }
+            if (state.combat_target && state.combat_target->actor) {
+                add_id(*state.combat_target->actor);
+            }
+        }
+        add_u64(active_quests.size());
+        for (const auto& quest : active_quests) {
+            add_str(quest.form_id);
+            add_str(quest.origin_plugin);
+            add_u64(quest.current_stage);
+            add_u64(quest.active_objectives);
+            add_u64(quest.tracked.has_value() ? (*quest.tracked ? 2U : 1U) : 0U);
+            add_u64(quest.objectives.size());
+        }
+        add_u64(nearby_items.size());
+        for (const auto& item : nearby_items) {
+            add_str(item.reference_id);
+            add_i64(item.count);
+            add_u64(item.held ? 1U : 0U);
+            add_u64(item.looking_at ? 1U : 0U);
+        }
+        add_u64(points_of_interest.size());
+        for (const auto& poi : points_of_interest) {
+            add_str(poi.reference_id);
+            add_u64(poi.locked ? 1U : 0U);
+            add_u64(poi.looking_at ? 1U : 0U);
+        }
+        add_u64(ways_out.size());
+        for (const auto& way : ways_out) add_str(way.name);
+        add_u64(settlements ? settlements->owned.size() + (settlements->current ? 1000U : 0U) : 0U);
+        add_u64(merchant_stock ? merchant_stock->caps + merchant_stock->items.size() * 1000000U : 0U);
+        add_u64(power_armor_detail ? static_cast<std::uint64_t>(power_armor_detail->equipped_pieces) +
+            power_armor_detail->broken_pieces.size() * 16U + power_armor_detail->damaged_pieces.size() * 256U : 0U);
+        add_u64(player_stats ? player_stats->counters.size() : 0U);
+        const auto* raw = reinterpret_cast<const std::byte*>(buf.data());
+        return media_fetch::sha256_hex(media_fetch::Bytes{raw, raw + buf.size()});
+    }
+
     std::mutex world_context_mutex_;
     std::optional<context::WorldObservation> acknowledged_world_context_;
     std::optional<context::QuestObservation> acknowledged_quest_context_;
@@ -1546,6 +1761,7 @@ private:
     std::string acknowledged_quest_player_;
     std::uint64_t acknowledged_world_frame_{};
     std::uint64_t acknowledged_world_generation_{};
+    std::optional<ReusableContext> reusable_context_;
     mutable std::mutex whisper_contexts_mutex_;
     std::vector<WhisperContextEntry> whisper_contexts_;
     mutable std::mutex public_object_npcs_mutex_;
