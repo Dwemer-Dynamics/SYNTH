@@ -53,10 +53,5 @@ A recipe is a named list of 1 to 5 steps an NPC may accept through the Interact 
   changes, and the ones that may be offered now. A row in `core_interact_composition` holds only what the owner changed.
 - `InteractCompositionEditor`: the reads and writes behind `/api/v1/edit/interact-compositions`. Every write names the
   revision it was made from; an older one is refused with the current recipe.
-- `InteractEffects`: the 35 Fallout 4-applicable effects ported from CHIM 4 across restorative/survival (`heal`,
-  `restore_limbs`, `restore_ap`, `cure_rads`, `add_rads`, `neutralize_poison`, `extinguish`), damage/elemental/combat
-  (`injure`, `poison`, `burning`, `shock`, `frost`, `drain_ap`, `absorb_health`, `absorb_ap`, `stagger`, `knockdown`,
-  `paralysis`, `release_paralysis`, `kill`), buffs/debuffs (`slow`, `haste`, `fortify_armor`, `weaken_armor`,
-  `fortify_weapon`, `weaken_weapon`), AI/behavioral/social (`calm`, `fear`, `frenzy`), and equipment/physical (`disarm`,
-  `unequip`, `push`, `rotate`, `move`, `observe`). Skyrim-only magic and undead effects (`soul_trap`, `reanimate`,
-  `banish`, `turn_undead`, `ethereal`, `*_magicka`, `cast_selected_magic`, `magic`, `dispel`) are intentionally omitted.
+- `InteractEffects`: the three Fallout 4 restorative recipe effects (`heal`, `restore_limbs`, `cure_rads`), 1 to 100
+  each. Non-restorative effects require the InteractPlanner and InteractRuns subsystem (tracked in follow-up C-14).

@@ -15,6 +15,15 @@ class RuntimeContextDao
     use UsesEntityManager;
     use FailSoftQueries;
 
+    /**
+     * Fallout 4 transferable item RE::ENUM_FORM_ID values (CommonLibF4 ENUM_FORM_ID.h):
+     * ARMO=29 (0x1D), BOOK=30 (0x1E), MISC=35 (0x23), WEAP=43 (0x2B), AMMO=44 (0x2C), KEYM=47 (0x2F), ALCH=48 (0x30).
+     * Mirrors client/src/fallout/commonlib_actions.hpp transfer allowlist.
+     *
+     * @var list<string>
+     */
+    public const INTERACT_TRANSFER_FORM_TYPES = ['29', '30', '35', '43', '44', '47', '48'];
+
     /** Refuse recovery while the native save owns this session, even after its HTTP caller has gone. */
     public function withGlobalsRead(string $session, bool $negotiate, \Closure $work): array
     {
@@ -253,7 +262,7 @@ class RuntimeContextDao
                  AND EXISTS (SELECT 1 FROM jsonb_array_elements(c.context_payload->'actor_states') s
                      CROSS JOIN LATERAL jsonb_array_elements(s->'inventory') i
                      WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'
-                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','43','44','48')
+                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','30','35','43','44','47','48')
                          AND i->>'form_id' ~ '^0x(?!FF|00000000|0000000F)[A-F0-9]{8}$')
                 SQL;
             if ($request['type'] === 'interact.give.v1') {
@@ -275,7 +284,7 @@ class RuntimeContextDao
                 // The native unique ID stays local authority. Require one matching unequipped published base.
                 $recipient .= <<<'SQL'
                      AND (SELECT count(*) = 1 AND bool_and(lower(i->>'origin_plugin') = lower(?) AND i->>'count' = ?
-                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','43','44','48'))
+                         AND i->>'equipped' = 'false' AND i->>'form_type' IN ('29','30','35','43','44','47','48'))
                          FROM jsonb_array_elements(c.context_payload->'actor_states') s
                          CROSS JOIN LATERAL jsonb_array_elements(s->'inventory') i
                          WHERE s->'actor' = c.context_payload->'player' AND s->>'inventory_observation' = 'complete'
