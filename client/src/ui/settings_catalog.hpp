@@ -370,7 +370,7 @@ inline constexpr Setting auto_activate_page[] = {
     {"Include creatures in auto-activation", "Allow creatures as well as humanoid NPCs to be auto activated.",
      "AutoActivate", "AutoAddCreatures", SettingKind::toggle},
     {"Children",
-     "How child NPCs are activated. Manual (default) skips auto-activation but allows manual activation; Off skips them completely.",
+     "How child NPCs are activated. Manual (default) and Off skip automatic activation while still allowing the manual Activate NPC key.",
      "AutoActivate", "ChildrenMode", SettingKind::choice, 0, 2, 1, child_activation_modes},
 };
 
@@ -596,20 +596,20 @@ struct ExtendedSetting final {
     std::span<const char* const> options{};
 };
 
-inline constexpr std::array<ExtendedSetting, 22> extended_settings{{
+inline constexpr std::array<ExtendedSetting, 20> extended_settings{{
     // Granular Fallout 4 NPC Activation categories (0 = Auto, 1 = Manual, 2 = Off)
     {"Humanoids", "How human settlers, residents, and travellers join SYNTH.",
      "AutoActivate", "Humanoids", SettingKind::choice, 0.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
     {"Followers & Companions", "How active followers and companions join SYNTH.",
      "AutoActivate", "Followers", SettingKind::choice, 0.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
     {"Ghouls", "How non-feral ghouls join SYNTH.",
-     "AutoActivate", "Ghouls", SettingKind::choice, 1.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+     "AutoActivate", "Ghouls", SettingKind::choice, 0.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
     {"Synths", "How synthetic NPCs join SYNTH.",
-     "AutoActivate", "Synths", SettingKind::choice, 1.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+     "AutoActivate", "Synths", SettingKind::choice, 0.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
     {"Super Mutants", "How super mutants join SYNTH.",
-     "AutoActivate", "SuperMutants", SettingKind::choice, 1.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
-    {"Robots", "How robots (Mr. Handy, Protectrons, Assaultrons, Synths) join SYNTH.",
-     "AutoActivate", "Robots", SettingKind::choice, 1.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+     "AutoActivate", "SuperMutants", SettingKind::choice, 0.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
+    {"Robots", "How robots (Mr. Handy, Protectrons, Assaultrons) join SYNTH.",
+     "AutoActivate", "Robots", SettingKind::choice, 2.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
     {"Creatures", "How wasteland creatures and animals join SYNTH.",
      "AutoActivate", "CreaturesMode", SettingKind::choice, 2.0, 0.0, 2.0, 1.0, detail::actor_activation_modes},
     {"Guards", "Off skips settlement and city guards even when their category is Auto.",
@@ -621,26 +621,22 @@ inline constexpr std::array<ExtendedSetting, 22> extended_settings{{
      "Perception", "Enabled", SettingKind::toggle, 1.0, 0.0, 1.0, 1.0},
     // Seat behavior
     {"Seat Search Range", "How far an NPC searches for a nearby chair or bench.",
-     "Seat", "SearchRadius", SettingKind::integer, 1400.0, 100.0, 8100.0, 100.0},
+     "Seat", "SearchRadius", SettingKind::integer, 1500.0, 100.0, 8100.0, 100.0},
     {"Seat Max Height Difference", "Maximum vertical distance when choosing a seat on another floor.",
-     "Seat", "MaxHeightDelta", SettingKind::integer, 200.0, 50.0, 1000.0, 50.0},
+     "Seat", "MaxHeightDelta", SettingKind::integer, 256.0, 50.0, 1000.0, 50.0},
     {"Seat Duration", "How many game hours a seated NPC remains seated.",
-     "Seat", "DurationGameHours", SettingKind::decimal, 2.0, 0.5, 72.0, 0.5},
+     "Seat", "DurationGameHours", SettingKind::decimal, 6.0, 0.5, 72.0, 0.5},
     {"Allow Owned Seats", "Allow NPCs to use furniture owned by another actor or faction.",
-     "Seat", "AllowOwned", SettingKind::toggle, 0.0, 0.0, 1.0, 1.0},
-    {"Ground Sit Fallback", "Sit on the ground if no suitable seat is found nearby.",
-     "Seat", "GroundFallback", SettingKind::toggle, 1.0, 0.0, 1.0, 1.0},
+     "Seat", "AllowOwned", SettingKind::toggle, 1.0, 0.0, 1.0, 1.0},
     // PipVision Gestures
     {"PipVision Gestures", "Tap: remember this view. Double-tap: capture NPC portrait. Hold: nearby NPC comments.",
      "PipVision", "Gestures", SettingKind::toggle, 1.0, 0.0, 1.0, 1.0},
     // Max Recording Time
     {"Max Recording Time", "Maximum duration of a Push-To-Talk recording in seconds; longer clips are discarded.",
-     "Voice", "MaxRecordingSeconds", SettingKind::decimal, 10.0, 1.0, 15.0, 0.5},
+     "Voice", "MaxRecordingSeconds", SettingKind::decimal, 15.0, 1.0, 15.0, 0.5},
     // Extended Hotkeys
     {"Recent Context", "Show or hide the Recent Context viewer while playing.",
      "Hotkeys", "RecentContext", SettingKind::keybind, 0.0, 0.0, 255.0, 1.0},
-    {"Interact", "Open Interact on the targeted NPC or object.",
-     "Hotkeys", "Interact", SettingKind::keybind, 0.0, 0.0, 255.0, 1.0},
     {"Configure NPC", "Open the NPC Editor directly for the targeted NPC.",
      "Hotkeys", "ConfigureNpc", SettingKind::keybind, 0.0, 0.0, 255.0, 1.0},
     {"Release Orders", "Clear active SYNTH companion orders and Background Life tasks on your target.",

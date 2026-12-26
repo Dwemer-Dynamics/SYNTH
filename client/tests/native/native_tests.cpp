@@ -40,6 +40,7 @@
 #include "fallout/flat/flat_confirmation_view.hpp"
 #include "fallout/musician_performance.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
+#include "fallout/seat_order.hpp"
 #include "features/bgl/BglMerchantRestock.h"
 #include "features/bgl/BglPositions.h"
 #include "features/books/PhysicalDiaries.h"
@@ -54,7 +55,9 @@
 #include "net/notify_wake.hpp"
 #include "presentation/dialogue_presentation.hpp"
 #include "presentation/scene_admission.hpp"
+#include "targeting/targeting.hpp"
 #include "trade/confirmed_trade.hpp"
+#include "ui/hud_layout.hpp"
 #include "ui/prisma_settings.hpp"
 #include "ui/settings_catalog.hpp"
 #include "voice/voice_sample_resolver.hpp"
@@ -2862,26 +2865,26 @@ void test_p5_prisma_settings_extended_and_server_proxy() {
     const auto* extObj = initDoc.find("extended");
     CHECK(extObj != nullptr && extObj->is_object() && extObj->as_object().size() == extended_settings.size());
     CHECK(extObj->find("AutoActivate.Humanoids")->as_double() == 0.0);
-    CHECK(extObj->find("Seat.SearchRadius")->as_double() == 1400.0);
+    CHECK(extObj->find("Seat.SearchRadius")->as_double() == 1500.0);
     CHECK(extObj->find("Perception.Enabled")->as_bool() == true);
 
     // 2. setExt persists an extended MCM setting and increments revision.
     const auto setExtRaw = settings.dispatch(
-        R"({"schema":1,"opening":"7","generation":"2","request":1,"revision":"1","op":"setExt","setting":"AutoActivate.Synths","value":0})",
+        R"({"schema":1,"opening":"7","generation":"2","request":1,"revision":"1","op":"setExt","setting":"AutoActivate.Synths","value":1})",
         store, live, true);
     const auto setExtDoc = json::parse(setExtRaw);
     CHECK(setExtDoc.find("outcome")->as_string() == "ok");
     CHECK(setExtDoc.find("revision")->as_string() == "2");
-    CHECK(setExtDoc.find("extended")->find("AutoActivate.Synths")->as_double() == 0.0);
+    CHECK(setExtDoc.find("extended")->find("AutoActivate.Synths")->as_double() == 1.0);
 
-    // 3. Cross-table hotkey conflict: bind core Hotkeys.TalkToNPC to scan 35 (H), then reject Hotkeys.Interact = 35.
+    // 3. Cross-table hotkey conflict: bind core Hotkeys.TalkToNPC to scan 35 (H), then reject Hotkeys.ConfigureNpc = 35.
     const auto bindCoreRaw = settings.dispatch(
         R"({"schema":1,"opening":"7","generation":"2","request":2,"revision":"2","op":"set","setting":"Hotkeys.TalkToNPC","value":35})",
         store, live, true);
     CHECK(json::parse(bindCoreRaw).find("outcome")->as_string() == "ok");
 
     const auto conflictRaw = settings.dispatch(
-        R"({"schema":1,"opening":"7","generation":"2","request":3,"revision":"3","op":"setExt","setting":"Hotkeys.Interact","value":35})",
+        R"({"schema":1,"opening":"7","generation":"2","request":3,"revision":"3","op":"setExt","setting":"Hotkeys.ConfigureNpc","value":35})",
         store, live, true);
     const auto conflictDoc = json::parse(conflictRaw);
     CHECK(conflictDoc.find("outcome")->as_string() == "error");
@@ -2893,7 +2896,7 @@ void test_p5_prisma_settings_extended_and_server_proxy() {
         store, live, true);
     const auto resetExtDoc = json::parse(resetExtRaw);
     CHECK(resetExtDoc.find("outcome")->as_string() == "ok");
-    CHECK(resetExtDoc.find("extended")->find("AutoActivate.Synths")->as_double() == 1.0);
+    CHECK(resetExtDoc.find("extended")->find("AutoActivate.Synths")->as_double() == 0.0);
 
     // 5. Server proxy op routes to /api/v1/settings/catalog, increments revision, and returns parsed serverData.
     const auto srvRaw = settings.dispatch(
@@ -5237,6 +5240,287 @@ void test_p9_hotkey_portrait_browser() {
     }
 }
 
+void test_p10_client_native_p0() {
+    using namespace synth;
+
+    // 1. B-7.1 & B-7.3: BA2 v1, v7, v8 voice archives and <Mod>.ba2 naming without " - ".
+    {
+        using namespace synth::voice;
+        const auto root = std::filesystem::temp_directory_path() /
+            ("synth-p10-ba2-" + std::to_string(SnapshotClock::now().time_since_epoch().count()));
+        CHECK(std::filesystem::create_directory(root));
+        struct Cleanup {
+            std::filesystem::path root;
+            ~Cleanup() { std::error_code ignored; std::filesystem::remove_all(root, ignored); }
+        } cleanup{root};
+
+        const auto write_ba2 = [&](const std::filesystem::path& path, std::uint32_t version, const std::string& entry_name) {
+            std::ofstream output{path, std::ios::binary | std::ios::trunc};
+            const auto number = [&](std::uint64_t value, std::size_t size) {
+                for (std::size_t i = 0; i < size; ++i) output.put(static_cast<char>((value >> (8 * i)) & 255));
+            };
+            output.write("BTDX", 4);
+            number(version, 4);
+            output.write("GNRL", 4);
+            number(1, 4);
+            number(60 + 64'000, 8);
+            number(0, 8);
+            number(0, 8);
+            number(60, 8);
+            number(0, 4);
+            number(64'000, 4);
+            number(0, 4);
+            output << std::string(64'000, 'v');
+            number(entry_name.size(), 2);
+            output << entry_name;
+        };
+
+        // Next-Gen BA2 v7 and Anniversary Edition BA2 v8 both extract cleanly.
+        const auto ng_archive = root / "Fallout4 - Voices.ba2";
+        write_ba2(ng_archive, 7, "sound/voice/Fallout4.esm/NPCMHancock/line01.fuz");
+        SampleIndex index;
+        index.scan(root, {"Fallout4.esm"}, [] { return false; });
+        CHECK(index.unsupported_archives() == 0);
+        CHECK(index.samples().size() == 1);
+        CHECK(index.samples().contains("npcmhancock"));
+
+        write_ba2(ng_archive, 8, "sound/voice/Fallout4.esm/NPCMNickValentine/line01.fuz");
+        index.scan(root, {"Fallout4.esm"}, [] { return false; });
+        CHECK(index.unsupported_archives() == 0);
+        CHECK(index.samples().size() == 1);
+        CHECK(index.samples().contains("npcmnickvalentine"));
+
+        // Mod archive named <Mod>.ba2 without " - " is also scanned.
+        std::filesystem::remove(ng_archive);
+        const auto mod_archive = root / "CompanionMod.ba2";
+        write_ba2(mod_archive, 8, "sound/voice/CompanionMod.esp/NPCFCustomVoice/hello.fuz");
+        index.scan(root, {"CompanionMod.esp"}, [] { return false; });
+        CHECK(index.unsupported_archives() == 0);
+        CHECK(index.samples().size() == 1);
+        CHECK(index.samples().contains("npcfcustomvoice"));
+
+        // Unsupported version (e.g. v2 / v99) is still counted as unsupported.
+        write_ba2(mod_archive, 99, "sound/voice/CompanionMod.esp/NPCFCustomVoice/hello.fuz");
+        index.scan(root, {"CompanionMod.esp"}, [] { return false; });
+        CHECK(index.unsupported_archives() == 1);
+        CHECK(index.samples().empty());
+    }
+
+    // 2. B-7.3: Unavailable voice count = known BGSVoiceTypes missing from discovered samples (deduped, safe only).
+    {
+        using namespace synth::voice;
+        SampleIndex::Samples discovered;
+        Sample preston_sample;
+        preston_sample.voice_id = "npcmpreston";
+        discovered["npcmpreston"] = std::move(preston_sample);
+        const std::vector<std::string> known{"NPCMPreston", "NPCMHancock", "npcmhancock", "NPCMNickValentine", "../bad"};
+        CHECK(compute_unavailable_voice_count(known, discovered) == 2);
+    }
+
+    // 3. Plain-HTTP LAN Server.BaseUrl accepted with AllowRemote=true; public HTTP still rejected.
+    {
+        for (const char* lan_url : {
+                 "http://192.168.1.50:8110/synth",
+                 "http://10.0.0.15:8110/synth/",
+                 "http://172.16.4.20:8110/synth/",
+                 "http://169.254.10.2:8110/synth/",
+                 "http://100.64.2.5:8110/synth/",
+                 "http://server-host:8110/synth/",
+                 "http://dwemer-rig.local:8110/synth/",
+                 "http://box.lan:8110/synth/",
+                 "http://[fd00::1]:8110/synth/",
+             }) {
+            const auto parsed = config::parse(std::string{"[Server]\nAllowRemote=true\nBaseUrl="} + lan_url + "\n");
+            CHECK(parsed.server.allow_remote);
+            CHECK(parsed.server.base_url.back() == '/');
+
+            bool rejected_without_allow_remote = false;
+            try {
+                (void)config::parse(std::string{"[Server]\nAllowRemote=false\nBaseUrl="} + lan_url + "\n");
+            } catch (const config::ConfigError&) {
+                rejected_without_allow_remote = true;
+            }
+            CHECK(rejected_without_allow_remote);
+        }
+
+        // Public non-LAN plain HTTP still requires HTTPS.
+        for (const char* public_http : {"http://example.com/synth/", "http://8.8.8.8:8110/synth/"}) {
+            bool rejected = false;
+            try {
+                (void)config::parse(std::string{"[Server]\nAllowRemote=true\nBaseUrl="} + public_http + "\n");
+            } catch (const config::ConfigError&) {
+                rejected = true;
+            }
+            CHECK(rejected);
+        }
+    }
+
+    // 4. B-1.1, B-1.2, B-1.4: SYNTH_mcm.ini defaults, runtime wiring, MCM unbind (0), extended hotkeys, AutoActivate order.
+    {
+        // Defaults match settings_catalog.hpp.
+        const config::Config defaults;
+        CHECK(defaults.extended.activate_humanoids == 0);
+        CHECK(defaults.extended.activate_followers == 0);
+        CHECK(defaults.extended.activate_ghouls == 0);
+        CHECK(defaults.extended.activate_synths == 0);
+        CHECK(defaults.extended.activate_super_mutants == 0);
+        CHECK(defaults.extended.activate_robots == 2);
+        CHECK(defaults.extended.activate_creatures_mode == 2);
+        CHECK(defaults.extended.activate_guards == 0);
+        CHECK(defaults.extended.seat_search_radius == 1500);
+        CHECK(defaults.extended.seat_max_height_delta == 256);
+        CHECK(std::fabs(defaults.extended.seat_duration_game_hours - 6.0) < 1e-6);
+        CHECK(defaults.extended.seat_allow_owned);
+        CHECK(std::fabs(defaults.extended.voice_max_recording_seconds - 15.0) < 1e-6);
+
+        config::Config cfg;
+        const std::string mcm_ini =
+            "[Hotkeys]\n"
+            "RecentContext=60\n"
+            "ConfigureNpc=62\n"
+            "ReleaseOrders=63\n"
+            "Utilities=64\n"
+            "[AutoActivate]\n"
+            "Humanoids=0\n"
+            "Followers=0\n"
+            "Ghouls=2\n"
+            "Synths=1\n"
+            "Guards=0\n"
+            "NamedOnly=true\n"
+            "[Perception]\n"
+            "Enabled=false\n"
+            "[Seat]\n"
+            "SearchRadius=2400\n"
+            "MaxHeightDelta=350\n"
+            "DurationGameHours=4.5\n"
+            "AllowOwned=false\n"
+            "[PipVision]\n"
+            "Gestures=false\n"
+            "[Voice]\n"
+            "MaxRecordingSeconds=12.5\n";
+        config::merge_extended_text(cfg, mcm_ini);
+        CHECK(cfg.hotkeys.recent_context == 60);
+        CHECK(cfg.hotkeys.configure_npc == 62);
+        CHECK(cfg.hotkeys.release_orders == 63);
+        CHECK(cfg.hotkeys.utilities == 64);
+        CHECK(cfg.extended.activate_humanoids == 0);
+        CHECK(cfg.extended.activate_ghouls == 2);
+        CHECK(cfg.extended.activate_synths == 1);
+        CHECK(cfg.extended.activate_named_only);
+        CHECK(!cfg.extended.perception_enabled);
+        CHECK(cfg.extended.seat_search_radius == 2400);
+        CHECK(cfg.extended.seat_max_height_delta == 350);
+        CHECK(std::fabs(cfg.extended.seat_duration_game_hours - 4.5) < 1e-6);
+        CHECK(!cfg.extended.seat_allow_owned);
+        CHECK(!cfg.extended.pip_vision_gestures);
+        CHECK(std::fabs(cfg.extended.voice_max_recording_seconds - 12.5) < 1e-6);
+
+        // Explicit 0 in SYNTH_mcm.ini unbinds a previously configured hotkey.
+        config::merge_extended_text(cfg, "[Hotkeys]\nRecentContext=0\nUtilities=0\n");
+        CHECK(cfg.hotkeys.recent_context == 0);
+        CHECK(cfg.hotkeys.utilities == 0);
+        CHECK(cfg.hotkeys.configure_npc == 62);
+
+        // Extended hotkeys also parse directly from SYNTH_custom.ini [Hotkeys].
+        const auto from_custom = config::parse(
+            "[Hotkeys]\nRecentContext=59\nConfigureNpc=61\nReleaseOrders=62\nUtilities=63\n");
+        CHECK(from_custom.hotkeys.recent_context == 59);
+        CHECK(from_custom.hotkeys.configure_npc == 61);
+        CHECK(from_custom.hotkeys.release_orders == 62);
+        CHECK(from_custom.hotkeys.utilities == 63);
+
+        // Granular AutoActivate runtime filtering:
+        // - NamedOnly uses is_unique() (not name-word heuristics)
+        // - Off (2) blocks automatic activation but STILL ALLOWS manual activation
+        // - Followers overrides race kind
+        // - Guards uses is_guard() and only raises the mode (never lowers Auto -> Off)
+        // - CreaturesMode=0 (Auto) allows automatic creature activation
+        // - Unmatched race kind resolves to Off (2)
+        const auto piper = core::ActorSnapshot{0x1001, "Piper", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                               true, false, false, false, false, 10, "HumanRace"}
+                               .with_is_unique(true);
+        const auto settler = core::ActorSnapshot{0x1002, "Generic Named Settler", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                                 true, false, false, false, false, 10, "HumanRace"}
+                                 .with_is_unique(false);
+        const auto hancock = core::ActorSnapshot{0x1003, "Hancock", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                                 true, false, false, false, false, 10, "GhoulRace"}
+                                 .with_is_unique(true);
+        const auto nick = core::ActorSnapshot{0x1004, "Nick Valentine", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                              true, false, false, false, false, 10, "SynthGen2Race"}
+                              .with_is_unique(true);
+        CHECK(targeting::extended_activation_allowed(piper, cfg.activation, cfg.extended, true));
+        CHECK(!targeting::extended_activation_allowed(settler, cfg.activation, cfg.extended, true));   // NamedOnly -> !is_unique
+        CHECK(targeting::extended_activation_allowed(settler, cfg.activation, cfg.extended, false));   // Manual still allowed
+        CHECK(!targeting::extended_activation_allowed(hancock, cfg.activation, cfg.extended, true));   // Ghouls=2 (Off) blocks auto
+        CHECK(targeting::extended_activation_allowed(hancock, cfg.activation, cfg.extended, false));   // Off STILL allows manual
+        CHECK(!targeting::extended_activation_allowed(nick, cfg.activation, cfg.extended, true));      // Synths=1 (Manual)
+        CHECK(targeting::extended_activation_allowed(nick, cfg.activation, cfg.extended, false));      // Manual allowed
+
+        // Guard only raises the numeric mode (0=Auto < 1=Manual < 2=Off): Humanoids=0 + Guards=2 -> 2 (Off),
+        // Humanoids=0 + Guards=1 -> 1 (Manual), Humanoids=2 + Guards=0 -> stays 2 (Off).
+        config::ExtendedMcmConfig guard_cfg;
+        guard_cfg.activate_humanoids = 0;
+        guard_cfg.activate_guards = 2;
+        const auto diamond_guard = core::ActorSnapshot{0x1005, "Diamond City Security", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                                       true, false, false, false, false, 10, "HumanRace"}
+                                       .with_is_guard(true);
+        CHECK(targeting::discovery_mode(diamond_guard, cfg.activation, guard_cfg) == 2);
+        guard_cfg.activate_guards = 1;
+        CHECK(targeting::discovery_mode(diamond_guard, cfg.activation, guard_cfg) == 1);
+        guard_cfg.activate_humanoids = 2;
+        guard_cfg.activate_guards = 0;
+        CHECK(targeting::discovery_mode(diamond_guard, cfg.activation, guard_cfg) == 2);
+
+        // Followers overrides race kind (e.g., Ghoul follower when Ghouls=2 Off, Followers=0 Auto -> Auto).
+        config::ExtendedMcmConfig follower_cfg;
+        follower_cfg.activate_ghouls = 2;
+        follower_cfg.activate_followers = 0;
+        const core::ActorSnapshot hancock_follower{0x1006, "Hancock", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                                   true, false, false, false, false, 10, "GhoulRace", {}, {}, true};
+        CHECK(targeting::discovery_mode(hancock_follower, cfg.activation, follower_cfg) == 0);
+
+        // CreaturesMode=0 (Auto) works for creature actors; unmatched race kind resolves to Off (2).
+        config::ExtendedMcmConfig creature_cfg;
+        creature_cfg.activate_creatures_mode = 0;
+        const core::ActorSnapshot dogmeat{0x1007, "Dogmeat", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                          true, false, false, false, false, 10, "DogmeatRace"};
+        CHECK(targeting::discovery_mode(dogmeat, cfg.activation, creature_cfg) == 0);
+        CHECK(targeting::extended_activation_allowed(dogmeat, cfg.activation, creature_cfg, true));
+        const core::ActorSnapshot unknown_kind{0x1008, "Mystery", {100, 0, 0}, "Fallout4.esm", "save:p10",
+                                               true, false, false, false, false, 10, "AlienUnknownRace"};
+        CHECK(targeting::discovery_mode(unknown_kind, cfg.activation, creature_cfg) == 2);
+
+        // ToggleRecentContext session-live state.
+        ui::recent_context_initialized.store(false, std::memory_order_release);
+        ui::recent_context_enabled.store(false, std::memory_order_release);
+        ui::init_recent_context_enabled(true);
+        CHECK(ui::is_recent_context_enabled());
+        CHECK(!ui::toggle_recent_context_enabled());
+        CHECK(!ui::is_recent_context_enabled());
+        ui::set_recent_context_enabled(true);
+        CHECK(ui::is_recent_context_enabled());
+    }
+
+    // 5. SeatOrderWatch keeps seated orders without a wall-clock cap while preserving walk/no-progress retries.
+    {
+        using namespace synth::runtime;
+        const auto t0 = SeatOrderWatch::Clock::now();
+        SeatOrderWatch w;
+        SeatReason reason{};
+        w.begin(t0);
+        w.target(SeatKind::furniture, 0x100, 300.0F, t0);
+        // No-progress still triggers retry during walk.
+        SeatSample walking{false, true, false, 1, 300.0F};
+        CHECK(w.check(walking, t0 + std::chrono::seconds{6}, reason) == SeatStep::retry);
+        CHECK(reason == SeatReason::no_progress);
+        // Once seated, no 5-minute wall-clock cap ends the order (in-game clock owns DurationGameHours).
+        SeatSample seated{false, true, true, 1, 0.0F};
+        CHECK(w.check(seated, t0 + std::chrono::seconds{7}, reason) == SeatStep::keep);
+        CHECK(reason == SeatReason::seated);
+        CHECK(w.check(seated, t0 + std::chrono::minutes{60}, reason) == SeatStep::keep);
+    }
+}
+
 int main() {
     try {
         test_runtime_identity();
@@ -5271,6 +5555,7 @@ int main() {
         test_p7b_menu_pause_and_afterglow();
         test_p8_recent_context_and_afterglow();
         test_p9_hotkey_portrait_browser();
+        test_p10_client_native_p0();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

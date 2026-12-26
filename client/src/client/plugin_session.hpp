@@ -1463,6 +1463,9 @@ public:
     void cancel_transport() noexcept { client_.cancel_for_process_exit(); }
 
     void import_voice_samples() { voice_samples_.request_all(); }
+    void set_known_voice_types(std::vector<std::string> voice_types) {
+        voice_samples_.set_known_voice_types(std::move(voice_types));
+    }
     [[nodiscard]] std::optional<diagnostics::ConversationRecord> take_conversation_trace() { return trace_->take(); }
     [[nodiscard]] std::uint64_t dropped_conversation_traces() const noexcept { return trace_->dropped(); }
     void cancel_voice_samples() { voice_samples_.cancel(); }
@@ -4128,8 +4131,11 @@ public:
         config::detail::validate(fallback);
         return fallback;
 #else
+        const auto extended_mcm = root / "Data/F4SE/Plugins/SYNTH_mcm.ini";
         if (readable) {
-            return config::load(defaults, custom);
+            auto loaded = config::load(defaults, custom);
+            config::merge_extended_file(loaded, extended_mcm);
+            return loaded;
         }
         config::Config fallback;
         config::detail::merge_text(fallback, config::DefaultIni::text(), "built-in defaults");
@@ -4137,6 +4143,7 @@ public:
             config::detail::merge_text(fallback, config::detail::read_file(custom), custom.string());
         }
         config::detail::validate(fallback);
+        config::merge_extended_file(fallback, extended_mcm);
         return fallback;
 #endif
     }
@@ -4917,6 +4924,8 @@ private:
         const auto form = confirm::detail::parse_form_id(actor.form_id);
         if (!form || *form == 0 || *form == 0x14 || actor.origin_plugin.empty() || actor.playthrough_id.empty()) return;
         std::scoped_lock lock{pre_reply_voice_hold_mutex_};
+        // Release any previous NPC's pre-reply hold when the player addresses a different NPC.
+        pre_reply_voice_hold_.clear();
         pre_reply_voice_hold_.holdForReply({*form, actor.origin_plugin, actor.playthrough_id}, now);
     }
 

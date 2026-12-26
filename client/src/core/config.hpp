@@ -89,6 +89,32 @@ struct HotkeysConfig {
     std::uint32_t continue_speaking{};
     std::uint32_t chat_status{};
     std::uint32_t item_npc{};
+    // Extended hotkeys (bindable via SYNTH_mcm.ini or SYNTH_custom.ini). Unbound by default.
+    std::uint32_t recent_context{};
+    std::uint32_t configure_npc{};
+    std::uint32_t release_orders{};
+    std::uint32_t utilities{};
+};
+
+// Runtime preferences persisted in Data/F4SE/Plugins/SYNTH_mcm.ini (matches settings_catalog.hpp extended_settings).
+struct ExtendedMcmConfig {
+    bool operator==(const ExtendedMcmConfig&) const = default;
+    std::uint8_t activate_humanoids{0};       // 0 = Auto, 1 = Manual, 2 = Off
+    std::uint8_t activate_followers{0};
+    std::uint8_t activate_ghouls{0};
+    std::uint8_t activate_synths{0};
+    std::uint8_t activate_super_mutants{0};
+    std::uint8_t activate_robots{2};
+    std::uint8_t activate_creatures_mode{2};
+    std::uint8_t activate_guards{0};
+    bool activate_named_only{false};
+    bool perception_enabled{true};
+    std::uint32_t seat_search_radius{1500};
+    std::uint32_t seat_max_height_delta{256};
+    double seat_duration_game_hours{6.0};
+    bool seat_allow_owned{true};
+    bool pip_vision_gestures{true};
+    double voice_max_recording_seconds{15.0};
 };
 
 // [AutoActivate] ChildrenMode: 0 = Auto, 1 = Manual (default), 2 = Off.
@@ -294,6 +320,7 @@ struct Config {
     VrGesturesConfig vr_gestures{};
     VrFrikConfig vr_frik{};
     VrContextConfig vr_context{};
+    ExtendedMcmConfig extended{};
 };
 
 struct FileRevision {
@@ -464,30 +491,59 @@ inline UrlParts parse_url(std::string_view input) {
     return result;
 }
 
-inline bool is_loopback_host(std::string_view host) {
-    if (host == "localhost" || host == "::1") return true;
-    if (!host.starts_with("127.")) return false;
+inline bool parse_ipv4_octets(std::string_view host, std::array<unsigned, 4>& octets) noexcept {
     unsigned parts = 0;
-    while (!host.empty()) {
+    while (!host.empty() && parts < 4) {
         const auto dot = host.find('.');
         const auto part = host.substr(0, dot);
         unsigned value{};
         const auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), value);
-        if (error != std::errc{} || end != part.data() + part.size() || value > 255) return false;
-        ++parts;
-        if (dot == std::string_view::npos) break;
+        if (part.empty() || error != std::errc{} || end != part.data() + part.size() || value > 255) return false;
+        octets[parts++] = value;
+        if (dot == std::string_view::npos) return parts == 4;
         host.remove_prefix(dot + 1);
     }
-    return parts == 4;
+    return false;
+}
+
+inline bool is_loopback_host(std::string_view host) {
+    if (host == "localhost" || host == "::1") return true;
+    std::array<unsigned, 4> octets{};
+    return parse_ipv4_octets(host, octets) && octets[0] == 127;
+}
+
+// True for loopback, RFC1918/link-local/CGNAT private IPv4, ULA/link-local IPv6,
+// single-label LAN hostnames (e.g. "server-host"), and local LAN DNS suffixes.
+// Public internet domains (e.g. "example.com") still require HTTPS.
+inline bool is_lan_host(std::string_view host) {
+    if (is_loopback_host(host)) return true;
+    if (host.empty()) return false;
+    std::array<unsigned, 4> octets{};
+    if (parse_ipv4_octets(host, octets)) {
+        if (octets[0] == 10) return true;                                       // 10.0.0.0/8
+        if (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31) return true; // 172.16.0.0/12
+        if (octets[0] == 192 && octets[1] == 168) return true;                  // 192.168.0.0/16
+        if (octets[0] == 169 && octets[1] == 254) return true;                  // 169.254.0.0/16
+        if (octets[0] == 100 && octets[1] >= 64 && octets[1] <= 127) return true; // 100.64.0.0/10 (CGNAT/Tailscale)
+        return false;
+    }
+    if (host.find(':') != std::string_view::npos) {
+        // IPv6 Unique Local Address (fc00::/7) or link-local (fe80::/10)
+        return host.starts_with("fc") || host.starts_with("fd") || host.starts_with("fe80:");
+    }
+    if (host.find('.') == std::string_view::npos) return true; // Single-label LAN hostname (e.g. "server-host")
+    return host.ends_with(".local") || host.ends_with(".lan") ||
+           host.ends_with(".home.arpa") || host.ends_with(".internal") || host.ends_with(".localdomain");
 }
 
 inline void validate(Config& config) {
     const auto url = parse_url(config.server.base_url);
     const bool loopback = is_loopback_host(url.host);
+    const bool lan = is_lan_host(url.host);
     if (!loopback && !config.server.allow_remote) {
         throw ConfigError{"remote Server.BaseUrl requires Server.AllowRemote=true"};
     }
-    if (!loopback && url.scheme != "https") {
+    if (!lan && url.scheme != "https") {
         throw ConfigError{"remote Server.BaseUrl requires HTTPS"};
     }
     if (config.server.base_url.back() != '/') config.server.base_url.push_back('/');
@@ -627,6 +683,14 @@ inline void apply(Config& config,
         config.hotkeys.chat_status = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "ItemNpc")
         config.hotkeys.item_npc = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "RecentContext")
+        config.hotkeys.recent_context = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "ConfigureNpc")
+        config.hotkeys.configure_npc = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "ReleaseOrders")
+        config.hotkeys.release_orders = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "Utilities")
+        config.hotkeys.utilities = parse_range(value, 0, 255, qualified);
     else if (section == "VRInput" && key == "PushToTalk")
         config.vr_input.push_to_talk = parse_vr_button(value, qualified);
     else if (section == "VRInput" && key == "Cancel")
@@ -924,6 +988,113 @@ inline std::string read_file(const std::filesystem::path& path) {
     }
     detail::validate(result);
     return result;
+}
+
+// Applies a single key-value entry from Data/F4SE/Plugins/SYNTH_mcm.ini into live Config.
+// Unknown or out-of-range values are ignored so an extended MCM file never blocks startup.
+inline void apply_extended_setting(Config& config, std::string_view section, std::string_view key,
+                                   std::string_view raw_value) noexcept {
+    const auto trimmed = detail::lower(detail::trim(raw_value));
+    if (trimmed.empty()) return;
+    const auto as_bool = [&]() -> std::optional<bool> {
+        if (trimmed == "true" || trimmed == "1") return true;
+        if (trimmed == "false" || trimmed == "0") return false;
+        return std::nullopt;
+    };
+    const auto as_u32 = [&](std::uint32_t lo, std::uint32_t hi) -> std::optional<std::uint32_t> {
+        std::uint32_t out{};
+        const auto [end, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), out);
+        if (ec != std::errc{} || end != trimmed.data() + trimmed.size() || out < lo || out > hi) return std::nullopt;
+        return out;
+    };
+    const auto as_double = [&](double lo, double hi) -> std::optional<double> {
+        try {
+            std::size_t consumed{};
+            const double out = std::stod(trimmed, &consumed);
+            if (consumed != trimmed.size() || !std::isfinite(out) || out < lo || out > hi) return std::nullopt;
+            return out;
+        } catch (...) {
+            return std::nullopt;
+        }
+    };
+    const auto apply_mode = [&](std::uint8_t& field) {
+        if (const auto v = as_u32(0, 2)) {
+            field = static_cast<std::uint8_t>(*v);
+        }
+    };
+    if (section == "AutoActivate") {
+        if (key == "Humanoids") apply_mode(config.extended.activate_humanoids);
+        else if (key == "Followers") apply_mode(config.extended.activate_followers);
+        else if (key == "Ghouls") apply_mode(config.extended.activate_ghouls);
+        else if (key == "Synths") apply_mode(config.extended.activate_synths);
+        else if (key == "SuperMutants") apply_mode(config.extended.activate_super_mutants);
+        else if (key == "Robots") apply_mode(config.extended.activate_robots);
+        else if (key == "CreaturesMode") apply_mode(config.extended.activate_creatures_mode);
+        else if (key == "Guards") apply_mode(config.extended.activate_guards);
+        else if (key == "NamedOnly") {
+            if (const auto v = as_bool()) {
+                config.extended.activate_named_only = *v;
+            }
+        }
+    } else if (section == "Perception" && key == "Enabled") {
+        if (const auto v = as_bool()) config.extended.perception_enabled = *v;
+    } else if (section == "Seat") {
+        if (key == "SearchRadius") {
+            if (const auto v = as_u32(100, 8100)) config.extended.seat_search_radius = *v;
+        } else if (key == "MaxHeightDelta") {
+            if (const auto v = as_u32(50, 1000)) config.extended.seat_max_height_delta = *v;
+        } else if (key == "DurationGameHours") {
+            if (const auto v = as_double(0.5, 72.0)) config.extended.seat_duration_game_hours = *v;
+        } else if (key == "AllowOwned") {
+            if (const auto v = as_bool()) config.extended.seat_allow_owned = *v;
+        }
+    } else if (section == "PipVision" && key == "Gestures") {
+        if (const auto v = as_bool()) config.extended.pip_vision_gestures = *v;
+    } else if (section == "Voice" && key == "MaxRecordingSeconds") {
+        if (const auto v = as_double(1.0, 15.0)) config.extended.voice_max_recording_seconds = *v;
+    } else if (section == "Hotkeys") {
+        // Explicit 0 unbinds a previously configured hotkey.
+        const auto bind = [&](std::uint32_t& field) {
+            if (const auto v = as_u32(0, 255)) field = *v;
+        };
+        if (key == "RecentContext") bind(config.hotkeys.recent_context);
+        else if (key == "ConfigureNpc") bind(config.hotkeys.configure_npc);
+        else if (key == "ReleaseOrders") bind(config.hotkeys.release_orders);
+        else if (key == "Utilities") bind(config.hotkeys.utilities);
+    }
+}
+
+// Parses SYNTH_mcm.ini text and merges all recognized extended settings into `config`.
+inline void merge_extended_text(Config& config, std::string_view text) noexcept {
+    std::string section;
+    while (!text.empty()) {
+        const auto newline = text.find('\n');
+        auto line = text.substr(0, newline);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (newline == std::string_view::npos) text = {};
+        else text.remove_prefix(newline + 1);
+        const auto cleaned = detail::trim(line);
+        if (cleaned.empty() || cleaned.front() == ';' || cleaned.front() == '#') continue;
+        if (cleaned.front() == '[' && cleaned.back() == ']') {
+            section = detail::trim(std::string_view{cleaned}.substr(1, cleaned.size() - 2));
+            continue;
+        }
+        const auto equals = cleaned.find('=');
+        if (equals == std::string::npos || section.empty()) continue;
+        const auto key = detail::trim(std::string_view{cleaned}.substr(0, equals));
+        const auto value = detail::trim(std::string_view{cleaned}.substr(equals + 1));
+        apply_extended_setting(config, section, key, value);
+    }
+}
+
+// Loads Data/F4SE/Plugins/SYNTH_mcm.ini if present and merges it into `config`.
+inline void merge_extended_file(Config& config, const std::filesystem::path& path) noexcept {
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error) || error) return;
+    std::ifstream stream{path, std::ios::binary};
+    if (!stream) return;
+    std::string contents{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+    if (!stream.bad()) merge_extended_text(config, contents);
 }
 
 }  // namespace synth::config

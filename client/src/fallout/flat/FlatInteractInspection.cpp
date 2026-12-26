@@ -169,7 +169,6 @@ std::uint64_t FlatInteractInspection::exchangeLifetime(std::string_view playthro
     const auto* ui = RE::UI::GetSingleton();
     const auto* main = RE::Main::GetSingleton();
     const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
-    if (REX::FModule::GetExecutingModule().GetFileVersion().pack() != REL::Version{1, 11, 240, 0}.pack()) return 0;
     const auto ownPause = synth_menu_pause_open(ui);
     if (!ui || ui->menuMode > ownPause || ui->freezeFramePause || !main ||
         (main->inMenuMode && !ownPause) || main->freezeTime ||
@@ -183,8 +182,7 @@ FlatInteractInspection::Bridge::InteractEvidence FlatInteractInspection::inspect
     const Bridge::Actor& argTarget, std::span<const core::InventoryItemSnapshot> argRows) {
     if (!argRuntime.current_native_capture(argNow)) return {};
     const auto deadline = core::SnapshotClock::now() + std::chrono::milliseconds{2};
-    if (REX::FModule::GetExecutingModule().GetFileVersion().pack() != REL::Version{1, 11, 240, 0}.pack() ||
-        argRows.empty() || argRows.size() > maximum_inventory_items) return {};
+    if (argRows.empty() || argRows.size() > maximum_inventory_items) return {};
     // Reject visible interruptions on either side of the read. Clear samples cannot prove a simulation step.
     const auto lifetime = save_context_store.lifetime();
     const auto available = [&] {

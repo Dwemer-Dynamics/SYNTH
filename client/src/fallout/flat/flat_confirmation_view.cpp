@@ -7,6 +7,7 @@
 #include "ui/hud_layout.hpp"
 #include "ui/theme_colour.hpp"
 #include <PrismaUI_F4_Modern_API.h>
+#include <REX/REX/LOG.h>
 
 #include <chrono>
 #include <cstdint>
@@ -34,6 +35,17 @@ api::CoreAPI provider{};
 api::ControllerAPI controller{};
 HMODULE module{};
 
+struct LegacyPrismaV1 {
+    virtual PrismaView CreateView(const char* htmlPath, api::OnDomReadyCallback onDomReadyCallback) noexcept = 0;
+};
+LegacyPrismaV1* legacy_v1{};
+
+// Calling IVPrismaUI1::CreateView directly from SYNTH.dll ensures PrismaUI_F4's caller-module
+// attribution records owner='SYNTH.dll' (instead of 'PrismaUI_F4.dll' via the ViewAPI thunk).
+PrismaView create_owned_view(const char* path, api::OnDomReadyCallback cb) noexcept {
+    return legacy_v1 ? legacy_v1->CreateView(path, cb) : views.CreateView(path, cb);
+}
+
 enum class Source : unsigned char { none, trade, confirm, rollback, warning };
 
 PrismaView view{};
@@ -43,6 +55,7 @@ Kind active_kind{Kind::trade};
 std::uint64_t active_token{0};
 RollbackCallback active_rollback_cb;
 WarningCallback active_warning_cb;
+WarningCallback active_warning_failed_cb;
 std::string active_title;
 std::string active_message;
 core::RuntimeGeneration active_generation{};
@@ -50,10 +63,12 @@ Clock::time_point load_deadline{};
 bool shown{false};
 bool asked_version{false};
 bool page_compatible{false};
+bool js_error_logged{false};
 std::string sent_theme;
 
 std::mutex gate;
 std::uint64_t listening_opening{0};
+PrismaView active_view{0};
 std::optional<std::string> version_reply;
 std::optional<std::string> pending_answer;
 
@@ -89,6 +104,7 @@ void destroy_view() noexcept {
     {
         std::scoped_lock lock{gate};
         listening_opening = 0;
+        active_view = 0;
         version_reply.reset();
         pending_answer.reset();
     }
@@ -110,14 +126,17 @@ void destroy_view() noexcept {
     shown = false;
     asked_version = false;
     page_compatible = false;
+    js_error_logged = false;
     sent_theme.clear();
 }
 
 void retire(bool cancel_prompt, bool notify_rollback_interrupted = true) noexcept {
     const auto src = std::exchange(active_source, Source::none);
     const auto tok = std::exchange(active_token, 0);
+    const bool was_shown = shown;
     auto rollback_cb = std::exchange(active_rollback_cb, {});
     auto warning_cb = std::exchange(active_warning_cb, {});
+    auto warning_failed_cb = std::exchange(active_warning_failed_cb, {});
     active_kind = Kind::trade;
     active_title.clear();
     active_message.clear();
@@ -132,10 +151,15 @@ void retire(bool cancel_prompt, bool notify_rollback_interrupted = true) noexcep
                 (void)actions::confirm::prompt().answer(tok, false);
             } else if (src == Source::rollback && rollback_cb && notify_rollback_interrupted) {
                 rollback_cb(RollbackAnswer::interrupted);
-            } else if (src == Source::warning && warning_cb) {
-                warning_cb();
+            } else if (src == Source::warning) {
+                if (!was_shown && warning_failed_cb) warning_failed_cb();
+                else if (warning_cb) warning_cb();
             }
-        } catch (...) {}
+        } catch (const std::exception& error) {
+            REX::WARN("SYNTH flat_confirmation_view: retire callback failed: {}", error.what());
+        } catch (...) {
+            REX::WARN("SYNTH flat_confirmation_view: retire callback threw unknown exception");
+        }
     }
 }
 
@@ -148,21 +172,28 @@ void mark_installed_if_ready() noexcept {
 
 bool start_view(Source src, Kind kind, std::uint64_t tok,
                 std::string title, std::string message, core::RuntimeGeneration generation,
-                RollbackCallback rollback_cb = {}, WarningCallback warning_cb = {}) noexcept {
+                RollbackCallback rollback_cb = {}, WarningCallback warning_cb = {},
+                WarningCallback warning_failed_cb = {}) noexcept {
     destroy_view();
     const auto next_opening = ++opening;
     {
         std::scoped_lock lock{gate};
         listening_opening = next_opening;
+        active_view = 0;
         version_reply.reset();
         pending_answer.reset();
     }
-    view = views.CreateView("SYNTH/confirmation.html", nullptr);
+    view = create_owned_view("SYNTH/confirmation.html", nullptr);
     if (!view || !views.IsValid(view)) {
         view = 0;
         std::scoped_lock lock{gate};
         listening_opening = 0;
+        active_view = 0;
         return false;
+    }
+    {
+        std::scoped_lock lock{gate};
+        active_view = view;
     }
     if (controller.SetViewRole) controller.SetViewRole(view, api::ViewRole::kPanel);
     views.Hide(view);
@@ -171,6 +202,7 @@ bool start_view(Source src, Kind kind, std::uint64_t tok,
     active_token = tok;
     active_rollback_cb = std::move(rollback_cb);
     active_warning_cb = std::move(warning_cb);
+    active_warning_failed_cb = std::move(warning_failed_cb);
     active_title = limit_utf8(title, kMaxTitleBytes);
     active_message = limit_utf8(message, kMaxMessageBytes);
     active_generation = generation;
@@ -178,6 +210,7 @@ bool start_view(Source src, Kind kind, std::uint64_t tok,
     shown = false;
     asked_version = false;
     page_compatible = false;
+    js_error_logged = false;
     sent_theme.clear();
     return true;
 }
@@ -205,6 +238,9 @@ bool available() noexcept {
     static const bool discovered = [] {
         module = GetModuleHandleW(L"PrismaUI_F4.dll");
         if (!module) return false;
+        if (const auto req = reinterpret_cast<void* (*)(std::uint8_t)>(GetProcAddress(module, "RequestPluginAPI"))) {
+            legacy_v1 = static_cast<LegacyPrismaV1*>(req(0));
+        }
         const bool ok = api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
             provider.HasAnyActiveFocus &&
             api::Discover<api::ApiFeature::View>(api::ViewApiVersion, views) &&
@@ -244,13 +280,18 @@ bool open_rollback(Kind kind, std::string title, std::string message,
 }
 
 bool open_warning(Kind kind, std::string message,
-                  core::RuntimeGeneration generation, WarningCallback on_closed) noexcept {
+                  core::RuntimeGeneration generation, WarningCallback on_closed,
+                  WarningCallback on_failed) noexcept {
     try {
         if (!pauses_game(kind) || message.empty()) return false;
         if (!available() || active() || !foreground() || provider.HasAnyActiveFocus()) return false;
         return start_view(Source::warning, kind, 0, {}, std::move(message),
-                          generation, {}, std::move(on_closed));
+                          generation, {}, std::move(on_closed), std::move(on_failed));
+    } catch (const std::exception& error) {
+        REX::WARN("SYNTH flat_confirmation_view: open_warning failed: {}", error.what());
+        return false;
     } catch (...) {
+        REX::WARN("SYNTH flat_confirmation_view: open_warning threw unknown exception");
         return false;
     }
 }
@@ -289,12 +330,9 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                 return;
             }
             const auto health = views.GetViewHealth(view);
-            if (health >= api::ViewHealth::kLoadFailed) {
-                retire(true);
-                return;
-            }
             if (!shown) {
-                if (Clock::now() >= load_deadline) {
+                if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= load_deadline ||
+                    (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
                     retire(true);
                     return;
                 }
@@ -306,27 +344,40 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                 if (!asked_version) {
                     asked_version = true;
                     interop.RegisterJSListener(view, "synthConfirmationAnswer", [](const char* raw) {
-                        if (!raw) return;
-                        std::string copy{raw};
-                        if (copy.size() > kMaxAnswerBytes) return;
-                        std::scoped_lock lock{gate};
-                        if (listening_opening != 0 && !pending_answer) {
-                            pending_answer = std::move(copy);
+                        try {
+                            if (!raw) return;
+                            std::string copy{raw};
+                            if (copy.size() > kMaxAnswerBytes) return;
+                            std::scoped_lock lock{gate};
+                            if (listening_opening != 0 && active_view != 0 && !pending_answer) {
+                                pending_answer = std::move(copy);
+                            }
+                        } catch (const std::exception& error) {
+                            REX::WARN("SYNTH flat_confirmation_view: answer callback failed: {}", error.what());
+                        } catch (...) {
+                            REX::WARN("SYNTH flat_confirmation_view: answer callback threw unknown exception");
                         }
                     });
                     const auto script = "String(window.synthConfirmationVersion) + ':' + '" + std::to_string(opening) + "'";
                     interop.Invoke(view, script.c_str(), [](const char* result) {
-                        std::string_view sv = result ? result : "";
-                        if (sv.size() >= 2 && sv.front() == '"' && sv.back() == '"') {
-                            sv = sv.substr(1, sv.size() - 2);
-                        }
-                        const auto sep = sv.rfind(':');
-                        if (sep == std::string_view::npos) return;
-                        const auto tag = sv.substr(sep + 1);
-                        const auto ver = sv.substr(0, sep);
-                        std::scoped_lock lock{gate};
-                        if (listening_opening != 0 && !version_reply && tag == std::to_string(listening_opening)) {
-                            version_reply = std::string{ver};
+                        try {
+                            std::string_view sv = result ? result : "";
+                            if (sv.size() >= 2 && sv.front() == '"' && sv.back() == '"') {
+                                sv = sv.substr(1, sv.size() - 2);
+                            }
+                            const auto sep = sv.rfind(':');
+                            if (sep == std::string_view::npos) return;
+                            const auto tag = sv.substr(sep + 1);
+                            const auto ver = sv.substr(0, sep);
+                            std::scoped_lock lock{gate};
+                            if (listening_opening != 0 && active_view != 0 && !version_reply &&
+                                tag == std::to_string(listening_opening)) {
+                                version_reply = std::string{ver};
+                            }
+                        } catch (const std::exception& error) {
+                            REX::WARN("SYNTH flat_confirmation_view: version probe failed: {}", error.what());
+                        } catch (...) {
+                            REX::WARN("SYNTH flat_confirmation_view: version probe threw unknown exception");
                         }
                     });
                     return;
@@ -357,7 +408,8 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                 const auto state_json = json::write(json::Value{std::move(payload)}, {8192, 4, 2048, 16, 16});
                 interop.InteropCall(view, "synthConfirmationSetState", state_json.c_str());
                 views.Show(view);
-                if (!views.Focus(view, pause_warning, false) || !views.HasFocus(view)) {
+                // SYNTHPause owns the game pause count for warning dialogs; never double-pause via PrismaUI Focus().
+                if (!views.Focus(view, false, false) || !views.HasFocus(view)) {
                     retire(true);
                     return;
                 }
@@ -366,8 +418,14 @@ void pump(core::RuntimeGeneration generation, bool blocked) noexcept {
                 return;
             }
 
-            // Dialog is shown and focused: ensure focus stays intact and drain any submitted answer.
-            if (!views.HasFocus(view)) {
+            // Dialog is shown and focused: treat kJsError as non-fatal once shown, and ensure focus stays intact.
+            const bool fatal_health = health == api::ViewHealth::kLoadFailed ||
+                health == api::ViewHealth::kDomReadyTimeout || health == api::ViewHealth::kUnresponsive;
+            if (health == api::ViewHealth::kJsError && !js_error_logged) {
+                js_error_logged = true;
+                REX::WARN("SYNTH flat_confirmation_view: non-fatal JS error reported inside confirmation dialog (keeping view open)");
+            }
+            if (fatal_health || !views.HasFocus(view)) {
                 retire(true);
                 return;
             }

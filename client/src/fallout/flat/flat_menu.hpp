@@ -34,6 +34,8 @@ struct MenuRequest {
     std::uint64_t save{};
 };
 
+enum class ActiveView : unsigned char { none, menu, chat, utilities, settings, startup, item_npc };
+
 // Game thread only.
 #if defined(SYNTH_PRISMA_F4)
 bool available() noexcept;
@@ -49,10 +51,15 @@ void set_scale(std::uint32_t percent) noexcept;
 bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool companion_orders = false, bool open_chat = false, bool open_master = false);
 // Full menu with no NPC, for a hotkey press with nobody in conversation range (or untargeted chat modes).
 bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken& session, bool open_chat = false);
+// Open directly onto the Utilities panel or NPC Editor (Settings -> NPCs).
+bool open_utilities(const core::RuntimeSnapshot&, const core::CancellationToken& session);
+bool open_configure_npc(client::PluginSession&, const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&);
 // Open directly onto the Item NPC creation panel for the aimed/looked-at object.
 bool open_item_npc(const core::RuntimeSnapshot&, const core::CancellationToken& session);
 std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit, Capture, bool move_blocked = false);
 bool active() noexcept;
+bool is_focused() noexcept;
+ActiveView active_view() noexcept;
 bool captures_input() noexcept;
 void close() noexcept;
 std::optional<MenuRequest> take_request() noexcept;
@@ -89,9 +96,13 @@ inline bool pumpInteract(client::PluginSession&, FlatFalloutRuntime&, bool) { re
 inline void set_scale(std::uint32_t) noexcept {}
 inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&, bool = false, bool = false, bool = false) { return false; }
 inline bool open_untargeted(const core::RuntimeSnapshot&, const core::CancellationToken&, bool = false) { return false; }
+inline bool open_utilities(const core::RuntimeSnapshot&, const core::CancellationToken&) { return false; }
+inline bool open_configure_npc(client::PluginSession&, const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&) { return false; }
 inline bool open_item_npc(const core::RuntimeSnapshot&, const core::CancellationToken&) { return false; }
 inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit, Capture, bool = false) { return {}; }
 inline bool active() noexcept { return false; }
+inline bool is_focused() noexcept { return false; }
+inline ActiveView active_view() noexcept { return ActiveView::none; }
 inline bool captures_input() noexcept { return false; }
 inline void close() noexcept {}
 inline std::optional<MenuRequest> take_request() noexcept { return {}; }

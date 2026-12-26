@@ -26,7 +26,6 @@
                     ["Hotkeys.ContinueSpeaking", "Continue Speaking", "keybind", "Asks the NPC you look at to keep talking.", 0.0, 255.0, 1.0],
                     ["Hotkeys.ChatStatus", "Status HUD", "keybind", "Shows or hides the SYNTH status card.", 0.0, 255.0, 1.0],
                     ["Hotkeys.ItemNpc", "Item NPC", "keybind", "Turns the item or object you look at into an AI NPC. Flatscreen only.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.Interact", "Interact", "keybind", "Opens Interact on the targeted NPC or object.", 0.0, 255.0, 1.0, null, true],
                     ["Hotkeys.ConfigureNpc", "Configure NPC", "keybind", "Opens the NPC Editor directly for the targeted NPC.", 0.0, 255.0, 1.0, null, true],
                     ["Hotkeys.ReleaseOrders", "Release Orders", "keybind", "Ends active SYNTH companion orders and Background Life tasks on your target.", 0.0, 255.0, 1.0, null, true]
                 ]
@@ -122,8 +121,7 @@
                     ["Seat.SearchRadius", "Seat Search Range", "integer", "How far an NPC searches for a nearby chair or bench.", 100.0, 8100.0, 100.0, null, true],
                     ["Seat.MaxHeightDelta", "Seat Max Height", "integer", "Maximum vertical distance when choosing a seat on another floor.", 50.0, 1000.0, 50.0, null, true],
                     ["Seat.DurationGameHours", "Seat Duration", "decimal", "How many game hours a seated NPC stays seated.", 0.5, 72.0, 0.5, null, true],
-                    ["Seat.AllowOwned", "Allow Owned Seats", "toggle", "Lets NPCs use furniture owned by another actor or faction.", 0.0, 1.0, 1.0, null, true],
-                    ["Seat.GroundFallback", "Ground Sit Fallback", "toggle", "Lets NPCs sit on the ground if no suitable seat is nearby.", 0.0, 1.0, 1.0, null, true]
+                    ["Seat.AllowOwned", "Allow Owned Seats", "toggle", "Lets NPCs use furniture owned by another actor or faction.", 0.0, 1.0, 1.0, null, true]
                 ]
             },
             {
@@ -159,7 +157,7 @@
                     ["AutoActivate.SuperMutants", "Super Mutants", "choice", "Auto turns AI on for super mutants. Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
                     ["AutoActivate.Robots", "Robots", "choice", "Auto turns AI on for robots (Mr. Handy, Protectrons, Assaultrons). Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
                     ["AutoActivate.CreaturesMode", "Creatures", "choice", "Auto turns AI on for wasteland creatures and animals. Manual waits for Activate NPC. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"], true],
-                    ["AutoActivate.ChildrenMode", "Children", "choice", "Auto turns AI on. Manual leaves AI off until you use the Activate NPC key. Off ignores them.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"]]
+                    ["AutoActivate.ChildrenMode", "Children", "choice", "Auto turns AI on. Manual and Off skip auto-activation while still allowing the Activate NPC key.", 0.0, 2.0, 1.0, ["Auto", "Manual", "Off"]]
                 ]
             }
         ],

@@ -215,6 +215,13 @@ struct SynthControlHold final {
     synth::core::SnapshotClock::time_point pressed_at{};
 };
 SynthControlHold synth_control_hold;
+struct OpenMicMuteHold final {
+    bool active{};
+    std::uint32_t key_code{};
+    synth::core::RuntimeGeneration generation{};
+    synth::core::SnapshotClock::time_point pressed_at{};
+};
+OpenMicMuteHold open_mic_mute_hold;
 bool is_dik_key_down(std::uint32_t code) noexcept {
     if (!code || code >= 256) return false;
     const auto scan = (code & 0x80U) != 0 ? 0xE000U | (code & 0x7FU) : code;
@@ -438,7 +445,8 @@ void bind_runtime_to_game_thread() {
     runtime->set_location_catalog_pumps(synth::adapters::commonlib::FlatLocationCatalog::list,
                                         synth::adapters::commonlib::FlatLocationCatalog::read);
     runtime->set_item_text_pump(synth::adapters::commonlib::read_item_text);
-    runtime->set_perception_pump([](std::uint32_t form_id) {
+    runtime->set_perception_pump([](std::uint32_t form_id) -> std::optional<synth::NpcPerception::Scan> {
+        if (local_configuration && !local_configuration->extended.perception_enabled) return std::nullopt;
         auto scan = synth::FlatPerceptionScan::scan(form_id);
         if (scan && session) session->note_npc_scanned(form_id);
         return scan;
@@ -701,15 +709,32 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     session_save_epoch = result->save_epoch;
     session = std::move(result->session);
     synth::ui::Chatbox::set_voice_session_available(true);
+    // B-7.3: provide loaded BGSVoiceType editor IDs so voice sample export reports accurate unavailable counts.
+    if (auto* data = RE::TESDataHandler::GetSingleton()) {
+        std::vector<std::string> known_voices;
+        const auto& forms = data->GetFormArray<RE::BGSVoiceType>();
+        known_voices.reserve(forms.size());
+        for (const auto* voice : forms) {
+            if (voice && !voice->formEditorID.empty()) {
+                known_voices.emplace_back(voice->formEditorID.c_str());
+            }
+        }
+        session->set_known_voice_types(std::move(known_voices));
+    }
     if (local_configuration) {
+        synth::ui::init_recent_context_enabled(local_configuration->hud_corners.recent);
         auto effective = session->configuration();
         effective.menu_scale = local_configuration->menu_scale;
         effective.theme_colour = local_configuration->theme_colour;
         effective.show_info_hud = local_configuration->show_info_hud;
         effective.hud_corners = local_configuration->hud_corners;
         effective.hotkeys = local_configuration->hotkeys;
+        effective.extended.perception_enabled = local_configuration->extended.perception_enabled;
+        effective.extended.pip_vision_gestures = local_configuration->extended.pip_vision_gestures;
         effective.server.connection_notice = local_configuration->server.connection_notice;
         configuration_reconnect_pending = effective != *local_configuration;
+    } else {
+        synth::ui::init_recent_context_enabled(session->configuration().hud_corners.recent);
     }
     player_inventory_refresh.reset(runtime->generation().value(), now);
     session->set_actor_enricher([](const auto& snapshot, std::uint32_t form_id) {
@@ -794,7 +819,14 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
         }
         const std::string previous_url = local_configuration ? local_configuration->server.base_url
             : (session ? session->configuration().server.base_url : std::string{});
+        const bool had_local = local_configuration != nullptr;
+        const bool previous_recent = local_configuration ? local_configuration->hud_corners.recent : false;
         local_configuration = std::move(loaded->configuration);
+        if (local_configuration) {
+            if (!had_local) synth::ui::init_recent_context_enabled(local_configuration->hud_corners.recent);
+            else if (local_configuration->hud_corners.recent != previous_recent)
+                synth::ui::set_recent_context_enabled(local_configuration->hud_corners.recent);
+        }
         if (local_configuration && local_configuration->server.base_url != previous_url) {
             synth::PluginSync::get().clear_cache();
         }
@@ -808,6 +840,8 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
             session_settings.show_info_hud = local_configuration->show_info_hud;
             session_settings.hud_corners = local_configuration->hud_corners;
             session_settings.hotkeys = local_configuration->hotkeys;
+            session_settings.extended.perception_enabled = local_configuration->extended.perception_enabled;
+            session_settings.extended.pip_vision_gestures = local_configuration->extended.pip_vision_gestures;
             session_settings.behavior.auto_portraits = local_configuration->behavior.auto_portraits;
             session->set_auto_portraits(session_settings.behavior.auto_portraits);
             session_settings.server.connection_notice = local_configuration->server.connection_notice;
@@ -816,6 +850,7 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
         publish_ui_configuration();
         // Treat every held key as already pressed until physically released after a rebind.
         desktop_input.reset();
+        open_mic_mute_hold = {};
 #if defined(SYNTH_PRISMA_F4)
         title_input.reset();
 #endif
@@ -879,6 +914,12 @@ void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFac
     synth::adapters::FlatSpeechExclusion::configure_hold(configuration.audio.vanilla_voice_restore_seconds,
                                                          configuration.audio.mute_listener_voice);
     synth::adapters::FlatSpeechExclusion::pump_holds(now);
+    // B-4.1: Silence vanilla FO4 barks on NPCs held while waiting for an LLM/TTS reply.
+    if (session && !paused) {
+        for (const auto& held : session->pre_reply_voice_holds(now)) {
+            (void)synth::adapters::FlatSpeechExclusion::silence_actor(held.actor);
+        }
+    }
     synth::adapters::FlatRechatExclusion::configure_hold(configuration.audio.vanilla_voice_restore_seconds,
                                                          configuration.audio.mute_listener_voice);
     synth::adapters::FlatRechatExclusion::pump_holds(now);
@@ -1006,7 +1047,8 @@ void pump_runtime_impl(bool& dub_checked) {
         !synth::ui::MenuFramework::input_captured() &&
         !synth::ui::Chatbox::is_open() && !synth::ui::ControlMenu::is_open() &&
         !synth::adapters::commonlib::menu_mode_active() && synth::adapters::commonlib::world_ready_for_capture();
-    flat_menu::recent::pump(hud_clear && local_configuration->hud_corners.recent,
+    if (local_configuration) synth::ui::init_recent_context_enabled(local_configuration->hud_corners.recent);
+    flat_menu::recent::pump(hud_clear && synth::ui::is_recent_context_enabled(),
         runtime->generation().value(), local_configuration ? local_configuration->hud_corners.context : 4);
     // The passive Info HUD (SYNTH/status_hud.html): 500 ms local diffed poll (zero HTTP calls), masked immediately on any menu/modal.
     {
@@ -1173,6 +1215,12 @@ void pump_runtime_impl(bool& dub_checked) {
         synth::adapters::commonlib::FlatWaitPackage::cancel_all();
     }
     synth::adapters::commonlib::FlatWaitPackage::tick(now);
+    if (const auto* active_cfg = local_configuration ? local_configuration.get() : (session ? &session->configuration() : nullptr)) {
+        const auto& ext = active_cfg->extended;
+        synth::adapters::commonlib::FlatOrderAction::configure_seat(
+            ext.seat_search_radius, ext.seat_max_height_delta, ext.seat_duration_game_hours,
+            ext.seat_allow_owned);
+    }
     synth::adapters::commonlib::FlatOrderAction::tick(now);
     synth::adapters::commonlib::FlatConversationApproach::tick(now);
     synth::adapters::commonlib::FlatSocialVisit::tick(now);
@@ -1201,8 +1249,20 @@ void pump_runtime_impl(bool& dub_checked) {
                                                                                      : "The SYNTH server is still not reachable.";
         const auto body = std::string{headline} + "\nServer Address (BaseUrl): " + watched->base_url +
             "\n\nStart the SYNTH server and check BaseUrl (Server Address) in SYNTH Settings, or in F4SE/Plugins/SYNTH_custom.ini / SYNTH.ini (in MO2 it may be in the Overwrite folder).";
-        // Only OK: the box tells, the connection monitor keeps checking and reports the return on the HUD.
-        connection_box_shown = synth::adapters::commonlib::show_message_box("SYNTH Connection Warning", body, {"OK"}, [](std::uint8_t) {});
+        // Only OK: prefer PrismaUI confirmation view when available, falling back to native MessageBoxMenu
+        // both when opening fails immediately and if the view fails before becoming visible.
+        connection_box_shown = flat_confirmation_view::available() &&
+            flat_confirmation_view::open_warning(flat_confirmation_view::Kind::connection, body, runtime->generation(), {},
+                [body, notice] {
+                    if (!synth::adapters::commonlib::show_message_box(
+                            "SYNTH Connection Warning", body, {"OK"}, [](std::uint8_t) {})) {
+                        present_notification(notice);
+                    }
+                });
+        if (!connection_box_shown) {
+            connection_box_shown = synth::adapters::commonlib::show_message_box(
+                "SYNTH Connection Warning", body, {"OK"}, [](std::uint8_t) {});
+        }
         if (!connection_box_shown) present_notification(notice);
     }
     if (session && session->initialization_failed()) {
@@ -2399,6 +2459,26 @@ void pump_runtime_impl(bool& dub_checked) {
             (void)session->deliver_note(std::move(snapshot));
         }
         trace_pump_phase("hotkey polling");
+        // Each hotkey closes only the view it owns, without being blocked by desktop_input's captured reset.
+        if (flat_menu::active() && flat_menu::is_focused() && !flat_menu::startup_active()) {
+            using ActiveView = flat_menu::ActiveView;
+            std::uint32_t toggle_key = 0;
+            switch (flat_menu::active_view()) {
+                case ActiveView::menu: toggle_key = hotkeys.synth_control; break;
+                case ActiveView::chat: toggle_key = hotkeys.talk_to_npc; break;
+                case ActiveView::utilities: toggle_key = hotkeys.utilities; break;
+                case ActiveView::item_npc: toggle_key = hotkeys.item_npc; break;
+                default: break;
+            }
+            if (toggle_key != 0 && desktop_input.poll_view_toggle(toggle_key)) {
+                flat_menu::close();
+                desktop_input.reset();
+                desktop_input.reset_menu_toggle();
+                return;
+            }
+        } else {
+            desktop_input.reset_menu_toggle();
+        }
         const bool captured = menu_mode || menu_input || stop_requested || synth::ui::Chatbox::is_open() ||
                               synth::ui::ControlMenu::is_open();
         if (!desktop_input.pump(*runtime, session, now, hotkeys, captured, regular_dialogue_blocked)) return;
@@ -2467,7 +2547,31 @@ void pump_runtime_impl(bool& dub_checked) {
             desktop_input.reset();
             return;
         }
-        if (hotkey_pressed(hotkeys.open_mic_mute)) session->toggle_open_mic_mute();
+        if (open_mic_mute_hold.active) {
+            const bool invalid = menu_mode || open_mic_mute_hold.generation != runtime->generation() ||
+                !desktop_input.current() || open_mic_mute_hold.key_code != hotkeys.open_mic_mute;
+            if (invalid) {
+                open_mic_mute_hold = {};
+            } else {
+                const bool still_down = is_dik_key_down(open_mic_mute_hold.key_code);
+                if (!still_down) {
+                    const auto held = now - open_mic_mute_hold.pressed_at;
+                    open_mic_mute_hold = {};
+                    if (held >= std::chrono::milliseconds{1500}) {
+                        session->request_microphone_calibration(now);
+                    } else {
+                        session->toggle_open_mic_mute();
+                    }
+                }
+            }
+        }
+        if (hotkey_pressed(hotkeys.open_mic_mute)) {
+            if (hotkeys.open_mic_mute != 0) {
+                open_mic_mute_hold = OpenMicMuteHold{true, hotkeys.open_mic_mute, runtime->generation(), now};
+            } else {
+                session->toggle_open_mic_mute();
+            }
+        }
         const auto hand_input_to_menu = [] {
             desktop_input.reset();
             session->cancel_voice_capture();
@@ -2645,6 +2749,86 @@ void pump_runtime_impl(bool& dub_checked) {
             if (flat_menu::available()) (void)synth::ui::toggle_info_hud_enabled();
             else synth::ui::MenuFramework::toggle_status_hud();
         }
+        if (hotkey_pressed(hotkeys.recent_context)) {
+            (void)synth::ui::toggle_recent_context_enabled();
+        }
+        if (hotkey_pressed(hotkeys.utilities) && !menu_mode && !regular_dialogue_blocked &&
+            !synth::ui::MenuFramework::input_captured()) {
+            const auto* owner = session.get();
+            const auto generation = runtime->generation();
+            const auto snapshot = runtime->capture_snapshot(now);
+            if (session.get() != owner || runtime->generation() != generation || !desktop_input.current()) return;
+            const auto menu_session = session->menu_session();
+            if (flat_menu::available() && snapshot && menu_session && session->connection_ready() &&
+                !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() &&
+                !flat_confirmation_view::active() &&
+                flat_menu::open_utilities(*snapshot, *menu_session)) {
+                hand_input_to_menu();
+            } else {
+                present_notification("SYNTH Utilities panel is unavailable right now");
+            }
+        }
+        if (hotkey_pressed(hotkeys.configure_npc) && !menu_mode && !regular_dialogue_blocked &&
+            !synth::ui::MenuFramework::input_captured()) {
+            const auto* owner = session.get();
+            const auto generation = runtime->generation();
+            const auto snapshot = runtime->capture_snapshot(now);
+            if (session.get() != owner || runtime->generation() != generation || !desktop_input.current()) return;
+            const auto editor_target = session->prepare_editor_target(snapshot);
+            if (!editor_target || !snapshot) {
+                present_notification("SYNTH: look at an NPC, or speak to one, to edit it.");
+            } else {
+                std::optional<flat_menu::Target> target;
+                if (const auto menu_session = session->menu_session()) {
+                    const auto it = std::ranges::find(snapshot->actors(), editor_target->form,
+                                                      &synth::core::ActorSnapshot::form_id);
+                    if (it != snapshot->actors().end() && !it->disabled() && !it->name().empty()) {
+                        target = flat_menu::Target{*menu_session, it->form_id(), it->base_form_id(),
+                            it->origin_plugin(), it->base_origin_plugin(), it->playthrough_id(),
+                            it->name(), true, controls.selection.mode, controls.selection.model_slot};
+                    }
+                }
+                if (!target) {
+                    present_notification("SYNTH: that NPC cannot be edited right now.");
+                } else {
+                    auto nearby = session->prepare_chat_targets(snapshot);
+                    if (flat_menu::available() && session->connection_ready() &&
+                        !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() &&
+                        !flat_confirmation_view::active() &&
+                        flat_menu::open_configure_npc(*session, *snapshot, *target, nearby)) {
+                        hand_input_to_menu();
+                    } else {
+                        present_notification("SYNTH: that NPC cannot be edited right now.");
+                    }
+                }
+            }
+        }
+        if (hotkey_pressed(hotkeys.release_orders) && !menu_mode && !regular_dialogue_blocked &&
+            !synth::ui::MenuFramework::input_captured()) {
+            RE::Actor* actor = nullptr;
+            if (const auto raw_handle = synth::adapters::FlatPickedReference::read(); raw_handle && *raw_handle != 0) {
+                RE::ObjectRefHandle handle;
+                std::memcpy(static_cast<void*>(&handle), &*raw_handle, sizeof(handle));
+                if (auto ref = handle.get(); ref && !ref->IsDeleted() && !ref->IsDisabled()) {
+                    auto* candidate = ref->As<RE::Actor>();
+                    if (candidate && candidate->GetFormID() != 0x14) actor = candidate;
+                }
+            }
+            if (!actor) {
+                present_notification("SYNTH: look at an NPC to reset it.");
+            } else {
+                const auto actor_id = actor->GetFormID();
+                const bool order_released = synth::adapters::commonlib::FlatOrderAction::release_for_actor(actor_id);
+                const bool wait_released = synth::adapters::commonlib::FlatWaitPackage::release_for_actor(actor_id);
+                const char* raw_name = actor->GetDisplayFullName();
+                const std::string name = (raw_name && *raw_name) ? raw_name : "NPC";
+                if (order_released || wait_released) {
+                    present_notification("SYNTH: " + name + " is back to its own behaviour.");
+                } else {
+                    present_notification("SYNTH: " + name + " had no SYNTH packages.");
+                }
+            }
+        }
         if (hotkey_pressed(hotkeys.item_npc) && !menu_mode && !regular_dialogue_blocked &&
             !synth::ui::MenuFramework::input_captured()) {
             if (!session->object_npcs_ready()) {
@@ -2668,7 +2852,9 @@ void pump_runtime_impl(bool& dub_checked) {
         const char* menu_vision = menu_kind(MenuKind::portrait) ? "npc_portrait" :
                                   menu_kind(MenuKind::vision_store) ? "store_only" :
                                   menu_kind(MenuKind::vision_describe) ? "describe" : nullptr;
-        const auto pip_vision = desktop_input.pip_vision(hotkeys.pip_vision, regular_dialogue_blocked);
+        const bool pip_gestures = local_configuration ? local_configuration->extended.pip_vision_gestures
+                                                      : configuration.extended.pip_vision_gestures;
+        const auto pip_vision = desktop_input.pip_vision(hotkeys.pip_vision, regular_dialogue_blocked, pip_gestures);
         // Manual gestures win even on the last frame of automatic preparation.
         const bool manual_vision = menu_vision || desktop_input.pip_vision_pending() ||
                                    pip_vision != synth::input::PressGestureEvent::none;

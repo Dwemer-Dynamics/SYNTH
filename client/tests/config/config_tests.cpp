@@ -213,7 +213,7 @@ void test_settings_catalog_matches_configuration() {
 
     // Extended MCM settings catalog (persisted in SYNTH_mcm.ini) covers Fallout 4 granular
     // activation categories, perception, seat parameters, PipVision gestures, recording limit, and extra hotkeys.
-    CHECK(extended_settings.size() == 22);
+    CHECK(extended_settings.size() == 20);
     for (const auto& ext : extended_settings) {
         CHECK(ext.label != nullptr && *ext.label != 0);
         CHECK(ext.help != nullptr && *ext.help != 0);
@@ -230,7 +230,6 @@ void test_settings_catalog_matches_configuration() {
     CHECK(find_extended_setting("AutoActivate", "NamedOnly") != nullptr);
     CHECK(find_extended_setting("Perception", "Enabled") != nullptr);
     CHECK(find_extended_setting("Seat", "SearchRadius") != nullptr);
-    CHECK(find_extended_setting("Seat", "GroundFallback") != nullptr);
     CHECK(find_extended_setting("PipVision", "Gestures") != nullptr);
     CHECK(find_extended_setting("Voice", "MaxRecordingSeconds") != nullptr);
     CHECK(find_extended_setting("Hotkeys", "RecentContext") != nullptr);

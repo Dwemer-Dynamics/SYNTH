@@ -254,6 +254,10 @@ const char* pump(core::RuntimeGeneration argGeneration, bool argBlocked) {
         }
         const auto health = views.GetViewHealth(view);
         if (!shown) {
+            if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
+                close();
+                return nullptr;
+            }
             // The shell failed to load or answer: PrismaUI cannot show it, so the system browser opens the page.
             if (health >= api::ViewHealth::kLoadFailed || Clock::now() >= deadline) {
                 const auto target = url;

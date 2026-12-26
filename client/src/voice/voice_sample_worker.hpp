@@ -164,6 +164,18 @@ struct VoiceTypesReportResult final {
     return bulk && initial.supported && failed == 0 && !cancelled;
 }
 
+[[nodiscard]] inline std::uint64_t compute_unavailable_voice_count(
+    const std::vector<std::string>& known_voice_types,
+    const SampleIndex::Samples& samples) {
+    std::set<std::string> unavailable;
+    for (const auto& raw : known_voice_types) {
+        auto id = lower(raw);
+        if (!safe_component(id)) continue;
+        if (!samples.contains(id)) unavailable.insert(std::move(id));
+    }
+    return static_cast<std::uint64_t>(unavailable.size());
+}
+
 #if defined(_WIN32)
 
 // Owns a separate connection and worker: bulk cloning cannot occupy dialogue/speech lanes.
@@ -184,6 +196,11 @@ public:
     void configure(std::vector<std::string> plugins) {
         std::scoped_lock lock{mutex_};
         plugins_ = std::move(plugins);
+    }
+
+    void set_known_voice_types(std::vector<std::string> voice_types) {
+        std::scoped_lock lock{mutex_};
+        known_voice_types_ = std::move(voice_types);
     }
 
     void request(std::string voice, std::string actor) {
@@ -254,6 +271,7 @@ private:
     };
 
     // Uploads a versioned envelope and checks ownership before accepting a saved/ready result.
+    // Throws ServiceError only when the server cannot be reached; per-voice HTTP errors fail that voice only.
     bool exchange(const Sample& sample, const std::string& actor, bool probe,
                   const client::Cancelled& cancelled) {
         const auto request_id = "voice:" + std::to_string(generation_.generation().value()) + ":" +
@@ -283,7 +301,7 @@ private:
             .body = std::move(body), .timeout_ms = 35'000,
             .accept = "application/json", .maximum_response_bytes = 16'384}, cancelled);
         if (cancelled()) return false;
-        if (!result.delivered()) throw ServiceError{"Voice server unavailable or timed out"};
+        if (!result.delivered()) throw ServiceError{"The server could not be reached."};
         const auto response = json::parse(result.response.body);
         const auto text = [&](const char* key) {
             const auto* field = response.find(key);
@@ -295,14 +313,12 @@ private:
             generation->as_double() != static_cast<double>(generation_.generation().value()))
             throw std::runtime_error{"Voice response ownership mismatch"};
         if (probe && result.response.status == 404) return false;
-        if (result.response.status >= 500 || result.response.status == 409)
-            throw ServiceError{"Voice service stopped: " + text("error").substr(0, 180)};
         const auto* ok = response.find("ok");
         if (result.response.status != 200 || !ok || !ok->is_bool() || !ok->as_bool())
-            throw std::runtime_error{"Voice import rejected: " + text("error").substr(0, 180)};
+            throw std::runtime_error{"Voice import failed (" + std::to_string(result.response.status) + "): " + text("error").substr(0, 180)};
         const auto* ready = response.find("ready");
         if (!ready || !ready->is_bool() || !ready->as_bool())
-            throw ServiceError{"Sample saved; voice backend is not ready (retry from Tools)"};
+            throw std::runtime_error{"Sample saved; voice backend is not ready (retry from Tools)"};
         return true;
     }
 
@@ -313,6 +329,7 @@ private:
             Job job;
             Progress current;
             std::vector<std::string> plugins;
+            std::vector<std::string> known_voice_types;
             std::uint64_t epoch{};
             {
                 std::unique_lock lock{mutex_};
@@ -324,6 +341,7 @@ private:
                 job = std::move(jobs_.front());
                 jobs_.pop_front();
                 plugins = plugins_;
+                known_voice_types = known_voice_types_;
                 epoch = epoch_.load(std::memory_order_acquire);
                 active_ = true;
                 current = progress_ = {indexed ? Phase::running : Phase::discovering, job.all};
@@ -362,10 +380,11 @@ private:
                 auto& failed = current.failed;
                 current.total = job.all ? index.samples().size() : (index.samples().contains(job.voice) ? 1 : 0);
                 const auto total = current.total;
+                const auto unavailable = compute_unavailable_voice_count(known_voice_types, index.samples());
                 std::string last_failure;
                 const auto voice_ids = job.all ? collect_voice_ids(index.samples()) : std::vector<std::string>{};
                 const auto initial_report = (job.all && !cancelled())
-                    ? post_voice_types(transport_, voice_ids, false, 0, cancelled)
+                    ? post_voice_types(transport_, voice_ids, false, unavailable, cancelled)
                     : VoiceTypesReportResult{};
                 for (const auto& [voice, sample] : index.samples()) {
                     if (!job.all && voice != job.voice) continue;
@@ -385,9 +404,11 @@ private:
                         }
                         if (!cancelled()) ++complete;
                     } catch (const ServiceError&) {
-                        // Stop promptly on backend/session failure, but skip individual bad recordings.
+                        // Server unreachable: stop bulk export immediately; every other sample would fail the same way.
+                        ++failed;
                         throw;
                     } catch (const std::exception& error) {
+                        // Try once, count the failure, and move on to the next voice.
                         ++failed;
                         last_failure = voice + ": " + error.what();
                         status(error.what());
@@ -395,7 +416,7 @@ private:
                     }
                 }
                 if (should_finalize_voice_types(job.all, initial_report, failed, cancelled())) {
-                    (void)post_voice_types(transport_, voice_ids, true, 0, cancelled, initial_report.style);
+                    (void)post_voice_types(transport_, voice_ids, true, unavailable, cancelled, initial_report.style);
                 }
                 current.phase = failed ? Phase::failed : (complete ? Phase::complete : Phase::empty);
                 if (std::chrono::steady_clock::now() >= job_deadline) current.phase = Phase::timeout;
@@ -404,7 +425,8 @@ private:
                 else if (cancelled()) status("Voice import cancelled; saved samples are kept.");
                 else if (!job.all && complete == 0) status("No supported sample found for " + job.voice + ". Use TTS Studio to upload one.");
                 else status("Voice samples: " + std::to_string(complete) + " ready, " + std::to_string(failed) +
-                            " failed; " + std::to_string(index.unsupported_archives()) + " unsupported archives. " +
+                            " failed" + (unavailable ? ", " + std::to_string(unavailable) + " unavailable" : "") +
+                            "; " + std::to_string(index.unsupported_archives()) + " unsupported archives. " +
                             (last_failure.empty() ? "Preview in TTS Studio." : "Last failure: " + last_failure));
             } catch (const std::exception& error) {
                 const auto now = std::chrono::steady_clock::now();
@@ -435,6 +457,7 @@ private:
     std::condition_variable changed_;
     std::deque<Job> jobs_;
     std::vector<std::string> plugins_;
+    std::vector<std::string> known_voice_types_;
     std::map<std::string, std::chrono::steady_clock::time_point> attempted_;
     std::string status_{"Voices import automatically when you speak to an NPC."};
     Progress progress_{Phase::idle};

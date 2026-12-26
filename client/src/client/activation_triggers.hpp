@@ -232,7 +232,8 @@ public:
                 return actor_key(identity(candidate)) == automatic_key;
             });
             if (found != snapshot->actors().end() &&
-                !targeting::child_activation_allowed(*found, configuration_.activation.children_mode, !manual)) {
+                (!targeting::child_activation_allowed(*found, configuration_.activation.children_mode, !manual) ||
+                 !targeting::extended_activation_allowed(*found, configuration_.activation, configuration_.extended, !manual))) {
                 return false;
             }
         }

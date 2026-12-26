@@ -46,15 +46,47 @@ public:
         return code < pressed_.size() && std::exchange(pressed_[code], false) && current();
     }
 
-    [[nodiscard]] PressGestureEvent pip_vision(std::uint32_t code, bool blocked) noexcept {
+    [[nodiscard]] PressGestureEvent pip_vision(std::uint32_t code, bool blocked, bool gestures_enabled = true) noexcept {
         if (blocked || !code || code >= down_.size() || !current()) {
             pip_vision_.reset();
             pip_held_ = false;
             return PressGestureEvent::none;
         }
+        if (!gestures_enabled) {
+            pip_vision_.reset();
+            pip_held_ = false;
+            return pressed(code) ? PressGestureEvent::hold : PressGestureEvent::none;
+        }
         // A held level is meaningful only after an admitted press, including after a menu or rebind.
         pip_held_ = pressed(code) || (pip_held_ && down_[code]);
         return pip_vision_.update(pip_held_, last_poll_);
+    }
+
+    // Detects a fresh press of the currently open view's own toggle hotkey so each key closes only its own view.
+    [[nodiscard]] bool poll_view_toggle(std::uint32_t toggle_key) noexcept {
+        if (!available() || toggle_key == 0 || toggle_key >= 256) {
+            reset_menu_toggle();
+            return false;
+        }
+        if (!menu_toggle_primed_ || menu_toggle_key_ != toggle_key) {
+            menu_toggle_primed_ = true;
+            menu_toggle_key_ = toggle_key;
+            // Prime as down so holding the key that opened the view never closes it on the next frame.
+            menu_toggle_down_ = true;
+            return false;
+        }
+        const auto scan = (toggle_key & 0x80U) != 0 ? 0xE000U | (toggle_key & 0x7FU) : toggle_key;
+        const auto vk = MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
+        const bool now_down = vk != 0 && (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0;
+        const bool edge = now_down && !menu_toggle_down_;
+        menu_toggle_down_ = now_down;
+        return edge;
+    }
+
+    void reset_menu_toggle() noexcept {
+        menu_toggle_primed_ = false;
+        menu_toggle_key_ = 0;
+        menu_toggle_down_ = true;
     }
 
     [[nodiscard]] bool pip_vision_pending() const noexcept { return pip_vision_.pending(); }
@@ -104,7 +136,9 @@ private:
         pressed_.fill(false);
         for (const auto code : {keys.toggle_voice, keys.open_mic_mute, keys.talk_to_npc, keys.write_diary,
                                 keys.synth_control, keys.cancel_conversation, keys.continue_speaking,
-                                keys.chat_status, keys.item_npc, keys.hard_halt, keys.pip_vision, keys.manual_activate}) {
+                                keys.chat_status, keys.item_npc, keys.hard_halt, keys.pip_vision, keys.manual_activate,
+                                keys.recent_context, keys.configure_npc, keys.release_orders,
+                                keys.utilities}) {
             if (code == 0 || code >= down_.size()) continue;
             // Restore DirectInput's extended-key bit as the Windows 0xE0 scan-code prefix.
             const auto scan = (code & 0x80U) != 0 ? 0xE000U | (code & 0x7FU) : code;
@@ -176,6 +210,9 @@ private:
     std::array<bool, 256> pressed_{};
     PressGesture pip_vision_;
     bool pip_held_{};
+    bool menu_toggle_primed_{};
+    std::uint32_t menu_toggle_key_{};
+    bool menu_toggle_down_{true};
 };
 
 }  // namespace synth::input
