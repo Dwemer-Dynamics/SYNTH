@@ -41,7 +41,7 @@ final class DialogueManager
         private SpeechManager $speech, private UtteranceDao $utterances, private TurnOutput $output, private SongLibrary $songs,
         private ?WorldKnowledgeManager $knowledge = null, private ?\Closure $legacy = null) {}
 
-    // Scene notes and extension stores use the shared session. Scope it to each adapter call,
+    // Scene notes, line routing and extension stores use the shared session. Scope it to each call,
     // leaving provider streaming and reply ownership on the native request.
     private function withSession(callable $call): mixed
     {
@@ -197,7 +197,7 @@ final class DialogueManager
             $this->output->assertActive();
             $payload = ['speaker' => $turn->character->identity, 'native_turn' => true, 'text' => $text];
             if ($speech !== null) $payload['speech'] = $speech;
-            $this->output->dialogue($suffix, $lineId, $payload);
+            $this->withSession(fn() => $this->output->dialogue($suffix, $lineId, $payload));
             $timing->mark('line1_published');
             $count++;
             $spoken[] = $text;
