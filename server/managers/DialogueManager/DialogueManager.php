@@ -39,7 +39,14 @@ final class DialogueManager
     public function __construct(private SessionManager $sessions, private CharacterManager $characters,
         private ContextManager $context, private PromptManager $prompts, private LlmDriver $llm,
         private SpeechManager $speech, private UtteranceDao $utterances, private TurnOutput $output, private SongLibrary $songs,
-        private ?WorldKnowledgeManager $knowledge = null) {}
+        private ?WorldKnowledgeManager $knowledge = null, private ?\Closure $legacy = null) {}
+
+    // Scene notes, line routing and extension stores use the shared session. Scope it to each call,
+    // leaving provider streaming and reply ownership on the native request.
+    private function withSession(callable $call): mixed
+    {
+        return $this->legacy === null ? $call() : ($this->legacy)($call);
+    }
 
     public function converse(array $event, ?\SYNTHClaimedRequest $owner = null): void
     {
@@ -109,9 +116,9 @@ final class DialogueManager
         if (!$this->llm->supports($character->connector)) throw new TurnRejected('llm_connector_unsupported');
         // Voice is optional: a profile without a portable TTS connector is admitted and answers as text.
         // Extension filter (API 1.1 dialogue.request.received): may rewrite the player's text; never throws.
-        $received = ExtensionManager::filterHook(Hooks::DIALOGUE_REQUEST_RECEIVED, ['request_id' => strval($request->event['request_id'] ?? ''),
+        $received = $this->withSession(fn() => ExtensionManager::filterHook(Hooks::DIALOGUE_REQUEST_RECEIVED, ['request_id' => strval($request->event['request_id'] ?? ''),
             'character_key' => $character->key, 'npc_name' => $character->displayName(), 'player_name' => $request->playerName(),
-            'text' => $request->text()]);
+            'text' => $request->text()]));
         if ($received['text'] !== $request->text()) {
             $changed = $request->event;
             $changed['payload']['text'] = $received['text'];
@@ -146,10 +153,10 @@ final class DialogueManager
                 $this->context->skills($request, $character), $knowledge,
                 $quest['reports'] || $quest['participant_background'] ? \synthQuestKnowledgePrompt($quest) : '', $latestDiary,
                 implode("\n", array_filter([$this->context->noteKnowledge($request, $character), $this->context->recentReads($character)])),
-                SceneNote::promptSection($request->event, time()));
+                $this->withSession(fn() => SceneNote::promptSection($request->event, time())));
             // Extension hook (no-op without enabled extensions; never throws).
-            $messages = ExtensionManager::dialoguePrompt($messages, ['character_key' => $character->key,
-                'npc_name' => $character->displayName(), 'player_name' => isset($situation['player']) ? $request->playerName() : '', 'world' => $situation['world'] ?? []]);
+            $messages = $this->withSession(fn() => ExtensionManager::dialoguePrompt($messages, ['character_key' => $character->key,
+                'npc_name' => $character->displayName(), 'player_name' => isset($situation['player']) ? $request->playerName() : '', 'world' => $situation['world'] ?? []]));
             $timing->mark('context_built');
         } catch (\SYNTHProtocolCancelled $error) { throw $error; }
         catch (\Throwable) { $this->output->fail('provider_failed', 'history_unavailable'); return; }
@@ -165,8 +172,8 @@ final class DialogueManager
         $emit = function (string $text) use (&$callId, &$plan, $turn, $timing, &$count, &$voiceNoted, &$spoken, &$committed): void {
             $this->output->assertActive();
             // Extension filter (API 1.1 dialogue.reply.parsed): one parsed line; an empty text drops it. Never throws.
-            $parsed = ExtensionManager::filterHook(Hooks::DIALOGUE_REPLY_PARSED, ['request_id' => strval($turn->request->event['request_id'] ?? ''),
-                'character_key' => $turn->character->key, 'npc_name' => $turn->character->displayName(), 'line_index' => $count, 'text' => $text]);
+            $parsed = $this->withSession(fn() => ExtensionManager::filterHook(Hooks::DIALOGUE_REPLY_PARSED, ['request_id' => strval($turn->request->event['request_id'] ?? ''),
+                'character_key' => $turn->character->key, 'npc_name' => $turn->character->displayName(), 'line_index' => $count, 'text' => $text]));
             $text = trim($parsed['text']);
             if ($text === '') return;
             if ($count >= self::MAX_LINES) throw new \LengthException('provider_output_too_many_lines');
@@ -190,7 +197,7 @@ final class DialogueManager
             $this->output->assertActive();
             $payload = ['speaker' => $turn->character->identity, 'native_turn' => true, 'text' => $text];
             if ($speech !== null) $payload['speech'] = $speech;
-            $this->output->dialogue($suffix, $lineId, $payload);
+            $this->withSession(fn() => $this->output->dialogue($suffix, $lineId, $payload));
             $timing->mark('line1_published');
             $count++;
             $spoken[] = $text;
@@ -261,9 +268,9 @@ final class DialogueManager
         if ($state !== null) $timing->terminal($state);
         if ($state !== 'complete') return;
         // Publish only after the claimed reply committed and its terminal line flushed.
-        ExtensionManager::publish(Hooks::DIALOGUE_REPLY_COMPLETED, ['request_id' => strval($request->event['request_id'] ?? ''),
+        $this->withSession(fn() => ExtensionManager::publish(Hooks::DIALOGUE_REPLY_COMPLETED, ['request_id' => strval($request->event['request_id'] ?? ''),
             'character_key' => $character->key, 'npc_name' => $character->displayName(), 'player_name' => $request->playerName(),
-            'lines' => $spoken, 'world' => $situation['world'] ?? []]);
+            'lines' => $spoken, 'world' => $situation['world'] ?? []]));
     }
 
     // CHIM 4 ReplyChunker parity: 15-char min on line 1, 120-char min on later lines,

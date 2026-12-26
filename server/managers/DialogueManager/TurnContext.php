@@ -13,6 +13,8 @@ final class TurnContext
     public mixed $gameRequest;
     public mixed $inventoryPromptText;
     public ?\Closure $pendingPerception = null;
+    // The addressed character and world at prompt time, only for a registered reply listener.
+    public ?array $extensionReplyContext = null;
 
     public function __construct(public readonly object $db, array &$gameRequest, public readonly array $wireEvent,
         public readonly mixed $transcript, public readonly bool $autoChat, mixed &$inventoryPromptText,

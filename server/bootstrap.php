@@ -325,7 +325,7 @@ final class Bootstrap
             new ContextManager($saves, $this->db, $owner), new PromptManager(), $llm,
             new SpeechManager(new TtsWrapper(new ProfileSpeechDriver($this->db, $this->root, $this->speechConfig(), $owner, $legacy))),
             new UtteranceDao($this->db, $owner, UtteranceDao::DELIVERY_RECEIPTS), $output, new SongLibrary($this->db),
-            new WorldKnowledgeManager($this->db, $this->config, new GeneralSettingsDao($this->db)));
+            new WorldKnowledgeManager($this->db, $this->config, new GeneralSettingsDao($this->db)), $legacy);
     }
 
     /** Speech receipts: only the claimed snapshot binding and the owned receipt write; no turn services. */

@@ -82,8 +82,8 @@ counted as an extension failure, and the value continues unchanged. Events only 
 | `game.event.received` (1.1) | filter | `synth_decode_wire_event()`, before the closed-contract validation | `event`. The result goes through the same validation as a client event (an invalid change answers 422). `request_id`, `session_id`, `turn_id`, `type`, `schema`, `protocol_version` and `generation` cannot change, and an event cannot be dropped. |
 | `dialogue.request.received` (1.1) | filter | `DialogueManager::admit`, after admission | `request_id`, `character_key`, `npc_name`, `player_name`, `text`. May change `text` (1 to 2,000 characters). |
 | `dialogue.listener.resolved` (1.1) | filter | `parseDialogueListenerNames()`, the legacy pipeline's split of the model's `listener` field | `listener`, `listeners`. May change `listeners` (up to 12 names of up to 100 characters). |
-| `dialogue.context.sections` | filter | `DialogueManager::run`, after the prompt is built | context (`character_key`, `npc_name`, `player_name`, `world`) + `sections` (name => list of lines). Lines are XML-escaped and appended to the system message; names, counts and sizes are bounded. |
-| `dialogue.prompt.messages` | filter | right after the sections | context + `messages` (role/content list; shape checked). |
+| `dialogue.context.sections` | filter | `TurnCallBuilder::build` and `DialogueManager::run` | context (`character_key`, `npc_name`, `player_name`, `world`) + `sections`. Each name maps to `['after' => core key, 'lines' => list<string>]`. See `PromptSections::ANCHORS`. Core names are reserved. |
+| `dialogue.prompt.messages` | filter | after message assembly | context + `messages` (checked chat, tool call and tool result messages). |
 | `dialogue.response.schema` (1.1) | filter | `synthApplyJsonTemplateHooks()`, the legacy JSON answer format | `fields` (name => description). May add up to 8 snake_case fields; existing ones cannot change. |
 | `dialogue.reply.parsed` (1.1) | filter | `DialogueManager::run`, once per parsed line, before it is recorded, voiced and sent | `request_id`, `character_key`, `npc_name`, `line_index`, `text`. May change `text` (up to 1,000 characters); empty drops the line. |
 | `tts.text` (1.1) | filter | `SpeechManager::speak`, before a line is queued for synthesis | `character_key`, `line_id`, `text`. Changes what is voiced, not the line shown (non-empty, up to 1,000 characters). |
@@ -91,7 +91,7 @@ counted as an extension failure, and the value continues unchanged. Events only 
 | `save.loaded` (1.1) | event, inline | after the `init` event is committed (the game announced a loaded save) | `session_id`, `generation`. |
 | `plugin.settings.changed` (1.4) | event, inline, owner-only | `ExtensionManager::saveSettings()`, only to the owning enabled extension after its new values are persisted | `changed` (list of changed keys in manifest order, including secret names), `old` and `new` (maps of non-secret changed values only). |
 | `game.context.received` | event, deferrable | `synth_protocol_claim_request` after a `context` event is committed | `session_id`, `snapshot_sequence`, `world`. |
-| `dialogue.reply.completed` | event, deferrable | `DialogueManager::run`, after the reply completed | `request_id`, `character_key`, `npc_name`, `player_name`, `lines`, `world`. |
+| `dialogue.reply.completed` | event, deferrable | `TurnResponse::emit` and `DialogueManager::run`, once after a successful model reply with delivered lines from the addressed NPC. Replay, cancellation and partial failure do not publish. | `request_id`, `character_key`, `npc_name`, `player_name`, `lines`, `world`. |
 | `playthrough.started` | event, deferrable | first committed context for a playthrough across sessions and generations | `playthrough_id`, `gamets` (zero if unavailable) |
 | `game.event.recorded` | event, deferrable | each stored v2 observation in the admitted context, in history order | `event_id` (context event row), `playthrough_id`, `event_type`, `gamets`, `characters_present` (names), `payload` (`data`, `location`) |
 | `npc.registered` | event, deferrable | a runtime actor registration commits a new character | `playthrough_id`, `runtime_actor_id`, `actor_ref` |
@@ -117,10 +117,22 @@ binding or re-adoption never announces a new NPC. Delivery is best effort, with 
 
 An extension lists every hook it uses in `hooks`; registering an unlisted hook stops it from loading.
 
+Ordinary dialogue places escaped XML sections by key, including when the core uses Markdown.
+Standard history groups the character and other sections into user messages before history.
+Compact history puts inventory and character notes before history and live sections after it.
+Without history the compact system message stays whole. Empty anchors retain their positions.
+The existing list of strings used by `talk-awareness` goes last. Replacing a contribution moves
+it to the end and an empty list removes it. A malformed entry or an anchor used as a name
+rejects the handler. Other reserved names are skipped individually, including `history_timestamps`
+while History Time Labels is enabled. Short dialogue puts contributions in registration order
+in a separate background message before the final turn.
+
+Message filters can edit chat text. Existing function calls and their results must pass through
+unchanged and adjacent. Filters cannot add their own calls, receipts or provider fields.
+
 ## Isolation
 
-- Call sites use `ExtensionManager::dialoguePrompt()` and `::publish()`, which never throw. With nothing enabled
-  they cost one `is_file()` check and return the input.
+- The dialogue builders skip prompt filters without enabled listeners and log hook failures.
 - A handler that throws, or a filter returning an invalid value, is logged and skipped; the value continues
   unchanged and other extensions still run. A load failure disables only that extension (`failures()`).
 - Successful handlers over 50 ms log their duration, including queued handlers.

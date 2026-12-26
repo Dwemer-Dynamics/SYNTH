@@ -2,6 +2,10 @@
 
 namespace Synth\Managers\DialogueManager;
 
+use Synth\Core\CharacterKey;
+use Synth\Managers\ExtensionManager\ExtensionManager;
+use Synth\Managers\ExtensionManager\Hooks;
+
 // The end of an admitted legacy dialogue turn after the model call: the outcome bookkeeping (debug log rows, the
 // cheat-mode acknowledgement for an action-only reply, the Auto Chat speech row rewrite) and the response emit
 // (MAIN lock release, buffered JSON lines, the attached private thought, the client close and deferred TTS). Moved
@@ -168,6 +172,10 @@ final class TurnResponse
                 "lines" => count(\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_LINES") ?? []),
             ], "info");
 
+            if ($turn->extensionReplyContext !== null && \Synth\Bootstrap::claimedRequest()) {
+                self::publishCompletedReply($turn);
+            }
+
             // The speaker's private thought goes with its first emitted line (managers/PrivateThoughts); the text is never logged.
             try {
                 $privateThoughtOutcome = \Synth\Managers\PrivateThoughts\PrivateThoughts::attachNoted();
@@ -194,6 +202,31 @@ final class TurnResponse
             $synthResponseEmittedBeforePostrequest = true;
         }
         return $synthResponseEmittedBeforePostrequest;
+    }
+
+    // Use the committed wire text for both streaming and buffered replies. A player echo and
+    // other companions' lines can share the response, but only the addressed NPC owns this turn.
+    private static function publishCompletedReply(TurnContext $turn): void
+    {
+        $context = $turn->extensionReplyContext;
+        $requestId = $turn->wireEvent['request_id'] ?? '';
+        if ($requestId === '' || $context['character_key'] === '') return;
+
+        $lines = [];
+        foreach (explode("\n", (string) \Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY')) as $wire) {
+            $row = json_decode($wire, true);
+            if (($row['type'] ?? '') !== 'dialogue' || ($row['request_id'] ?? '') !== $requestId) continue;
+            $payload = $row['payload'];
+            $text = $payload['text'] ?? '';
+            if (trim($text) !== '' && CharacterKey::of($payload['speaker'] ?? []) === $context['character_key']) {
+                $lines[] = $text;
+            }
+        }
+        if ($lines !== []) {
+            ExtensionManager::publish(Hooks::DIALOGUE_REPLY_COMPLETED, $context + [
+                'request_id' => $requestId, 'lines' => $lines,
+            ]);
+        }
     }
 
     /**

@@ -129,6 +129,8 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
 
     // Rebuild for each caller so a worker cannot carry a previous turn's scene notes into the next prompt.
     \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', '');
+    \Synth\Bootstrap::set('PROMPT_NEARBY_SECTION_MAP', []);
+    $nearbyChunks = [];
     $lastDialog = array(); // Initialize the return array
     $followers=[];
     $actorsInRangeList=DataBeingsInCloseRange();
@@ -463,15 +465,12 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
     $followers[]=((string)\Synth\Bootstrap::config('PLAYER_NAME'));
     $followersV2[]=\Synth\Bootstrap::config("PLAYER_NAME");
 
-    if (!\Synth\Bootstrap::has('PROMPT_NEARBY_SECTIONS')) {
-        \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', "");
-    }
-    \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . ("\n<nearby_actors>\n# NEARBY ACTORS/NPC IN THE SCENE \n## $actorsInRange\n</nearby_actors>"));
+    $nearbyChunks['nearby_actors'] = "\n<nearby_actors>\n# NEARBY ACTORS/NPC IN THE SCENE \n## $actorsInRange\n</nearby_actors>";
 
     if ($factionDescriptions && synthPromptContextSectionEnabled('enabled_sections', 'group_descriptions')) {
         $section = "\n<group_descriptions>\n# GROUP/FACTION DESCRIPTIONS\n"
             . implode("\n", $factionDescriptions) . "\n</group_descriptions>";
-        \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . $section);
+        $nearbyChunks['group_descriptions'] = $section;
     }
 
     // Add nearby items to context if available
@@ -629,10 +628,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                 ? "# NEARBY ITEMS\nFormat: RefID:ItemName (quantity); use the RefID for PickupItem"
                 : "# NEARBY ITEMS\nFormat: RefID:ItemName; use the RefID for PickupItem";
             $contextContent = "<nearby_items>\n{$nearbyItemsHeader}\n\n{$itemsText}{$descriptionText}\n</nearby_items>";
-            if (!\Synth\Bootstrap::has('PROMPT_NEARBY_SECTIONS')) {
-                \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', "");
-            }
-            \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . ("\n" . $contextContent));
+            $nearbyChunks['nearby_items'] = "\n" . $contextContent;
         }
     }
 
@@ -659,15 +655,12 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
     }
 
 	if (!$spectating && $followersString!=\Synth\Bootstrap::config("PLAYER_NAME") && !empty($followersString)) {
-	    if (!\Synth\Bootstrap::has('PROMPT_NEARBY_SECTIONS')) {
-	        \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', "");
-	    }
-	    \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . ("\n<adventuring_party>
+	    $nearbyChunks['adventuring_party'] = "\n<adventuring_party>
         # ADVENTURING PARTY
 	     $followersString are together as an **adventuring party**, acting as close companions.
 	     - The others **can know each other**, but they are **not part** of {$followersString}'s group.
 	     - Generally speaking, any mention of **plans, missions, or objectives** refers **only to the adventuring party**, never to the other NPCs.
-	     </adventuring_party>"));
+	     </adventuring_party>";
 	}
     $arr_poi = DataPosibleLocationsToGo();
     if (isset($arr_poi) && is_array($arr_poi) && (count($arr_poi) > 0)) {
@@ -687,15 +680,11 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
         }
 
         if (count($arr_poi) > 0) {
-            if (!\Synth\Bootstrap::has('PROMPT_NEARBY_SECTIONS')) {
-                \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', "");
-            }
-            \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . ("\n<points_of_interest>\n# POIs - Points of Interest nearby \n## ". (implode("\n## ",$arr_poi))."\n</points_of_interest>"));
+            $nearbyChunks['points_of_interest'] = "\n<points_of_interest>\n# POIs - Points of Interest nearby \n## ". (implode("\n## ",$arr_poi))."\n</points_of_interest>";
         }
     }
 
-    \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS')
-        . \Synth\Managers\ContextManager\SceneNote::promptSection($turnEvent, time()));
+    $nearbyChunks['scene_notes'] = \Synth\Managers\ContextManager\SceneNote::promptSection($turnEvent, time());
 
     // Compact CHIM-style nearby actor list from the latest structured game snapshot.
     $nearbyActorsList = !empty(\Synth\Bootstrap::config('SYNTH_ROLEMASTER_BORED_ACTORS')) &&
@@ -704,13 +693,13 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
         : synthNearbyActorNamesFromPayload(false, false);
     if ($spectating) $nearbyActorsList = \Synth\Managers\ContextManager\Spectator::npcNames($nearbyActorsList);
     if (!empty($nearbyActorsList)) {
-        if (!\Synth\Bootstrap::has('PROMPT_NEARBY_SECTIONS')) {
-            \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', "");
-        }
-        \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . ("\n<actors_nearby>\n" . implode(", ", $nearbyActorsList) . "\n</actors_nearby>"));
+        $nearbyChunks['actors_nearby'] = "\n<actors_nearby>\n" . implode(", ", $nearbyActorsList) . "\n</actors_nearby>";
     }
 
 
+    // Keep the legacy string for the rolemaster and the section keys for dialogue.
+    \Synth\Bootstrap::set('PROMPT_NEARBY_SECTION_MAP', $nearbyChunks);
+    \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', implode('', $nearbyChunks));
     $lastDialog=[];
     // This function originally returned an array, now it's directly filling PROMPT_NEARBY_SECTIONS.
     // MUST return an array, even if empty; Review where is called to ensure it's handled properly

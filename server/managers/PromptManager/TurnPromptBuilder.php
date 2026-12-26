@@ -3,6 +3,8 @@
 namespace Synth\Managers\PromptManager;
 
 use Synth\Managers\DialogueManager\TurnContext;
+use Synth\Managers\ExtensionManager\ExtensionManager;
+use Synth\Managers\ExtensionManager\Hooks;
 
 // Builds the system prompt of an admitted legacy dialogue turn: the dynamic biography and middle-term memory, world and
 // PipVision context, the JSON response state, nearby actors, audience, equipment, combat, actor and world state, the
@@ -103,11 +105,21 @@ final class TurnPromptBuilder
             synthEnsureNarratorJsonResponseState('JSON_RESPONSE');
         }
 
-        // Build nearby sections string
-        $nearbySections = "";
+        // Build nearby sections string and preserve keyed core blocks for anchor-based extension placement.
+        $nearbyBase = "";
+        $nearbyBaseSections = [];
         if (\Synth\Bootstrap::has('PROMPT_NEARBY_SECTIONS') && !empty(\Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS'))) {
-            $nearbySections = \Synth\Bootstrap::config("PROMPT_NEARBY_SECTIONS");
+            $nearbyBase = (string) \Synth\Bootstrap::config("PROMPT_NEARBY_SECTIONS");
+            $rawNearbyMap = \Synth\Bootstrap::has('PROMPT_NEARBY_SECTION_MAP')
+                ? \Synth\Bootstrap::config('PROMPT_NEARBY_SECTION_MAP')
+                : null;
+            if (is_array($rawNearbyMap) && implode('', $rawNearbyMap) === $nearbyBase) {
+                $nearbyBaseSections = $rawNearbyMap;
+            } else {
+                $nearbyBaseSections = ['nearby_actors' => $nearbyBase];
+            }
         }
+        $nearbySections = "";
         $turnActorStates = is_array(\Synth\Bootstrap::config('SYNTH_TURN_ACTOR_STATES') ?? null)
             ? array_slice(\Synth\Bootstrap::config('SYNTH_TURN_ACTOR_STATES'), 0, 16)
             : [];
@@ -417,22 +429,43 @@ final class TurnPromptBuilder
             "#NARRATOR_NAME#" => function_exists('synthGetNarratorRoleplayName') ? synthGetNarratorRoleplayName() : 'The Narrator',
         ];
 
-        // messages[0] (role: system): STABLE PREFIX ONLY (roleplay instructions, static character bio/personality/speechstyle, static standing guidance).
-        $stablePromptRaw = "<roleplay_instructions>\n" . \Synth\Bootstrap::config("PROMPT_HEAD") .
-            "\n</roleplay_instructions>" .
-            "\n\n<character>\n" . \Synth\Bootstrap::config("SYNTH_PERS") . $staticBiography . $latestDiaryContext . $objectNpcGuidance . $characterBottomInjections .
-            "\n</character>" . $paralinguisticTagsPrompt . "\n";
+        // Inventory is observed with nearby actors. Keep its profile slot even when empty.
+        $rawProfile = [
+            'roleplay_instructions' => "<roleplay_instructions>\n" . \Synth\Bootstrap::config("PROMPT_HEAD") . "\n</roleplay_instructions>",
+            'inventory' => '',
+            'character' => "\n\n<character>\n" . \Synth\Bootstrap::config("SYNTH_PERS") . $staticBiography . $latestDiaryContext . $objectNpcGuidance . $characterBottomInjections . "\n</character>",
+            'paralinguistic_tags' => $paralinguisticTagsPrompt . "\n",
+        ];
 
         $rechatVolatileNotes = trim(strval(\Synth\Bootstrap::config('SYNTH_RECHAT_VOLATILE_NOTES') ?? ''));
         $rechatNotesBlock = $rechatVolatileNotes !== '' ? "\n\n" . $rechatVolatileNotes : '';
 
         // Post-history role: system message: ALL VOLATILE LIVE CONTEXT (clock/world, dynamic activity/condition,
         // live scene observation, private thoughts, visual context, knowledge, general instructions, actions, combat, nearby/equipment/states).
-        $volatilePromptRaw = $volatileCharacterBlocks . $privateThoughtsBlock . $worldPrompt .
-            ($sceneObservationBlock !== '' ? "\n\n" . $sceneObservationBlock : '') .
-            ($visualContextPrompt !== '' ? "\n\n" . $visualContextPrompt : '') . $knowledgeSection .
-            "\n\n<general_instructions>\n" . \Synth\Bootstrap::config("COMMAND_PROMPT") . $rechatNotesBlock .
-            "\n</general_instructions>" . $actionsList . $combatSection . $nearbySections . $promptBottomInjections . "\n";
+        // Empty slots still define insertion points. Memories and rumors have no separate live block in SYNTH.
+        $rawVolatileSections = [
+            'volatile_character' => $volatileCharacterBlocks . $privateThoughtsBlock,
+            'world' => $worldPrompt,
+            'scene_observation' => $sceneObservationBlock !== '' ? "\n\n" . $sceneObservationBlock : '',
+            'visual_context' => $visualContextPrompt !== '' ? "\n\n" . $visualContextPrompt : '',
+            'knowledge' => $knowledgeSection,
+            'memories' => '',
+            'rumors' => '',
+            'general_instructions' => "\n\n<general_instructions>\n" . \Synth\Bootstrap::config("COMMAND_PROMPT") . $rechatNotesBlock . "\n</general_instructions>",
+            'available_actions_list' => $actionsList,
+            'combat' => $combatSection,
+            'nearby_actors' => $nearbyBaseSections['nearby_actors'] ?? '',
+            'group_descriptions' => $nearbyBaseSections['group_descriptions'] ?? '',
+            'nearby_creatures' => '',
+            'nearby_items' => $nearbyBaseSections['nearby_items'] ?? '',
+            'adventuring_party' => $nearbyBaseSections['adventuring_party'] ?? '',
+            'points_of_interest' => $nearbyBaseSections['points_of_interest'] ?? '',
+            'scene_notes' => $nearbyBaseSections['scene_notes'] ?? '',
+            'actors_nearby' => $nearbyBaseSections['actors_nearby'] ?? '',
+            'nearby_observations' => $nearbySections,
+            'plugin_injections' => $promptBottomInjections,
+        ];
+        $nearbySections = $nearbyBase . $nearbySections;
 
         $promptCompositionSections = [
             'roleplay_instructions' => \Synth\Bootstrap::config('PROMPT_HEAD') ?? '',
@@ -451,17 +484,43 @@ final class TurnPromptBuilder
         ];
 
         $stableSystemPrompt = self::synthApplyPromptContextOptionsToSystemPrompt(
-            self::synthFormatPromptXmlSections(strtr($stablePromptRaw, $placeholders))
+            self::synthFormatPromptXmlSections(strtr(implode('', $rawProfile), $placeholders))
         );
-        $volatileSystemPrompt = self::synthApplyPromptContextOptionsToSystemPrompt(
-            self::synthFormatPromptXmlSections(strtr($volatilePromptRaw, $placeholders))
-        );
+        // Keep the original single formatting pass and whitespace when no extension needs the keys.
+        require_once dirname(__DIR__) . '/ExtensionManager/ExtensionManager.php';
+        $keyed = ExtensionManager::wants(Hooks::DIALOGUE_CONTEXT_SECTIONS);
+        if (!$keyed) {
+            $rawVolatileSections = ['_volatile' => implode('', $rawVolatileSections) . "\n"];
+        }
+        $volatileXmlSections = [];
+        foreach ($rawVolatileSections as $sectionKey => $rawSection) {
+            if (!is_string($rawSection) || trim($rawSection) === '') {
+                continue;
+            }
+            $formattedXml = self::synthApplyPromptContextOptionsToSystemPrompt(
+                self::synthFormatPromptXmlSections(strtr($rawSection, $placeholders))
+            );
+            $trimmedXml = trim((string) $formattedXml);
+            if ($trimmedXml !== '') {
+                $volatileXmlSections[$sectionKey] = $trimmedXml;
+            }
+        }
+        $volatileSystemPromptXml = $volatileXmlSections === []
+            ? ''
+            : implode("\n\n", $volatileXmlSections) . "\n";
 
         // Resolve_Task may close only the numbered task list that survived composition into this prompt.
-        \Synth\Managers\NpcTaskManager\NpcTaskActions::confirmOffer($volatileSystemPrompt);
+        \Synth\Managers\NpcTaskManager\NpcTaskActions::confirmOffer($volatileSystemPromptXml);
         $promptHeadMarkdownEnabled = filter_var(\Synth\Bootstrap::config('PROMPT_HEAD_MARKDOWN_ENABLED') ?? true, FILTER_VALIDATE_BOOLEAN);
         $stableSystemPrompt = synthFormatPromptHeadSection($stableSystemPrompt, $promptHeadMarkdownEnabled);
-        $volatileSystemPrompt = synthFormatPromptHeadSection($volatileSystemPrompt, $promptHeadMarkdownEnabled);
+        $volatileSections = array_fill_keys(array_keys($rawVolatileSections), '');
+        foreach ($volatileXmlSections as $sectionKey => $xmlSection) {
+            $formattedSection = trim(synthFormatPromptHeadSection($xmlSection . "\n", $promptHeadMarkdownEnabled));
+            if ($formattedSection !== '') {
+                $volatileSections[$sectionKey] = $formattedSection;
+            }
+        }
+        $volatileSystemPrompt = TurnSystemPrompt::joinSections($volatileSections);
 
         $head = [['role' => 'system', 'content' => $stableSystemPrompt]];
         $compactHistoryMessage = null;
@@ -489,8 +548,19 @@ final class TurnPromptBuilder
         }
 
         $built = new TurnSystemPrompt();
+        if ($keyed) {
+            foreach ($rawProfile as $key => $raw) {
+                $xml = self::synthApplyPromptContextOptionsToSystemPrompt(
+                    self::synthFormatPromptXmlSections(strtr($raw, $placeholders))
+                );
+                $built->profileSections[$key] = trim(synthFormatPromptHeadSection($xml, $promptHeadMarkdownEnabled));
+            }
+            $built->compactHistoryEnabled = synthShouldCompactNpcContextHistory(\Synth\Bootstrap::config('SYNTH_NAME') ?? '');
+        }
         $built->head = $head;
         $built->volatileSystemPrompt = trim((string) $volatileSystemPrompt) !== '' ? $volatileSystemPrompt : '';
+        $built->volatileSections = $volatileSections;
+        $built->markdownEnabled = $promptHeadMarkdownEnabled;
         $built->compactHistoryMessage = $compactHistoryMessage;
         $built->promptCompositionSections = $promptCompositionSections;
         $built->turnActorStates = $turnActorStates;
