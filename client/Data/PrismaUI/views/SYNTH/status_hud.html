@@ -4,7 +4,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH Info HUD</title>
     <link rel="stylesheet" href="status_hud.css">
@@ -25,7 +25,6 @@
 
         <dl class="facts">
             <div class="fact"><dt>Mode</dt><dd><span class="badge mode-badge" id="mode-badge"></span></dd></div>
-            <div class="fact" id="profile-row" hidden><dt>Profile</dt><dd><span class="badge mode-badge" id="profile-badge"></span></dd></div>
         </dl>
     </div>
     <script src="status_hud.js"></script>

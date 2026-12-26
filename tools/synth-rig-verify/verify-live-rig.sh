@@ -46,6 +46,23 @@ check_http_json() {
     rm -f "$tmp_body"
 }
 
+check_http_post_json() {
+    local label="$1"
+    local url="$2"
+    local body="$3"
+    local tmp_body
+    tmp_body="$(mktemp)"
+    local code
+    code="$(curl -sS -o "$tmp_body" -w '%{http_code}' --max-time 10 \
+        -X POST -H 'Content-Type: application/json' -d "$body" "$url" 2>/dev/null || echo "000")"
+    if [ "$code" = "200" ] && python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$tmp_body" 2>/dev/null; then
+        pass "$label (HTTP $code, valid JSON)"
+    else
+        fail "$label (HTTP $code from $url)"
+    fi
+    rm -f "$tmp_body"
+}
+
 check_frameable_html() {
     local label="$1"
     local url="$2"
@@ -71,11 +88,11 @@ printf '[synth-live-rig] AUDIOCPP_URL=%s\n' "$AUDIOCPP_URL"
 check_http_json "GET /health.php" "${SYNTH_URL}/health.php"
 check_frameable_html "GET /ui/ (Server Home)" "${SYNTH_URL}/ui/"
 check_frameable_html "GET /ui/configuration?tab=player&ingame=1 (Player)" "${SYNTH_URL}/ui/configuration?tab=player&ingame=1"
-check_http_json "GET /api/v1/settings/catalog" "${SYNTH_URL}/api/v1/settings/catalog"
+check_http_post_json "POST /api/v1/settings/catalog (globals.catalog)" "${SYNTH_URL}/api/v1/settings/catalog" '{"op":"globals.catalog"}'
 check_http_json "GET /api/v1/bgl/maps" "${SYNTH_URL}/api/v1/bgl/maps"
 check_http_json "GET /api/v1/edit/npc/spectator/settings" "${SYNTH_URL}/api/v1/edit/npc/spectator/settings"
 
-# 2. Voice directory permissions (writable by www-data AND group-readable by dwemer)
+# 2. Voice directory permissions (www-data:www-data 2770, writable by www-data & group-readable by dwemer)
 if [ "${SKIP_PERMS:-0}" = "1" ]; then
     pass "data/voices permissions check (skipped via SKIP_PERMS=1)"
 else
@@ -97,25 +114,10 @@ else
         OWNER="$(stat -c '%U' "$VOICES_DIR" 2>/dev/null || echo "")"
         GROUP="$(stat -c '%G' "$VOICES_DIR" 2>/dev/null || echo "")"
         MODE="$(stat -c '%a' "$VOICES_DIR" 2>/dev/null || echo "")"
-        WW_WRITE=0
-        DW_READ=0
-        if [ "$OWNER" = "www-data" ] && [ -w "$VOICES_DIR" ] 2>/dev/null; then
-            WW_WRITE=1
-        elif sudo -n -u www-data test -w "$VOICES_DIR" 2>/dev/null; then
-            WW_WRITE=1
-        elif [ "$OWNER" = "www-data" ] && printf '%s' "$MODE" | grep -Eq '^[2367]'; then
-            WW_WRITE=1
-        fi
-        if [ "$GROUP" = "dwemer" ] && printf '%s' "$MODE" | grep -Eq '^[0-7][4567][0-7]$|^[0-7][0-7][4567][0-7]$'; then
-            DW_READ=1
-        elif sudo -n -u dwemer test -r "$VOICES_DIR" 2>/dev/null; then
-            DW_READ=1
-        fi
-
-        if [ "$WW_WRITE" = "1" ] && [ "$DW_READ" = "1" ]; then
+        if [ "$OWNER" = "www-data" ] && [ "$GROUP" = "www-data" ] && [ "$MODE" = "2770" ]; then
             pass "data/voices permissions OK ($VOICES_DIR ${OWNER}:${GROUP} ${MODE})"
         else
-            fail "data/voices permissions invalid ($VOICES_DIR ${OWNER}:${GROUP} ${MODE}; require www-data writable & dwemer group-readable)"
+            fail "data/voices permissions invalid ($VOICES_DIR ${OWNER}:${GROUP} ${MODE}; require www-data:www-data 2770)"
         fi
     fi
 fi

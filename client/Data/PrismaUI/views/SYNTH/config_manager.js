@@ -519,15 +519,18 @@
         render();
         pumpServerQueue();
         // Opened from the wheel Profile slot: show the menu target in the NPC editor without overwriting saved tab.
-        // Otherwise restore the last active top-level Settings tab if available, falling back to Global Settings or MCM.
+        // Otherwise default to Global Settings when connected (falling back to SYNTH MCM when offline).
         if (!command && npcOpenPending) selectPanel(npcTab, false);
         else if (!command) {
             const savedPage = readPref('synth_settings_tab', '');
             const savedTab = savedPage ? panelTabs.find(tab => tab.dataset.page === savedPage && !tab.disabled) : null;
-            if (savedTab && (savedTab === localTab || data.connected === true)) {
-                if (savedTab !== localTab) selectPanel(savedTab, false);
-            } else if (data.connected === true && !globalsTab.disabled) {
-                selectPanel(globalsTab, false);
+            const desiredTab = savedTab && (savedTab === localTab || data.connected === true)
+                ? savedTab
+                : (data.connected === true && !globalsTab.disabled ? globalsTab : localTab);
+            if (byId(desiredTab.getAttribute('aria-controls')).hidden) {
+                selectPanel(desiredTab, false);
+            } else if (desiredTab === globalsTab) {
+                requestGlobals();
             }
         }
         if (document.activeElement === document.body) {
@@ -772,31 +775,36 @@
         return card;
     }
 
-    // Server Address card: the title page's address check and write, with a note under the field.
+    // Server Address card: the title page's address check and write, with Save and Default buttons.
+    const DEFAULT_SERVER_ADDRESS = 'http://127.0.0.1:8110/synth/';
     let addressDraft = null, addressNote = null;
     function serverAddressCard() {
         const stored = typeof confirmed.status?.server === 'string' ? confirmed.status.server : '';
         const card = element('section', 'settings-section');
         const row = element('div', 'field mcm-row');
         row.dataset.setting = 'Server.BaseUrl';
-        row.dataset.help = 'Address of your SYNTH server. Default is http://127.0.0.1:8110/synth/. Press Save after typing.';
+        row.dataset.help = 'Address of your SYNTH server. Default is ' + DEFAULT_SERVER_ADDRESS + '. Press Save after typing.';
         const line = element('div', 'mcm-control');
         const input = element('input', 'mcm-address');
         input.type = 'text';
         input.maxLength = 512;
         input.spellcheck = false;
-        input.placeholder = 'http://127.0.0.1:8110/synth/';
+        input.placeholder = DEFAULT_SERVER_ADDRESS;
         input.setAttribute('aria-label', 'Server Address');
         input.value = addressDraft ?? stored;
         // Typing is held while a save is pending, so nothing typed during the round trip is lost.
         input.readOnly = !!pending;
         const save = element('button', 'button secondary compact', 'Save');
+        const resetDefault = element('button', 'button secondary compact', 'Default');
         const ready = () => !expired && !pending && input.value.trim() !== '' && input.value.trim() !== stored;
+        const canReset = () => !expired && !pending && (stored !== DEFAULT_SERVER_ADDRESS || input.value.trim() !== DEFAULT_SERVER_ADDRESS);
         save.disabled = !ready();
+        resetDefault.disabled = !canReset();
         input.oninput = () => {
             addressDraft = input.value;
             addressNote = null;
             save.disabled = !ready();
+            resetDefault.disabled = !canReset();
         };
         const submit = () => { if (ready()) send('address', '', input.value.trim()); };
         input.onkeydown = event => {
@@ -805,7 +813,53 @@
             submit();
         };
         save.onclick = submit;
-        line.append(input, save);
+        resetDefault.onclick = () => {
+            if (!canReset() || review.open) return;
+            const titleEl = byId('review-title');
+            const summaryEl = byId('review-summary');
+            const listEl = review.querySelector('.review-list');
+            const moreEl = byId('review-more');
+            const keepBtn = byId('review-keep');
+            const discardBtn = byId('review-discard');
+            const prevTitle = titleEl.textContent;
+            const prevKeep = keepBtn.textContent;
+            const prevDiscard = discardBtn.textContent;
+            const restore = () => {
+                titleEl.textContent = prevTitle;
+                keepBtn.textContent = prevKeep;
+                discardBtn.textContent = prevDiscard;
+                if (listEl) listEl.hidden = false;
+            };
+            titleEl.textContent = 'Reset Address?';
+            summaryEl.textContent = 'Set Server back to ' + DEFAULT_SERVER_ADDRESS + '?';
+            if (listEl) listEl.hidden = true;
+            if (moreEl) moreEl.hidden = true;
+            keepBtn.textContent = 'Cancel';
+            discardBtn.textContent = 'Use Default';
+            keepBtn.onclick = () => {
+                review.close();
+                restore();
+            };
+            discardBtn.onclick = () => {
+                if (!review.open) return;
+                review.close();
+                restore();
+                if (!canReset()) return;
+                addressDraft = DEFAULT_SERVER_ADDRESS;
+                input.value = DEFAULT_SERVER_ADDRESS;
+                addressNote = null;
+                if (stored !== DEFAULT_SERVER_ADDRESS) send('address', '', DEFAULT_SERVER_ADDRESS);
+                else {
+                    save.disabled = !ready();
+                    resetDefault.disabled = !canReset();
+                }
+            };
+            review.addEventListener('close', restore, { once: true });
+            hideHelp();
+            review.showModal();
+            keepBtn.focus();
+        };
+        line.append(input, save, resetDefault);
         row.append(element('span', '', 'Server'), line);
         if (addressNote) row.append(element('small', addressNote.error ? 'mcm-address-note error' : 'mcm-address-note', addressNote.text));
         card.append(element('h2', '', 'Server Address'), row);
