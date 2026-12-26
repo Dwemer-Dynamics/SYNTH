@@ -35,7 +35,6 @@ use InvalidArgumentException;
 use RuntimeException;
 use Synth\Bootstrap;
 use Synth\Core\DbManager\Connectors\LLMConnector;
-use Synth\Core\DbManager\Dao\ContextEventDao;
 use Synth\Core\Entities\System\InteractRun;
 use Synth\Drivers\Llm\LlmWrapper;
 use Synth\Drivers\Llm\ModelSlot;
@@ -136,11 +135,13 @@ final class InteractPlanner
         ];
         $rate = max(1, (int) ($settings['INTERACT_RATE_PER_MINUTE'] ?? 6));
         $capturedGeneration = null;
-        $admitted = InteractRun::withActivePlaythrough($request['playthrough_id'], static function (?int $generation) use ($request, $identity, $rate, $now, &$capturedGeneration): ?array {
+        $contextSequence = null;
+        $admitted = InteractRun::withActivePlaythrough($request['playthrough_id'], static function (?int $generation) use ($request, $identity, $rate, $now, &$capturedGeneration, &$contextSequence): ?array {
             if ($generation === null) {
                 return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
             }
             $capturedGeneration = $generation;
+            $contextSequence = InteractRun::activeContext($request['playthrough_id'], $request['session_id'], $generation)['sequence'] ?? null;
             $stored = InteractRuns::storedPlan($identity + ['session_generation' => $generation]);
             if ($stored !== null) {
                 return $stored;
@@ -163,6 +164,8 @@ final class InteractPlanner
         $eligible = self::eligibleEffects($request);
         $plugins = InteractPlugins::eligible($request['plugins'], $request['target_kind'], $request['item']);
         $recipes = self::offeredRecipes($eligible, $request['target_kind'], $maxSteps);
+        $request['session_generation'] = $capturedGeneration;
+        $request['context_sequence'] = $contextSequence;
         $npc = self::targetNpc($request);
         try {
             $messages = self::messages($request, $eligible, $plugins, $recipes, $npc, $maxSteps);
@@ -179,6 +182,7 @@ final class InteractPlanner
         $checked = self::validatedPlan($reply, $request, $maxSteps, $recipes);
         $plan = [
             'label' => 'Described action',
+            'context_sequence' => $request['context_sequence'],
             'target' => $request['target_kind'],
             'target_name' => $npc['name'] ?? $request['target_name'],
             'intent' => $request['intent'],
@@ -378,7 +382,7 @@ final class InteractPlanner
      * Resolves a living or dead target to its registered NPC, with the profile fields a prompt uses.
      *
      * @param array<string, mixed> $request
-     * @return array{character_id: int, name: string, profile: array<string, mixed>}|null
+     * @return array{character_id: int, actor_identity_id: int, name: string, profile: array<string, mixed>}|null
      */
     public static function targetNpc(array $request): ?array
     {
@@ -411,6 +415,7 @@ final class InteractPlanner
 
         return [
             'character_id' => (int) $row['id'],
+            'actor_identity_id' => (int) $row['actor_identity_id'],
             'name' => (string) $row['npc_name'],
             'profile' => $profile,
         ];
@@ -668,7 +673,7 @@ final class InteractPlanner
      * @param array<string, array<string, mixed>> $eligible
      * @param array<string, array<string, mixed>> $plugins Eligible plugin actions by id.
      * @param array<string, array<string, mixed>> $recipes Offered recipes by step name.
-     * @param array{character_id: int, name: string, profile: array<string, mixed>}|null $npc
+     * @param array{character_id: int, actor_identity_id: int, name: string, profile: array<string, mixed>}|null $npc
      * @return list<array{role: string, content: string}>
      */
     private static function messages(array $request, array $eligible, array $plugins, array $recipes, ?array $npc, int $maxSteps): array
@@ -727,7 +732,7 @@ final class InteractPlanner
         if ($npc !== null) {
             $messages[] = ['role' => 'system', 'content' => 'Target profile (data): ' . json_encode($npc['profile'], $flags)];
         }
-        $recent = self::recentEvents($npc['name'] ?? null);
+        $recent = self::recentEvents($request, $npc['actor_identity_id'] ?? null, true);
         if ($recent !== []) {
             $messages[] = ['role' => 'system', 'content' => 'Recent events, oldest first (data): ' . json_encode($recent, $flags)];
         }
@@ -839,17 +844,12 @@ final class InteractPlanner
      *
      * @return list<string>
      */
-    private static function recentEvents(?string $npcName = null): array
+    public static function recentEvents(array $scope, ?int $reader, bool $allowPublicFallback = false): array
     {
         try {
-            $dao = ContextEventDao::current();
-            $rows = $npcName !== null && trim($npcName) !== ''
-                ? $dao->recentMentioning($npcName, self::RECENT_EVENTS * 2)
-                : [];
-            $lines = self::eventLines($rows);
-            if ($lines === []) {
-                $rows = $dao->dashboardRecent(['chat', 'inputtext', 'inputtext_s', 'infoaction', 'player.action'], self::RECENT_EVENTS * 2);
-                $lines = self::eventLines($rows);
+            $lines = $reader === null ? [] : self::eventLines(InteractRun::recentEvents($scope, $reader, self::RECENT_EVENTS * 2));
+            if ($allowPublicFallback && $lines === []) {
+                $lines = self::eventLines(InteractRun::recentEvents($scope, null, self::RECENT_EVENTS * 2));
             }
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'InteractPlanner', 'Recent events unavailable (' . $exception::class . ').');

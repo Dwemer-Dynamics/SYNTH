@@ -134,6 +134,7 @@ final class InteractRuns
                 'target_kind' => $request['target_kind'],
                 'effects_supported' => $supported,
                 'session_generation' => $generation,
+                'context_sequence' => InteractRun::activeContext($request['playthrough_id'], $request['session_id'], $generation)['sequence'] ?? null,
                 'deadline_s' => self::DEADLINE_S,
                 'failure_narration' => $composition['failure_narration'],
                 'steps' => $composition['steps'],

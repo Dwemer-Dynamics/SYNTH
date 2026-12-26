@@ -242,6 +242,82 @@ final class InteractRunDao
         ];
     }
 
+    /** Capture the current load without relying on the last global session or matching NPC names. */
+    public function activeContext(string $playthroughId, string $sessionId, int $generation): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT c.snapshot_sequence, c.target_identity_id, c.context_payload, r.runtime_variant, r.capabilities
+               FROM public.core_runtime_session r JOIN public.core_runtime_context c
+                 ON c.session_id = r.session_id AND c.generation = r.active_generation AND c.playthrough_id = r.playthrough_id
+              WHERE r.playthrough_id = ? AND r.session_id = ? AND r.active_generation = ? AND r.state = 'active'
+              ORDER BY c.snapshot_sequence DESC LIMIT 1",
+            [$playthroughId, $sessionId, $generation]
+        );
+        if (!$row) {
+            return null;
+        }
+        $payload = json_decode((string) $row['context_payload'], true);
+
+        return [
+            'sequence' => (int) $row['snapshot_sequence'],
+            'target' => (int) $row['target_identity_id'],
+            'clock' => $payload['world']['game_time_ticks'] ?? null,
+            'variant' => $row['runtime_variant'],
+            'capabilities' => json_decode((string) $row['capabilities'], true),
+        ];
+    }
+
+    /** The saved reader projection checks ancestry and insertion-time witnesses, including ambiguous names. */
+    public function recentEvents(string $playthroughId, string $sessionId, int $generation, int $sequence, ?int $reader, int $limit): array
+    {
+        $limit = max(1, min(20, $limit));
+        if ($reader !== null) {
+            return $this->connection()->fetchAllAssociative(
+                JsonbOperatorSql::plain(NativeHistorySql::boundReaderHistory()) . "
+                SELECT n.data FROM native_history n JOIN public.core_history_event h ON h.id = n.history_event_id
+                 WHERE ((n.type = 'chat' AND n.delivery_state = 'spoken' AND n.speaker_identity_id IS NOT NULL)
+                    OR (n.type = 'backgroundchat' AND n.witness_basis = 'first_observed')
+                    OR (n.type IN ('inputtext', 'infoaction', 'player.action') AND (n.delivery_state IS NULL OR n.delivery_state = 'received')))
+                   AND COALESCE(h.event_payload->>'show_in_history', 'true') = 'true'
+                   AND COALESCE(h.event_payload#>>'{context_metadata,show_in_history}', 'true') = 'true'
+                   AND COALESCE(h.event_payload#>>'{context_metadata,hidden}', 'false') = 'false'
+                   AND COALESCE(h.event_payload->>'dialogue_status', 'spoken') = 'spoken'
+                   AND COALESCE(h.event_payload#>>'{context_metadata,dialogue_status}', 'spoken') = 'spoken'
+                   AND COALESCE(h.event_payload->>'hidden', 'false') = 'false'
+                   AND (n.type <> 'backgroundchat' OR n.delivery_state IS NULL OR n.delivery_state IN ('received', 'spoken'))
+                   AND btrim(n.data) <> ''
+                 ORDER BY n.history_event_id DESC LIMIT {$limit}",
+                ['hsession' => $sessionId, 'hgeneration' => $generation, 'hsequence' => $sequence,
+                    'hplaythrough' => $playthroughId, 'hreader' => $reader]
+            );
+        }
+
+        // A fallback must never grant private dialogue, quest progress or another actor's witness history.
+        return $this->connection()->fetchAllAssociative(
+            "SELECT e.data FROM public.core_context_event e
+              WHERE e.sess = :save AND e.type IN ('infoaction', 'player.action')
+                AND (COALESCE(btrim(e.people, '| '), '') = '' OR EXISTS (
+                    SELECT 1 FROM public.core_runtime_context c JOIN public.core_actor_identity a ON a.id = c.player_identity_id
+                    WHERE c.session_id = :session AND c.playthrough_id = :save AND c.generation = :generation
+                      AND c.snapshot_sequence = :sequence AND a.playthrough_id = :save AND btrim(e.people, '| ') = a.display_name))
+                AND (e.synth_session_id IS NULL OR (e.synth_session_id = :session AND e.synth_generation = :generation
+                    AND e.synth_context_sequence <= :sequence))
+                AND NOT jsonb_exists(e.context_metadata, 'synth_dialogue_hearer_ids')
+                AND NOT jsonb_exists(e.context_metadata, 'synth_witness_observation')
+                AND COALESCE(e.delivery_state, 'received') = 'received'
+                AND COALESCE(e.context_metadata->>'playthrough_id', :save) = :save
+                AND COALESCE(e.context_metadata->>'show_in_history', 'true') = 'true'
+                AND COALESCE(e.context_metadata->>'hidden', 'false') = 'false'
+                AND COALESCE(e.context_metadata->>'dialogue_status', 'spoken') = 'spoken'
+                AND NOT EXISTS (SELECT 1 FROM public.core_history_event h WHERE h.eventlog_rowid = e.rowid
+                    AND (h.playthrough_id <> :save OR jsonb_exists(h.event_payload, 'synth_dialogue_hearer_ids')
+                        OR jsonb_exists(h.event_payload, 'synth_witness_observation')
+                        OR h.event_payload->>'show_in_history' = 'false'))
+              ORDER BY e.rowid DESC LIMIT {$limit}",
+            ['save' => $playthroughId, 'session' => $sessionId, 'generation' => $generation, 'sequence' => $sequence]
+        );
+    }
+
     /** The committed receipt owns its history and both queued messages, even if speech later fails. */
     public function recordReceiptOwner(string $sessionId, string $runId, int $generation, string $request, string $response): void
     {
@@ -260,25 +336,28 @@ final class InteractRunDao
      *
      * @param array<string, mixed> $payload
      */
-    public function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $gamets, int $localts, ?int $expectedGeneration = null): void
+    public function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $localts, int $expectedGeneration, ?int $sequence): void
     {
         $connection = $this->connection();
         $partyJson = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $contextMetaJson = json_encode(['playthrough_id' => $playthroughId, 'interact_run_id' => $runId], JSON_THROW_ON_ERROR);
-        $this->inTransaction(function () use ($connection, $playthroughId, $sessionId, $runId, $text, $people, $partyJson, $contextMetaJson, $gamets, $localts, $expectedGeneration): void {
-            $activeGeneration = $this->activeSessionGeneration($playthroughId, $sessionId);
-            if ($activeGeneration === null || ($expectedGeneration !== null && $activeGeneration !== $expectedGeneration)) {
+        $this->inTransaction(function () use ($connection, $playthroughId, $sessionId, $runId, $text, $people, $partyJson, $contextMetaJson, $localts, $expectedGeneration, $sequence): void {
+            $generation = $this->activeSessionGeneration($playthroughId, $sessionId);
+            if ($generation !== $expectedGeneration) {
                 return;
             }
-            $snapshot = $connection->fetchAssociative(
-                "SELECT c.generation, c.snapshot_sequence
-                   FROM public.core_runtime_context c
-                  WHERE c.session_id = ? AND c.playthrough_id = ? AND c.generation = ?
-                  ORDER BY c.snapshot_sequence DESC LIMIT 1",
-                [$sessionId, $playthroughId, $activeGeneration]
+            $context = $this->activeContext($playthroughId, $sessionId, $generation);
+            if (($context['sequence'] ?? null) !== $sequence) {
+                return;
+            }
+            $clock = $context['clock'] ?? null;
+            $gamets = is_int($clock) && $clock > 0 ? $clock : (int) $connection->fetchOne(
+                "SELECT gamets FROM public.core_context_event
+                  WHERE sess = ? AND (synth_session_id IS NULL OR (synth_session_id = ? AND synth_generation = ?))
+                    AND COALESCE(context_metadata->>'playthrough_id', sess) = ?
+                  ORDER BY rowid DESC LIMIT 1",
+                [$playthroughId, $sessionId, $generation, $playthroughId]
             );
-            $generation = is_array($snapshot) ? (int) $snapshot['generation'] : $activeGeneration;
-            $sequence = is_array($snapshot) ? (int) $snapshot['snapshot_sequence'] : null;
 
             $rowid = $connection->fetchOne(
                 "INSERT INTO public.core_context_event (
@@ -313,7 +392,7 @@ final class InteractRunDao
     public function findTargetNpc(string $playthroughId, string $targetRid): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            "SELECT n.id, n.npc_name, n.core, n.npc_static_bio, n.personality, n.occupation, n.goals, n.speechstyle, n.profile_id, n.voiceid
+            "SELECT n.id, n.actor_identity_id, a.full_form_id, a.origin_plugin, n.npc_name, n.core, n.npc_static_bio, n.personality, n.occupation, n.goals, n.speechstyle, n.profile_id, n.voiceid
                FROM public.core_actor_identity a
                JOIN public.core_npc n ON n.actor_identity_id = a.id
               WHERE a.game = 'fo4'

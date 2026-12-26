@@ -111,6 +111,18 @@ final class InteractRun extends AbstractInteractRun
         return InteractRunDao::current($db)->insertReceipt($runId, $steps, $narration, $now);
     }
 
+    public static function activeContext(string $playthroughId, string $sessionId, int $generation): ?array
+    {
+        return InteractRunDao::current()->activeContext($playthroughId, $sessionId, $generation);
+    }
+
+    public static function recentEvents(array $scope, ?int $reader, int $limit): array
+    {
+        return InteractRunDao::current()->recentEvents(
+            $scope['playthrough_id'], $scope['session_id'], $scope['session_generation'], $scope['context_sequence'] ?? 0, $reader, $limit
+        );
+    }
+
     public static function recordReceiptOwner(string $sessionId, string $runId, int $generation, string $request, string $response): void
     {
         InteractRunDao::current()->recordReceiptOwner($sessionId, $runId, $generation, $request, $response);
@@ -121,9 +133,9 @@ final class InteractRun extends AbstractInteractRun
      *
      * @param array<string, mixed> $payload
      */
-    public static function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $gamets, int $localts, ?int $expectedGeneration = null, ?object $db = null): void
+    public static function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $localts, int $expectedGeneration, ?int $sequence, ?object $db = null): void
     {
-        InteractRunDao::current($db)->recordContextEvent($playthroughId, $sessionId, $runId, $text, $people, $payload, $gamets, $localts, $expectedGeneration);
+        InteractRunDao::current($db)->recordContextEvent($playthroughId, $sessionId, $runId, $text, $people, $payload, $localts, $expectedGeneration, $sequence);
     }
 
     /**

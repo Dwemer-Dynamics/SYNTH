@@ -29,7 +29,6 @@ use Synth\Core\DbManager\Characters\NpcMaster;
 use Synth\Core\DbManager\Connectors\LLMConnector;
 use Synth\Core\DbManager\Connectors\TTSConnector;
 use Synth\Core\DbManager\Dao\ProfileDao;
-use Synth\Core\Entities\System\ContextEvent;
 use Synth\Core\Entities\System\InteractRun;
 use Synth\Drivers\Llm\LlmWrapper;
 use Synth\Drivers\Tts\ProfileSpeechDriver;
@@ -87,7 +86,6 @@ final class InteractDelivery
             $people = ($targetKind === 'living' || $targetKind === 'dead') && $targetName !== ''
                 ? '|' . $playerName . '|' . $targetName . '|'
                 : '|' . $playerName . '|';
-            $gamets = ContextEvent::latestGamets() ?? 0;
             $localts = time();
 
             InteractRun::recordContextEvent(
@@ -106,9 +104,9 @@ final class InteractDelivery
                     'description' => 'The player used Interact.',
                     'text' => $text,
                 ],
-                $gamets,
                 $localts,
-                self::expectedGeneration($recorded)
+                $recorded['session_generation'],
+                $plan['context_sequence'] ?? null
             );
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'InteractDelivery', 'Run ' . $recorded['run_id'] . ': player.action not recorded (' . $exception::class . ').');
