@@ -71,7 +71,10 @@ function synth_capture_tts_plan(string $root, string $speaker, string $cacheText
             if ($driver === 'pockettts' && $sample === '') {
                 require_once dirname(__DIR__, 3) . '/drivers/tts/TtsProviderRegistry.php';
                 \Synth\Drivers\Tts\TtsProviderRegistry::load('pockettts');
-                if (function_exists('pockettts_is_audio_cpp') && pockettts_is_audio_cpp($endpoint)) {
+                $apiFormat = is_scalar($inputs['TTS']['POCKETTTS']['api_format'] ?? null)
+                    ? strval($inputs['TTS']['POCKETTTS']['api_format'])
+                    : '';
+                if (function_exists('pockettts_is_audio_cpp') && pockettts_is_audio_cpp($endpoint, $apiFormat)) {
                     // Preserve audio.cpp's existing backend-local speaker search at capture time, not worker time.
                     foreach (['/home/dwemer/pocket-tts/speakers/', '/home/dwemer/audio.cpp/speakers/'] as $directory) {
                         $candidatePath = $directory . basename($candidate, '.wav') . '.wav';

@@ -35,11 +35,11 @@
 {% if nav_menu|default(null) == 'home' %}{% set nav_current = 'home' %}{% endif %}
 {% if nav_menu|default(null) in ['home', 'playthrough'] %}{% set nav_menu = 'world' %}{% endif %}
 {% if not embedded|default(false) %}{% include 'components/top-nav.twig' %}{% endif %}
-{% block navigation %}{% include 'components/synth-nav.twig' %}{% endblock %}
+{% block navigation %}{% if not embedded|default(false) %}{% include 'components/synth-nav.twig' %}{% endif %}{% endblock %}
 <main class="synth-page-frame" id="main-content" tabindex="-1">
 {% block content %}{% endblock %}
 </main>
-<script src="{{ ui_base_path }}/assets/top-nav.js" defer></script>
+{% if not embedded|default(false) %}<script src="{{ ui_base_path }}/assets/top-nav.js" defer></script>{% endif %}
 {% for lib in ['dom', 'url', 'api', 'guard', 'toast', 'page'] %}
 <script src="{{ ui_base_path }}/assets/lib/{{ lib }}.js" defer></script>
 {% endfor %}

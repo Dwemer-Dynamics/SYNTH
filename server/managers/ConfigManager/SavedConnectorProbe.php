@@ -56,7 +56,7 @@ final class SavedConnectorProbe
         }
         $speaker = $voice[1] ?? '';
         return match ($driver) {
-            '11labs', 'azure', 'deepgram', 'kokoro', 'mimic3', 'openai', 'pockettts', 'omnivoice' => true,
+            '11labs', 'azure', 'deepgram', 'kokoro', 'mimic3', 'openai' => true,
             // Both drivers replace the narrator alias. The second also casts the speaker ID to an integer.
             'melotts' => strcasecmp($name, 'thenarrator') !== 0,
             'piper-tts' => strcasecmp($name, 'thenarrator') !== 0

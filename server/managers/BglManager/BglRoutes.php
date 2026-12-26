@@ -15,14 +15,6 @@ use Synth\Managers\Fallout4\NavmeshReader;
 /** Reading and storing Background Life navigation graphs, and walking estimates on them. */
 final class BglRoutes
 {
-    public const SIGNATURE = '/^[0-9a-f]{16}$/D';
-    // Largest live game navmesh graph upload accepted (CHIM 4 parity).
-    public const MAX_BODY_BYTES = 8388608;
-    public const MAX_NODES = 100000;
-    public const MAX_EDGES = 400000;
-    public const MAX_FRAMES = 20000;
-    public const MAX_PLUGINS = 4096;
-    private const MAX_COORDINATE = 4194304;
     // Game units walked in one game hour (chevo's estimate, not measured in Fallout 4).
     public const UNITS_PER_HOUR = 14400.0;
     // Cost in game units of going through a door, or across a link between two frames.
@@ -31,100 +23,6 @@ final class BglRoutes
     private const MAX_SNAP = 4096.0;
     // Nodes, nearest first, a route may start or end on.
     private const SNAP_NODES = 8;
-
-    /**
-     * Notes that the game reported a graph signature; false when the server does not have it and wants the upload.
-     *
-     * @throws \InvalidArgumentException for a malformed signature.
-     */
-    public function known(string $signature): bool
-    {
-        if (preg_match(self::SIGNATURE, $signature) !== 1) {
-            throw new \InvalidArgumentException('signature must be 16 lowercase hexadecimal digits.');
-        }
-
-        return BglNavGraph::touch(null, $signature);
-    }
-
-    /**
-     * Validates and stores an uploaded live navmesh graph (POST /api/v1/bgl/nav-graph, CHIM 4 parity).
-     *
-     * Accepts either SYNTH [exterior, plugin, local] frames or CHIM 4 {"rid", "interior"} frames.
-     *
-     * @param array<string, mixed> $input
-     * @return array{nodes: int, edges: int}
-     * @throws \InvalidArgumentException for a malformed graph.
-     */
-    public function storeUpload(array $input): array
-    {
-        $signature = $input['signature'] ?? null;
-        $plugins = $input['plugins'] ?? null;
-        $frames = $input['frames'] ?? null;
-        $nodes = $input['nodes'] ?? null;
-        $edges = $input['edges'] ?? null;
-        if (!is_string($signature) || preg_match(self::SIGNATURE, $signature) !== 1) {
-            throw new \InvalidArgumentException('signature must be 16 lowercase hexadecimal digits.');
-        }
-        if (!is_array($plugins) || !array_is_list($plugins) || count($plugins) > self::MAX_PLUGINS
-            || array_filter($plugins, static fn (mixed $name): bool => !is_string($name) || $name === '' || strlen($name) > 255) !== []) {
-            throw new \InvalidArgumentException('plugins must list at most ' . self::MAX_PLUGINS . ' plugin names.');
-        }
-        if (!is_array($frames) || !array_is_list($frames) || $frames === [] || count($frames) > self::MAX_FRAMES) {
-            throw new \InvalidArgumentException('frames must list 1 to ' . self::MAX_FRAMES . ' frames.');
-        }
-        if (!is_array($nodes) || !array_is_list($nodes) || $nodes === [] || count($nodes) % 4 !== 0 || count($nodes) > 4 * self::MAX_NODES) {
-            throw new \InvalidArgumentException('nodes must be [frame, x, y, z] for 1 to ' . self::MAX_NODES . ' nodes.');
-        }
-        if (!is_array($edges) || !array_is_list($edges) || count($edges) % 2 !== 0 || count($edges) > 2 * self::MAX_EDGES) {
-            throw new \InvalidArgumentException('edges must be node pairs, at most ' . self::MAX_EDGES . '.');
-        }
-        $normalizedFrames = [];
-        foreach ($frames as $index => $frame) {
-            if (!is_array($frame)) {
-                throw new \InvalidArgumentException("frames[{$index}] is invalid.");
-            }
-            if (array_is_list($frame) && count($frame) === 3
-                && is_bool($frame[0]) && is_string($frame[1]) && $frame[1] !== '' && strlen($frame[1]) <= 255
-                && is_int($frame[2]) && $frame[2] >= 0) {
-                $normalizedFrames[] = [$frame[0], $frame[1], $frame[2]];
-            } elseif (is_bool($frame['interior'] ?? null)) {
-                $rid = is_string($frame['rid'] ?? null) ? trim($frame['rid']) : '';
-                $plugin = is_string($frame['plugin'] ?? null) && $frame['plugin'] !== '' ? $frame['plugin'] : ($plugins[0] ?? 'Fallout4.esm');
-                $local = 0;
-                if ($rid !== '' && preg_match('/^(?:0x)?([0-9A-Fa-f]{1,8})$/D', $rid, $m) === 1) {
-                    $id = (int) hexdec($m[1]);
-                    $local = ($id >> 24) === 0xFE ? ($id & 0xFFF) : ($id & 0xFFFFFF);
-                }
-                $normalizedFrames[] = [!$frame['interior'], $plugin, $local];
-            } else {
-                throw new \InvalidArgumentException("frames[{$index}] must be {\"rid\", \"interior\"} or [exterior, plugin, local].");
-            }
-        }
-        $nodeCount = intdiv(count($nodes), 4);
-        foreach ($nodes as $index => $value) {
-            $limit = $index % 4 === 0 ? count($normalizedFrames) - 1 : self::MAX_COORDINATE;
-            if (!is_int($value) || $value > $limit || $value < ($index % 4 === 0 ? 0 : -self::MAX_COORDINATE)) {
-                throw new \InvalidArgumentException("nodes[{$index}] is not a frame index or a coordinate.");
-            }
-        }
-        foreach ($edges as $index => $value) {
-            if (!is_int($value) || $value < 0 || $value >= $nodeCount) {
-                throw new \InvalidArgumentException("edges[{$index}] is not a valid node index.");
-            }
-        }
-        $edgeCount = intdiv(count($edges), 2);
-        $text = json_encode(['nodes' => $nodes, 'links' => $edges, 'doors' => []], JSON_THROW_ON_ERROR);
-        BglNavGraph::store(null, [
-            'signature' => $signature,
-            'plugins' => $plugins,
-            'frames' => $normalizedFrames,
-            'graph' => $text,
-            'node_count' => $nodeCount,
-            'edge_count' => $edgeCount,
-        ]);
-
-        return ['nodes' => $nodeCount, 'edges' => $edgeCount];
-    }
 
     /**
      * Reads the plugin files in load order and, when $store is set and the read succeeded, stores the graph as the newest.

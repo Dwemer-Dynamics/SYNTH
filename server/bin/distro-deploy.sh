@@ -84,8 +84,11 @@ if [[ -d ${source_root}/protocol ]]; then
     rsync -a --delete --chown=root:root --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
         "${source_root}/protocol/" "${deployed_root}/protocol/"
 fi
+install -d -o "${runtime_user}" -g "${runtime_user}" -m 2775 "${deployed_root}/soundcache"
+chown "${runtime_user}:${runtime_user}" "${deployed_root}/soundcache"
+chmod 2775 "${deployed_root}/soundcache"
 install -d -o "${runtime_user}" -g "${runtime_user}" -m 0750 \
-    "${deployed_root}/log" "${deployed_root}/soundcache" "${deployed_root}/soundcache/media" \
+    "${deployed_root}/log" "${deployed_root}/soundcache/media" \
     "${deployed_root}/data/tmp" "${deployed_root}/data/tmp/voice_uploads" \
     "${deployed_root}/data/tmp/npc_tts_jobs" "${deployed_root}/data/tmp/npc_tts_status" \
     "${deployed_root}/data/bgl-maps" "${deployed_root}/data/extensions"

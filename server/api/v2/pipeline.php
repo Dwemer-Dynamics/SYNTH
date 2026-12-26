@@ -350,7 +350,7 @@ $activeProfile = $turnProfile->activeProfile;
 $result = $turnProfile->result;
 $isNarratorScopedRequest = $turnProfile->isNarratorScopedRequest;
 
-// Offer cached voice filler on ordinary unmarked input_text / input_audio turns (CHIM 4 parity).
+// Offer cached voice filler on ordinary unmarked input_text / input_audio turns.
 $fillerOffer = null;
 $fillerOwner = \Synth\Bootstrap::config('SYNTH_PIPELINE_CLAIMED_OWNER');
 if ($fillerOwner instanceof \SYNTHClaimedRequest && !$isNarratorScopedRequest

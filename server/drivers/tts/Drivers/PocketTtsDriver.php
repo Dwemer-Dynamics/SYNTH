@@ -58,6 +58,9 @@ if (!defined('POCKETTTS_LEGACY_LOOPBACK_PORT')) {
 if (!defined('POCKETTTS_AUDIO_CPP_PORT')) {
     define('POCKETTTS_AUDIO_CPP_PORT', 8086);
 }
+if (!defined('POCKETTTS_MAX_INLINE_REQUEST_BYTES')) {
+    define('POCKETTTS_MAX_INLINE_REQUEST_BYTES', 1048576);
+}
 
 if (!function_exists('pockettts_normalize_endpoint_url')) {
     function pockettts_normalize_endpoint_url($url) {
@@ -187,20 +190,29 @@ function pockettts_effective_endpoint($endpoint = null, bool $forceRefresh = fal
 	return $resolved;
 }
 
-function pockettts_is_audio_cpp($endpoint = null) {
-	$endpoint = pockettts_effective_endpoint($endpoint);
-	$apiFormat = strtolower(pockettts_scalar_setting('api_format', ''));
-	if ($apiFormat === 'audio_cpp') {
+function pockettts_is_audio_cpp($endpoint = null, ?string $apiFormat = null) {
+	// Connector mode is per-connector: only read active runtime api_format when neither endpoint nor format is supplied.
+	if ($apiFormat === null && $endpoint === null) {
+		$apiFormat = pockettts_scalar_setting('api_format', '');
+	}
+	$configured = strtolower(trim((string) ($apiFormat ?? '')));
+	if ($configured !== '') {
+		if ($configured === 'audio_cpp') {
+			return true;
+		}
+		if ($configured === 'legacy') {
+			return false;
+		}
+		throw new InvalidArgumentException("PocketTTS uses the unknown api_format \"{$configured}\"; use audio_cpp or legacy.");
+	}
+	$resolved = rtrim(pockettts_effective_endpoint($endpoint), '/');
+	if (str_ends_with($resolved, '/v1/audio/speech')) {
 		return true;
 	}
-	if ($apiFormat === 'legacy') {
+	if (str_ends_with($resolved, '/tts_to_audio')) {
 		return false;
 	}
-	if (preg_match('/\:8086(?:\/|$)/', $endpoint) || strpos($endpoint, '/v1/audio/speech') !== false) {
-		return true;
-	}
-
-	return false;
+	return intval(parse_url($resolved, PHP_URL_PORT) ?? 0) === POCKETTTS_AUDIO_CPP_PORT;
 }
 
 function pockettts_is_local_endpoint($endpoint = null): bool {
@@ -209,34 +221,12 @@ function pockettts_is_local_endpoint($endpoint = null): bool {
 	return in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true);
 }
 
-function pockettts_audiocpp_builtin_voices(): array {
-	return ['alba', 'marius', 'javert', 'jean', 'fantine', 'cosette', 'eponine', 'azelma'];
+function pockettts_is_sample_name(string $name): bool {
+	return $name !== '' && strpbrk($name, '/\\') === false && $name[0] !== '.' && preg_match('/[\x00-\x1f\x7f]/', $name) !== 1;
 }
 
-function pockettts_default_voice($voice = '', ?string $gender = null): string {
-	$configuredDefault = pockettts_scalar_setting('default_voice', '');
-	if ($configuredDefault !== '') {
-		return $configuredDefault;
-	}
-	$resolvedGender = $gender;
-	if ($resolvedGender === null || trim($resolvedGender) === '') {
-		$npc = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA');
-		if (is_array($npc) && is_scalar($npc['gender'] ?? null)) {
-			$resolvedGender = strval($npc['gender']);
-		}
-	}
-	$g = strtolower(trim(strval($resolvedGender ?? '')));
-	if (in_array($g, ['m', 'male', 'man', 'boy'], true)) {
-		return 'marius';
-	}
-	if (in_array($g, ['f', 'female', 'woman', 'girl'], true)) {
-		return 'alba';
-	}
-	$v = strtolower(trim(basename((string) $voice, '.wav')));
-	if ($v !== '' && (str_starts_with($v, 'male') || str_starts_with($v, 'npcm'))) {
-		return 'marius';
-	}
-	return 'alba';
+function pockettts_default_voice(): string {
+	return pockettts_scalar_setting('default_voice', 'alba');
 }
 
 function pockettts_valid_pcm16_wav(string $path): bool {
@@ -247,73 +237,79 @@ function pockettts_valid_pcm16_wav(string $path): bool {
 	return is_array($info) && ($info['format'] ?? 0) === 1 && ($info['bits'] ?? 0) === 16 && ($info['data_bytes'] ?? 0) > 0;
 }
 
-function pockettts_sample_voice_ref(string $samplePath, $endpoint = null): ?array {
+function pockettts_sample_voice_ref(string $samplePath, $endpoint = null, array $body = [], string $voiceName = ''): array {
+	$label = $voiceName !== '' ? $voiceName : basename($samplePath, '.wav');
 	if (!pockettts_valid_pcm16_wav($samplePath)) {
-		return null;
+		throw new RuntimeException("The voice sample {$label}.wav is unreadable or not a valid WAV file.");
 	}
 	$endpoint = pockettts_effective_endpoint($endpoint);
 	if ($endpoint === '' || pockettts_is_local_endpoint($endpoint)) {
 		return ['voice_ref' => $samplePath];
 	}
-	// Remote audio.cpp accepts inline base64 WAV up to 1 MiB JSON (~768 KiB raw WAV).
+	// Budget the encoded JSON envelope for remote inline base64 WAV (allowing 4/3 base64 growth).
+	$envelope = json_encode($body + ['voice_ref' => ['type' => 'base64', 'data' => '']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+	if (!is_string($envelope)) {
+		throw new RuntimeException('Failed to encode PocketTTS inline request envelope.');
+	}
+	$maxSampleBytes = intdiv(max(0, POCKETTTS_MAX_INLINE_REQUEST_BYTES - strlen($envelope)), 4) * 3;
 	$size = @filesize($samplePath);
-	if (!is_int($size) || $size <= 44 || $size > 786432) {
-		return null;
+	if (!is_int($size) || $size > $maxSampleBytes) {
+		$limit = $maxSampleBytes > 0
+			? ' Trim it to about ' . max(1, intdiv($maxSampleBytes, 48000)) . ' seconds.'
+			: '';
+		throw new RuntimeException("The voice sample {$label}.wav is too long for the remote audio.cpp request limit.{$limit}");
 	}
 	$bytes = @file_get_contents($samplePath);
-	if (!is_string($bytes) || strlen($bytes) <= 44) {
-		return null;
+	if (!is_string($bytes) || strlen($bytes) <= 44 || !str_starts_with($bytes, 'RIFF') || substr($bytes, 8, 4) !== 'WAVE') {
+		throw new RuntimeException("The voice sample {$label}.wav is unreadable or not a valid WAV file.");
 	}
 	return ['voice_ref' => ['type' => 'base64', 'data' => base64_encode($bytes)]];
 }
 
-function pockettts_backend_voice_payload($voice, $endpoint = null) {
-	$defaultVoice = pockettts_default_voice($voice);
+function pockettts_backend_voice_payload($voice, $endpoint = null, array $body = []) {
+	$defaultVoice = pockettts_default_voice();
+	$voiceId = (string) $voice;
+	$name = preg_replace('/\.wav$/i', '', $voiceId);
 	// Frozen plans carry an exact immutable sample, including for the local audio.cpp API.
 	if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')
-		&& !array_key_exists((string)$voice, \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'])) {
+		&& !array_key_exists($voiceId, \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'])) {
 		throw new RuntimeException('Speech voice was not captured in the queued plan');
 	}
-	$plannedSample = \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'][(string)$voice] ?? null;
+	$plannedSample = \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'][$voiceId] ?? null;
 	if (is_array($plannedSample)) {
-		$ref = pockettts_sample_voice_ref(strval($plannedSample['path'] ?? ''), $endpoint);
-		return $ref ?? ['voice' => $defaultVoice];
+		return pockettts_sample_voice_ref(strval($plannedSample['path'] ?? ''), $endpoint, $body, $name);
 	}
-	$cleanName = basename((string)$voice, '.wav');
-	$cleanLower = strtolower($cleanName);
-	if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')
-		&& array_key_exists((string)$voice, \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'])) {
-		if (in_array($cleanLower, pockettts_audiocpp_builtin_voices(), true)) {
-			return ['voice' => $cleanLower];
-		}
+	if ($name === '') {
 		return ['voice' => $defaultVoice];
 	}
-	if ($cleanName !== '') {
-		if (in_array($cleanLower, pockettts_audiocpp_builtin_voices(), true)) {
-			return ['voice' => $cleanLower];
-		}
-		$paths = [
-			SYNTH_TTS_SCRIPT_DIR . '/../data/voices/' . $cleanName . '.wav',
-			'/home/dwemer/pocket-tts/speakers/' . $cleanName . '.wav',
-			'/home/dwemer/audio.cpp/speakers/' . $cleanName . '.wav',
-		];
-		foreach ($paths as $path) {
-			$ref = pockettts_sample_voice_ref($path, $endpoint);
-			if ($ref !== null) {
-				return $ref;
-			}
+	if (!pockettts_is_sample_name($name)) {
+		throw new RuntimeException("The voice \"{$voiceId}\" is not a valid sample name; voices cannot contain path characters.");
+	}
+	$isLocal = $endpoint === null || $endpoint === '' || pockettts_is_local_endpoint($endpoint);
+	if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')
+		&& array_key_exists($voiceId, \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'])) {
+		return ['voice' => $isLocal ? $defaultVoice : $name];
+	}
+	$paths = [
+		SYNTH_TTS_SCRIPT_DIR . '/../data/voices/' . $name . '.wav',
+		'/home/dwemer/pocket-tts/speakers/' . $name . '.wav',
+		'/home/dwemer/audio.cpp/speakers/' . $name . '.wav',
+	];
+	foreach ($paths as $path) {
+		if (is_file($path) || is_link($path)) {
+			return pockettts_sample_voice_ref($path, $endpoint, $body, $name);
 		}
 	}
 
-	return ['voice' => $defaultVoice];
+	return ['voice' => $isLocal ? $defaultVoice : $name];
 }
 
 // Provision a local clone at the selected Python backend; built-in voices and audio.cpp keep their existing paths.
-function pockettts_prepare_voice(string $endpoint, string $voice, ?string $root = null): string|false {
+function pockettts_prepare_voice(string $endpoint, string $voice, ?string $root = null, ?string $apiFormat = null): string|false {
 	$plan = \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN') ?? null;
 	if (is_array($plan) && !array_key_exists($voice, $plan['samples'])) return false;
 	$endpoint = pockettts_effective_endpoint($endpoint);
-	if (pockettts_is_audio_cpp($endpoint)) return $voice;
+	if (pockettts_is_audio_cpp($endpoint, $apiFormat)) return $voice;
 	$root = $root ?? dirname(SYNTH_TTS_SCRIPT_DIR);
 	if (is_array($plan)) {
 		$snapshot = $plan['samples'][$voice];
@@ -332,16 +328,16 @@ function pockettts_prepare_voice(string $endpoint, string $voice, ?string $root 
 }
 
 // Builds a PocketTTS request for either the Python or audio.cpp API.
-function pockettts_build_request($endpoint, $text, $voice, $language) {
+function pockettts_build_request($endpoint, $text, $voice, $language, ?string $apiFormat = null) {
 	$endpoint = pockettts_effective_endpoint($endpoint);
-	if (pockettts_is_audio_cpp($endpoint)) {
+	if (pockettts_is_audio_cpp($endpoint, $apiFormat)) {
 		$data = [
 			'model' => pockettts_scalar_setting('model', 'pocket-tts'),
 			'input' => $text,
 			'language' => $language ?: 'en',
 			'response_format' => 'wav',
 		];
-		$data = array_merge($data, pockettts_backend_voice_payload($voice, $endpoint));
+		$data = array_merge($data, pockettts_backend_voice_payload($voice, $endpoint, $data));
 		$url = substr($endpoint, -16) === '/v1/audio/speech'
 			? $endpoint
 			: $endpoint . '/v1/audio/speech';
@@ -661,12 +657,18 @@ namespace Synth\Drivers\Tts\Drivers {
 			$voice = \Synth\Bootstrap::config("TTS")["POCKETTTS"]["voiceid"] ?? '';
 
 		$endpoint = pockettts_effective_endpoint(\Synth\Bootstrap::config("TTS")["POCKETTTS"]["endpoint"] ?? '');
-		$voice = pockettts_prepare_voice($endpoint, strval($voice));
-		if ($voice === false) {
-			Logger::warn('PocketTTS clone provisioning failed; synthesis was not sent.');
+		$apiFormat = pockettts_scalar_setting('api_format', '');
+		try {
+			$voice = pockettts_prepare_voice($endpoint, strval($voice), null, $apiFormat);
+			if ($voice === false) {
+				Logger::warn('PocketTTS clone provisioning failed; synthesis was not sent.');
+				return false;
+			}
+			$request = pockettts_build_request($endpoint, $newString, $voice, $lang, $apiFormat);
+		} catch (\RuntimeException|\InvalidArgumentException $error) {
+			Logger::error('PocketTTS voice or request error: ' . $error->getMessage());
 			return false;
 		}
-		$request = pockettts_build_request($endpoint, $newString, $voice, $lang);
 		$requestResult = pockettts_post_request($request);
 		$response = $requestResult['response'];
 		$options = $requestResult['options'];
@@ -680,7 +682,12 @@ namespace Synth\Drivers\Tts\Drivers {
 				$endpoint = $fallbackEndpoint;
 				$logEndpoint = preg_replace('#//[^/@]+@#', '//', $endpoint);
 				Logger::warn("PocketTTS endpoint unavailable; using compatible endpoint {$logEndpoint}");
-				$request = pockettts_build_request($endpoint, $newString, $voice, $lang);
+				try {
+					$request = pockettts_build_request($endpoint, $newString, $voice, $lang, '');
+				} catch (\RuntimeException|\InvalidArgumentException $error) {
+					Logger::error('PocketTTS fallback request error: ' . $error->getMessage());
+					return false;
+				}
 				$requestResult = pockettts_post_request($request);
 				$response = $requestResult['response'];
 				$options = $requestResult['options'];
@@ -697,7 +704,12 @@ namespace Synth\Drivers\Tts\Drivers {
 			$codename = str_replace("'", "+", $codename);
 			$codename=preg_replace('/[^a-zA-Z0-9_+]/u', '', $codename);
 			
-			$request = pockettts_build_request($endpoint, $newString, $codename, $lang);
+			try {
+				$request = pockettts_build_request($endpoint, $newString, $codename, $lang, $apiFormat);
+			} catch (\RuntimeException|\InvalidArgumentException $error) {
+				Logger::error('PocketTTS codename retry error: ' . $error->getMessage());
+				return false;
+			}
 			$requestResult = pockettts_post_request($request);
 			$response = $requestResult['response'];
 			$options = $requestResult['options'];

@@ -337,15 +337,15 @@ if (!function_exists('synth_voice_clone_materialize_game_sample')) {
         }
         if (!is_link($voiceDir) && is_dir($voiceDir)) {
             $voicePerms = @fileperms($voiceDir);
-            if ($voicePerms === false || ($voicePerms & 02777) !== 02770) {
-                @chmod($voiceDir, 02770);
+            if (PHP_OS_FAMILY !== 'Windows' && ($voicePerms === false || ($voicePerms & 02777) !== 02770) && !@chmod($voiceDir, 02770)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'SYNTH Voice', "Unable to set 02770 on {$voiceDir}");
             }
         }
 
         $target = $voiceDir . DIRECTORY_SEPARATOR . $sampleName . '.wav';
         if (is_file($target) && @filesize($target) > 44) {
-            if (!is_link($target)) {
-                @chmod($target, 0660);
+            if (!is_link($target) && PHP_OS_FAMILY !== 'Windows' && !@chmod($target, 0660)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'SYNTH Voice', "Unable to set 0660 on {$target}");
             }
             return realpath($target) ?: $target;
         }
@@ -369,8 +369,8 @@ if (!function_exists('synth_voice_clone_materialize_game_sample')) {
         }
 
         if (is_file($target) && @filesize($target) > 44) {
-            if (!is_link($target)) {
-                @chmod($target, 0660);
+            if (!is_link($target) && PHP_OS_FAMILY !== 'Windows' && !@chmod($target, 0660)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'SYNTH Voice', "Unable to set 0660 on {$target}");
             }
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'SYNTH Voice', "Materialized voice sample {$sampleName}.wav from {$source}");
             return realpath($target) ?: $target;

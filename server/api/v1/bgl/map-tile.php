@@ -20,8 +20,8 @@ if (!isset($route, $method)) {
 }
 
 (static function (string $route, string $method): void {
-    // Match CHIM 4: guard with LocalAccess::allows() only so PrismaUI file:// <img src> loads return HTTP 200.
-    if (PHP_SAPI !== 'cli' && !LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())) {
+    if (PHP_SAPI !== 'cli' && (!LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
+        || synthManagementRequestRefusal($_SERVER, 'browser') !== null)) {
         synthApiRefuse(403, 'Request not allowed', 'forbidden');
         return;
     }

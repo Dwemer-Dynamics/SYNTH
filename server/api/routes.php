@@ -52,7 +52,6 @@ $synthApiRoutes = [
     'bgl/map' => [['POST'], 'bgl/map.php'],
     'bgl/maps' => [['GET', 'HEAD'], 'bgl/maps.php'],
     'bgl/map-tiles' => [['POST'], 'bgl/map-tiles.php'],
-    'bgl/nav-graph' => [['POST'], 'bgl/nav-graph.php'],
     'dialogue/profile' => [['POST'], 'dialogue/profile.php'],
     'user/input' => [['POST'], 'user/input.php'],
     'save/created' => [['POST'], 'save/created.php'],

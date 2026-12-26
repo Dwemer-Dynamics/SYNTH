@@ -32,11 +32,10 @@ final class LocalAccess
         'HTTP_VIA',
     ];
 
-    // Native panel requests must arrive directly from loopback or a trusted private LAN peer, without browser state or credentials (CHIM 4 parity).
+    // Native panel requests must arrive directly, without browser state or credentials.
     public static function allowsNativePanel(array $server): bool
     {
-        return self::isDirectPrivateOrLoopbackClient($server)
-            && self::hostAllowed($server, [])
+        return self::allowsDevelopmentRouter($server)
             && ($server['REQUEST_METHOD'] ?? '') === 'POST'
             && preg_match('~^application/json(?:\s*;\s*charset=utf-8)?$~iD', $server['CONTENT_TYPE'] ?? '') === 1
             && !array_intersect(['HTTP_ORIGIN', 'HTTP_REFERER', 'HTTP_COOKIE', 'HTTP_AUTHORIZATION',

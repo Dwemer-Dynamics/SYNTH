@@ -22,10 +22,8 @@ use DomainException;
 use InvalidArgumentException;
 use RuntimeException;
 use Synth\Core\Entities\System\AiQuest;
-use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\CharacterCreation;
 use Synth\Core\Entities\System\CharacterGenerateJob;
-use Synth\Managers\BglManager\BglRoster;
 use Synth\Managers\GameRpc\AdvertisedMethods;
 use Synth\Managers\GameRpc\GameCallFailedException;
 use Synth\Managers\GameRpc\GameNotConnectedException;
@@ -390,15 +388,6 @@ final class CharacterCreator
         $params = $load + ['request_id' => $requestId, 'creation_key' => self::uuid(), 'name' => $state['name'], 'allow_new' => true,
             'character' => ['face' => $recipe['face'], 'race' => strtolower($race), 'sex' => strtolower($sex),
                 'protection' => $recipe['protection'], 'disposition' => $recipe['disposition']], 'items' => $recipe['items']];
-        if (is_string($recipe['location'] ?? null) && $recipe['location'] !== '') {
-            $params['location'] = $recipe['location'];
-        }
-        if (is_string($recipe['destination'] ?? null) && $recipe['destination'] !== '') {
-            $params['destination'] = $recipe['destination'];
-        }
-        if (($recipe['background'] ?? false) === true) {
-            $params['background'] = true;
-        }
         // Checked before anything is reserved, so a request the game would refuse never locks the character.
         if (GameRpcMethods::cleanParams(GameRpcMethods::CHARACTER_SPAWN, $params) === null) {
             throw new DomainException('This character cannot be placed. Check its name and items.');
@@ -434,27 +423,6 @@ final class CharacterCreator
         }
         if (!is_string($answer['rid'] ?? null) || preg_match('/^0x[0-9A-F]{8}$/D', $answer['rid']) !== 1 || !CharacterCreation::bind($placement['creation_key'], $answer['rid'], $load['session_id'])) {
             throw new DomainException('Placement was not confirmed. Retry this same character.');
-        }
-
-        // Auto-enroll newly placed character into Background Life when requested and BGL is enabled (CHIM 4 parity).
-        if (($recipe['background'] ?? false) === true && BglRoster::enabled()) {
-            try {
-                $gamets = BglEnrollment::newestGamets(null, $load['session_id'], $load['playthrough_id']) ?? 0;
-                $enrolledName = mb_substr($placement['spawn_name'], 0, 128, 'UTF-8');
-                BglEnrollment::enroll(
-                    null,
-                    $load['playthrough_id'],
-                    $answer['rid'],
-                    'SYNTH.esp',
-                    $enrolledName,
-                    'manual',
-                    $gamets,
-                    BglRoster::rosterMax(),
-                    true
-                );
-            } catch (\Throwable $bglError) {
-                \Logger::warn('[character-creator] BGL auto-enrollment skipped: ' . $bglError->getMessage());
-            }
         }
 
         return ['complete' => ($answer['complete'] ?? false) === true, 'repeated' => ($answer['repeated'] ?? false) === true]

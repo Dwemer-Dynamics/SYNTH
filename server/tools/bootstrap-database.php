@@ -208,9 +208,7 @@ try {
     fwrite(STDERR, "Warning: PocketTTS :8024 -> :8086 check skipped: " . $error->getMessage() . "\n");
 }
 
-// Clean any legacy schema-seed TTS connector metadata rows (where metadata still holds schema definitions like
-// {"type":"url",...} from the frozen 1.0.0 baseline) into clean scalar defaults so SavedConnectorProbe and runtime
-// overrides work cleanly on fresh installs (D-P1-6).
+// Repair schema-shaped entries in TTS connector metadata while preserving existing scalar values.
 $ttsSchemaRowsCleaned = 0;
 try {
     $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
@@ -222,43 +220,17 @@ try {
         if ($ttsId <= 0) {
             continue;
         }
-        $cleanMeta = $ttsConnector->applyForcedMetadataDefaults(strval($ttsRow['driver'] ?? ''), []);
-        $encodedMeta = json_encode($cleanMeta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        if (is_string($encodedMeta)
-            && $db->execQuery("UPDATE public.core_tts_connector SET metadata = \$1 WHERE id = \$2", [$encodedMeta, $ttsId]) !== false) {
-            $ttsSchemaRowsCleaned++;
+        $rawMeta = $ttsConnector->decodeMetadata($ttsRow['metadata'] ?? '{}');
+        $cleanMeta = $ttsConnector->applyForcedMetadataDefaults(strval($ttsRow['driver'] ?? ''), $rawMeta);
+        $encodedMeta = json_encode($cleanMeta, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if ($db->execQuery("UPDATE public.core_tts_connector SET metadata = \$1 WHERE id = \$2", [$encodedMeta, $ttsId]) === false) {
+            throw new \RuntimeException("Failed to update core_tts_connector row #{$ttsId}.");
         }
+        $ttsSchemaRowsCleaned++;
     }
 } catch (\Throwable $error) {
-    fwrite(STDERR, "Warning: TTS connector schema-seed cleanup skipped: " . $error->getMessage() . "\n");
-}
-
-// Align fresh-user feature defaults with CHIM 4 parity without overwriting existing operator choices (D-P1-8).
-$freshDefaultsSeeded = 0;
-try {
-    $chim4ParityDefaults = [
-        'BGL_ENABLED' => 'true',
-        'BGL_AUTO_ENROLL' => 'true',
-        'BIOGRAPHY_AUTOFILL_ENABLED' => 'true',
-        'MIDDLE_TERM_MEMORY_ENABLED' => 'true',
-        'SPEECH_ECHO_GUARD' => 'true',
-        'SPEECH_FILLER_FILTER' => 'true',
-        'ITEM_AUTO_DESCRIPTIONS_ENABLED' => 'true',
-    ];
-    foreach ($chim4ParityDefaults as $settingKey => $settingValue) {
-        $desc = synthGetSchemaDescription($settingKey);
-        $inserted = $db->execQuery(
-            "INSERT INTO public.core_config_setting (scope, config_key, config_value, description)
-             VALUES ('general', \$1, \$2, \$3)
-             ON CONFLICT (scope, config_key) DO NOTHING",
-            [$settingKey, $settingValue, $desc]
-        );
-        if ($inserted !== false) {
-            $freshDefaultsSeeded++;
-        }
-    }
-} catch (\Throwable $error) {
-    fwrite(STDERR, "Warning: fresh-user default alignment skipped: " . $error->getMessage() . "\n");
+    fwrite(STDERR, "Error: TTS connector schema-seed cleanup failed: " . $error->getMessage() . "\n");
+    exit(1);
 }
 
 echo "SYNTH database bootstrap complete.\n";
@@ -268,9 +240,6 @@ echo "schema migrations recorded: " . count($migrationVersions) . " (latest " . 
 echo "built-in actions: {$actionSeed['added']} added, {$actionSeed['updated']} updated, {$actionSeed['removed']} removed\n";
 if ($ttsSchemaRowsCleaned > 0) {
     echo "tts connector schema rows cleaned: {$ttsSchemaRowsCleaned}\n";
-}
-if ($freshDefaultsSeeded > 0) {
-    echo "fresh-user parity defaults ensured: {$freshDefaultsSeeded}\n";
 }
 foreach ($seedCounts as $seedName => $seedCount) {
     echo "{$seedName} rows: {$seedCount}\n";

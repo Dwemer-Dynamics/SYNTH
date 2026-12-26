@@ -107,8 +107,11 @@ if ($LASTEXITCODE -ne 0) { throw "Failed to synchronize the SYNTH server source.
 & wsl.exe -d $Distro -- sudo rsync -a --delete "$sourceLinux/../protocol/" "$Target/protocol/"
 if ($LASTEXITCODE -ne 0) { throw "Failed to synchronize the protocol schemas." }
 
+& wsl.exe -d $Distro -- sudo install -d -m 2775 -o www-data -g www-data "$Target/soundcache"
+if ($LASTEXITCODE -ne 0) { throw "Failed to prepare the SYNTH server soundcache directory." }
+
 & wsl.exe -d $Distro -- sudo install -d -m 0750 -o www-data -g www-data `
-    "$Target/log" "$Target/logs" "$Target/soundcache" "$Target/soundcache/media" `
+    "$Target/log" "$Target/logs" "$Target/soundcache/media" `
     "$Target/data/tmp" "$Target/data/tmp/voice_uploads" "$Target/data/tmp/npc_tts_jobs" `
     "$Target/data/tmp/npc_tts_status" "$Target/data/bgl-maps" "$Target/data/extensions" `
     "$Target/cache" "$Target/media" "$Target/db" "$Target/uploads" "$Target/data/plugin_packages"
@@ -132,15 +135,15 @@ if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server runtime owner
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server root directory permissions." }
 
 & wsl.exe -d $Distro -- sudo chmod 0750 `
-    "$Target/log" "$Target/logs" "$Target/soundcache" "$Target/soundcache/media" `
+    "$Target/log" "$Target/logs" "$Target/soundcache/media" `
     "$Target/data/tmp" "$Target/data/tmp/voice_uploads" "$Target/data/tmp/npc_tts_jobs" `
     "$Target/data/tmp/npc_tts_status" "$Target/data/bgl-maps" "$Target/data/extensions" `
     "$Target/cache" "$Target/media" "$Target/db" "$Target/uploads" "$Target/data/plugin_packages"
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server runtime directory permissions." }
 
 & wsl.exe -d $Distro -- sudo chmod 2775 `
-    "$Target/data/pictures" "$Target/data/pictures/gallery" "$Target/data/pictures/profile"
-if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server picture directory permissions." }
+    "$Target/soundcache" "$Target/data/pictures" "$Target/data/pictures/gallery" "$Target/data/pictures/profile"
+if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server shared directory permissions." }
 
 & wsl.exe -d $Distro -- sudo chmod 2770 "$Target/data/voices"
 if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server voice directory permissions." }

@@ -287,14 +287,14 @@ final class VoiceTypeManifest
         }
         if (!is_link($dataDir) && is_dir($dataDir)) {
             $dataPerms = @fileperms($dataDir);
-            if ($dataPerms !== false && ($dataPerms & 0050) !== 0050) {
-                @chmod($dataDir, 0750);
+            if (PHP_OS_FAMILY !== 'Windows' && $dataPerms !== false && ($dataPerms & 0050) !== 0050 && !@chmod($dataDir, 0750)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'VoiceTypeManifest', 'Unable to set 0750 on ' . $dataDir);
             }
         }
         if (!is_link($this->voiceDir) && is_dir($this->voiceDir)) {
             $voicePerms = @fileperms($this->voiceDir);
-            if ($voicePerms === false || ($voicePerms & 02777) !== 02770) {
-                @chmod($this->voiceDir, 02770);
+            if (PHP_OS_FAMILY !== 'Windows' && ($voicePerms === false || ($voicePerms & 02777) !== 02770) && !@chmod($this->voiceDir, 02770)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'VoiceTypeManifest', 'Unable to set 02770 on ' . $this->voiceDir);
             }
         }
 
@@ -311,8 +311,8 @@ final class VoiceTypeManifest
         if (!is_resource($lock)) {
             throw new RuntimeException('Unable to open voice type manifest lock.');
         }
-        if (!is_link($lockPath) && is_file($lockPath)) {
-            @chmod($lockPath, 0660);
+        if (!is_link($lockPath) && is_file($lockPath) && PHP_OS_FAMILY !== 'Windows' && !@chmod($lockPath, 0660)) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'VoiceTypeManifest', 'Unable to set 0660 on ' . $lockPath);
         }
         $tmpPath = null;
         try {
@@ -332,13 +332,15 @@ final class VoiceTypeManifest
             } finally {
                 fclose($tmp);
             }
-            @chmod($tmpPath, 0660);
+            if (PHP_OS_FAMILY !== 'Windows' && !@chmod($tmpPath, 0660)) {
+                throw new RuntimeException('Unable to set permissions on voice type manifest.');
+            }
             $target = $this->manifestPath();
             if (!@rename($tmpPath, $target)) {
                 throw new RuntimeException('Unable to publish voice type manifest.');
             }
-            if (!is_link($target) && is_file($target)) {
-                @chmod($target, 0660);
+            if (!is_link($target) && is_file($target) && PHP_OS_FAMILY !== 'Windows' && !@chmod($target, 0660)) {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'VoiceTypeManifest', 'Unable to set 0660 on ' . $target);
             }
             $tmpPath = null;
         } finally {

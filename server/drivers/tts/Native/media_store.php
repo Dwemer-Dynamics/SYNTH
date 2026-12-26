@@ -113,8 +113,8 @@ function synth_media_storage(string $serverRoot, string $id, bool $create = fals
     }
     if ($create && is_dir($directory) && !is_link($directory)) {
         $perms = @fileperms($directory);
-        if ($perms !== false && ($perms & 0777) !== 0750) {
-            @chmod($directory, 0750);
+        if (PHP_OS_FAMILY !== 'Windows' && $perms !== false && ($perms & 0777) !== 0750 && !@chmod($directory, 0750)) {
+            error_log('SYNTH media_store: unable to set 0750 on media directory ' . $directory);
         }
     }
     if (!is_dir($directory) || is_link($directory)) {
@@ -227,8 +227,8 @@ function synth_media_publish_metadata(string $target, array $metadata): void
     $metadataPath = $target . '.json';
     $encoded = json_encode($metadata, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . PHP_EOL;
     if (is_file($metadataPath)) {
-        if (!is_link($metadataPath)) {
-            @chmod($metadataPath, 0640);
+        if (!is_link($metadataPath) && PHP_OS_FAMILY !== 'Windows' && !@chmod($metadataPath, 0640)) {
+            error_log('SYNTH media_store: unable to set 0640 on metadata file ' . $metadataPath);
         }
         return;
     }
@@ -239,13 +239,16 @@ function synth_media_publish_metadata(string $target, array $metadata): void
         }
         throw new SynthMediaException(500, 'media_write_failed', 'Unable to persist media metadata.');
     }
-    @chmod($temporary, 0640);
+    if (PHP_OS_FAMILY !== 'Windows' && !@chmod($temporary, 0640)) {
+        @unlink($temporary);
+        throw new SynthMediaException(500, 'media_write_failed', 'Unable to set media metadata permissions.');
+    }
     if (!@rename($temporary, $metadataPath) && !is_file($metadataPath)) {
         @unlink($temporary);
         throw new SynthMediaException(500, 'media_write_failed', 'Unable to publish media metadata atomically.');
     }
-    if (!is_link($metadataPath) && is_file($metadataPath)) {
-        @chmod($metadataPath, 0640);
+    if (!is_link($metadataPath) && is_file($metadataPath) && PHP_OS_FAMILY !== 'Windows' && !@chmod($metadataPath, 0640)) {
+        error_log('SYNTH media_store: unable to set 0640 on metadata file ' . $metadataPath);
     }
     @unlink($temporary);
 }

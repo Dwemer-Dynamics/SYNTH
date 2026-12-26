@@ -189,8 +189,10 @@ final class WorkerSupervisor
             self::log("Unable to write {$temporary}.");
             return;
         }
-        // The web server reads heartbeats as another user in the shared group (CHIM 4 parity).
-        @chmod($temporary, 0664);
+        // The web server reads heartbeats as another user in the shared group.
+        if (PHP_OS_FAMILY !== 'Windows' && !@chmod($temporary, 0664)) {
+            self::log("Unable to set 0664 permissions on {$temporary}.");
+        }
         rename($temporary, $this->heartbeatFile);
     }
 

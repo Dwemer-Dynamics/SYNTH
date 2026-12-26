@@ -62,6 +62,19 @@ final class FillerMedia
             if ($key === null || $npcId <= 0 || $actorIdentityId <= 0 || $profileId <= 0) {
                 return null;
             }
+            // Only offer fillers when the resolved speaker matches the addressed target identity.
+            if (function_exists('synth_protocol_actor_identity_id')
+                && \synth_protocol_actor_identity_id($db, $target) !== $actorIdentityId) {
+                return null;
+            }
+            $npcForm = trim((string) ($npcRow['form_id'] ?? ''));
+            $npcPlugin = trim((string) ($npcRow['origin_plugin'] ?? ''));
+            if ($npcForm !== '' && strcasecmp($npcForm, (string) ($target['form_id'] ?? '')) !== 0) {
+                return null;
+            }
+            if ($npcPlugin !== '' && strcasecmp($npcPlugin, (string) ($target['origin_plugin'] ?? '')) !== 0) {
+                return null;
+            }
             $speech = ProfileSpeechDriver::profileSettings($npcRow, $profileRow, [
                 'LANG_LLM_XTTS' => Bootstrap::config('LANG_LLM_XTTS') ?? false,
                 'TTS_FFMPEG_FILTERS' => Bootstrap::config('TTS_FFMPEG_FILTERS') ?? [],
@@ -72,7 +85,8 @@ final class FillerMedia
             $character = new PlacedCharacter($key, $target, $actorIdentityId, $npcRow, $profileRow, $connectorRow);
             $turn = new AdmittedTurn(new TurnRequest($event, $context), $character, $speech);
             return self::offer($owner, $turn);
-        } catch (\Throwable) {
+        } catch (\Throwable $failure) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'FillerMedia', 'Skipping filler offer: ' . $failure::class);
             return null;
         }
     }

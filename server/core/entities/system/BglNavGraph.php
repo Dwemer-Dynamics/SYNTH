@@ -18,11 +18,6 @@ final class BglNavGraph
         BglNavGraphDao::current($db)->store($row);
     }
 
-    public static function touch(?object $db, string $signature): bool
-    {
-        return BglNavGraphDao::current($db)->touch($signature);
-    }
-
     /** @return array{signature: string, plugins: list<string>, frames: list<array{0: bool, 1: string, 2: int}>, graph: string}|null */
     public static function newest(?object $db): ?array
     {

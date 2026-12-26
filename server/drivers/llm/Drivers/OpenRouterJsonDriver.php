@@ -65,9 +65,10 @@ class OpenRouterJsonDriver
     protected $_output_buffer; 
     protected $_timeout;
     protected int $_streamStartedAt = 0;
-    protected int $_effectiveTimeout = 60;
+    protected int $_effectiveTimeout = 30;
     protected $_is_grok;
     protected $_lastStreamedObject;
+    protected ?array $_streamUsage = null;
     protected $_lastStreamErrorCode;
     protected $_lastStreamErrorType;
     protected $_lastStreamErrorMessage;
@@ -495,9 +496,11 @@ class OpenRouterJsonDriver
         $this->_commandBuffer = [];
         $this->_forcedClose = false;
         $this->_pendingContextLog = null;
+        $this->_lastStreamedObject = null;
+        $this->_streamUsage = null;
         // Timeout state belongs to this stream instance, never a stale process-global timestamp.
         $this->_streamStartedAt = time();
-        $this->_effectiveTimeout = max(60, intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 30), intval($this->_timeout ?? 30));
+        $this->_effectiveTimeout = max(1, intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 30), intval($this->_timeout ?? 30));
     }
 
     public function open($contextData, $customParms)
@@ -541,14 +544,22 @@ class OpenRouterJsonDriver
 
         if (\Synth\Bootstrap::has('FUNCTIONS_ARE_ENABLED') && \Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
             $commandPrompt = (string) (\Synth\Bootstrap::config("COMMAND_PROMPT") ?? '');
-            if ($commandPrompt !== '') {
+            $trimmedCommand = trim($commandPrompt);
+            if ($trimmedCommand !== '') {
                 $targetIdx = 0;
+                $alreadyRendered = false;
                 foreach ($contextData as $idx => $entry) {
                     if (is_array($entry) && ($entry["role"] ?? "") === "system") {
                         $targetIdx = $idx;
+                        $systemContent = strval($entry["content"] ?? '');
+                        if (str_contains($systemContent, $trimmedCommand)
+                            || str_contains($systemContent, '<general_instructions>')
+                            || str_contains($systemContent, '## General Instructions')) {
+                            $alreadyRendered = true;
+                        }
                     }
                 }
-                if (isset($contextData[$targetIdx]) && is_array($contextData[$targetIdx])) {
+                if (!$alreadyRendered && isset($contextData[$targetIdx]) && is_array($contextData[$targetIdx])) {
                     $contextData[$targetIdx]["content"] = strval($contextData[$targetIdx]["content"] ?? '') . $commandPrompt;
                 }
             }
@@ -1075,8 +1086,8 @@ class OpenRouterJsonDriver
 
         $data["usage"]=["include"=>true];
 
-        $timeout = max(intval((\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?? 30), $this->_timeout);
-        $this->_effectiveTimeout = max(60, $timeout);
+        $timeout = max(1, intval((\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?? 30), intval($this->_timeout ?? 30));
+        $this->_effectiveTimeout = $timeout;
         $this->_streamStartedAt = time();
         $options = array(
             'http' => array(
@@ -1194,7 +1205,7 @@ class OpenRouterJsonDriver
         }
         $streamTimeout = $this->_effectiveTimeout > 0
             ? $this->_effectiveTimeout
-            : max(60, intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 60));
+            : max(1, intval(\Synth\Bootstrap::config("HTTP_TIMEOUT") ?? 30), intval($this->_timeout ?? 30));
         if ((time() - $this->_streamStartedAt) > $streamTimeout) {
             $this->_forcedClose = true;
             return -1;
@@ -1223,8 +1234,8 @@ class OpenRouterJsonDriver
             $this->_buffer .= $content;
             $this->_lastStreamedObject = $data;
         }
-        if (isset($data["usage"])) {
-            $this->_lastStreamedObject = $data;
+        if (isset($data["usage"]) && is_array($data["usage"]) && $data["usage"] !== []) {
+            $this->_streamUsage = $data["usage"];
         }
 
         $finalData = $this->replyStream->snapshot((string)$this->_buffer, $this->isDone(), $this->_extractedbuffer);
@@ -1284,23 +1295,27 @@ class OpenRouterJsonDriver
         else
             $callName=$this->name."/".$callName;
 
-        $json_response=$this->_lastStreamedObject;
+        $json_response = $this->_lastStreamedObject;
+        $usage = is_array($this->_streamUsage) && $this->_streamUsage !== []
+            ? $this->_streamUsage
+            : (is_array($json_response) && is_array($json_response["usage"] ?? null) && $json_response["usage"] !== []
+                ? $json_response["usage"]
+                : null);
 
-        if (!isset($json_response["usage"]))
-            $json_response["usage"]=[];
-        
-        if ($json_response) {
+        if (is_array($json_response) || $usage !== null) {
                 if (\Synth\Bootstrap::db()) {
-                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
-                        array(
-                            'request' => json_encode($this->_dataSent),
-                            'result' => "Ok",
-                            'usage'=>json_encode($json_response["usage"]),
-                            'connector'=>$callName,
-                            'url'=>$this->_url
-                        ));
+                    $auditRecord = array(
+                        'request' => json_encode($this->_dataSent),
+                        'result' => "Ok",
+                        'connector'=>$callName,
+                        'url'=>$this->_url
+                    );
+                    if ($usage !== null) {
+                        $auditRecord['usage'] = json_encode($usage);
+                    }
+                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record($auditRecord);
                 }
-                
+
         }
         else {
                 if (\Synth\Bootstrap::db()) {

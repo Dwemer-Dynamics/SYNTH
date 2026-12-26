@@ -148,17 +148,7 @@ final class ExtensionManager
             $block .= "\n<{$name}>\n".implode("\n", array_map(static fn(string $line): string => htmlspecialchars($line,
                 ENT_QUOTES | ENT_XML1 | ENT_SUBSTITUTE, 'UTF-8'), $lines))."\n</{$name}>";
         }
-        if ($block !== '') {
-            $targetIdx = null;
-            foreach ($messages as $idx => $entry) {
-                if (is_array($entry) && ($entry['role'] ?? '') === 'system') {
-                    $targetIdx = $idx;
-                }
-            }
-            if ($targetIdx !== null) {
-                $messages[$targetIdx]['content'] = strval($messages[$targetIdx]['content'] ?? '') . $block;
-            }
-        }
+        if ($block !== '' && ($messages[0]['role'] ?? '') === 'system') $messages[0]['content'] = strval($messages[0]['content']).$block;
         $filtered = $this->filter(Hooks::DIALOGUE_PROMPT_MESSAGES, ['messages' => $messages] + $context, self::validMessages(...));
         return $filtered['messages'] ?? $messages;
     }

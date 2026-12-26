@@ -185,7 +185,7 @@ final class TurnRechatPreparation
 
             // All gates passed - detect final round and inject closing prompt
             if ($currentRound + 1 >= $budget) {
-                self::appendVolatileRechatNote("[This is your final response in this exchange. Conclude your current thought naturally - you are not leaving, just finishing what you were saying for now.]");
+                self::appendVolatileRechatNote("Bring the exchange to a natural end.");
                 \Logger::info("Rechat: final round ({$currentRound}/{$budget}) - closing prompt injected");
             }
 
@@ -352,7 +352,7 @@ final class TurnRechatPreparation
 
     /**
      * Appends a per-turn Rechat directive to the volatile prompt buffer rather than mutating PROMPT_HEAD,
-     * keeping messages[0] invariant for LLM prompt-prefix caching (CHIM 4 parity).
+     * keeping messages[0] invariant for LLM prompt-prefix caching.
      */
     private static function appendVolatileRechatNote(string $note): void
     {

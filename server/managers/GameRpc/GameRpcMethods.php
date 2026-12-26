@@ -282,26 +282,13 @@ final class GameRpcMethods
      */
     private static function cleanCharacterSpawn(array $params): ?array
     {
-        $required = ['allow_new', 'character', 'creation_key', 'items', 'name', 'playthrough_id', 'request_id', 'session_id'];
-        $optional = ['background', 'destination', 'location'];
+        $keys = ['allow_new', 'character', 'creation_key', 'items', 'name', 'playthrough_id', 'request_id', 'session_id'];
         $given = array_keys($params);
-        if (array_diff($required, $given) !== [] || array_diff($given, array_merge($required, $optional)) !== []) {
-            return null;
-        }
+        sort($given);
         $character = $params['character'] ?? null;
         $traits = is_array($character) ? array_keys($character) : [];
         sort($traits);
-        if ($traits !== ['disposition', 'face', 'protection', 'race', 'sex']) {
-            return null;
-        }
-        foreach (['location', 'destination'] as $placeKey) {
-            if (array_key_exists($placeKey, $params)) {
-                if (!is_string($params[$placeKey]) || preg_match('/^[a-z0-9_]{1,64}$/D', $params[$placeKey]) !== 1) {
-                    return null;
-                }
-            }
-        }
-        if (array_key_exists('background', $params) && !is_bool($params['background'])) {
+        if ($given !== $keys || $traits !== ['disposition', 'face', 'protection', 'race', 'sex']) {
             return null;
         }
         $uuid = '/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D';
