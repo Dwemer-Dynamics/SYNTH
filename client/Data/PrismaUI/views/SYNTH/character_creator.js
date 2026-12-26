@@ -108,10 +108,17 @@ function createCharacterCreator(byId, send, back) {
             reject(new Error('SYNTH could not send the request.'));
             return;
         }
+        const timeoutMs = operation === 'generate' || operation === 'spawn' ? 35000 : 20000;
         const timer = setTimeout(() => {
             requests.delete(ticket);
-            reject(new Error('No reply from SYNTH. Check saved characters before retrying.'));
-        }, 20000);
+            reject(new Error(
+                operation === 'generate'
+                    ? 'Character generation timed out. Check your LLM connection and try again.'
+                    : operation === 'spawn'
+                        ? 'Spawn request timed out. Check saved characters or press Retry Spawn.'
+                        : 'No reply from SYNTH. Check saved characters before retrying.'
+            ));
+        }, timeoutMs);
         requests.set(ticket, {resolve, reject, timer});
     });
     function receive(reply) {
@@ -167,7 +174,10 @@ function createCharacterCreator(byId, send, back) {
         request('list').then(({profiles}) => {
             for (const row of Array.isArray(profiles) ? profiles : []) {
                 if (Array.from(list.options).some(option => option.value === String(row.character_id))) continue;
-                const option = new Option(row.name, row.character_id);
+                const label = typeof row.name === 'string' && row.name.trim() ? row.name
+                    : typeof row.canonical_name === 'string' && row.canonical_name.trim() ? row.canonical_name
+                        : 'Character #' + row.character_id;
+                const option = new Option(label, row.character_id);
                 option.title = '#' + row.character_id;
                 list.add(option);
             }
@@ -228,11 +238,14 @@ function createCharacterCreator(byId, send, back) {
     const slots = mask => slotNames.filter((_, i) => mask & (1 << i)).join(', ') || 'Other Slot';
     const state = id => request('state', {id});
 
-    // Cached/Afterglow preview image helper: accepts safe data:image/* URIs if provided, else builds a Pip-Boy preview badge.
+    // Cached/Afterglow preview image helper: accepts safe data:image/* URIs or safe local cache/images paths.
     function previewImageUri(kind, key) {
         const store = window.synthCreatorPreviews || {};
         const uri = store[kind]?.[key];
-        return typeof uri === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(uri) ? uri : '';
+        if (typeof uri !== 'string') return '';
+        if (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(uri)) return uri;
+        if (/^(?:cache|images)\/[A-Za-z0-9_./-]{1,200}\.(?:jpg|jpeg|png|webp)$/i.test(uri) && !uri.includes('..')) return uri;
+        return '';
     }
 
     function buildPortraitVisual(faceKey, catalog, large = false) {
@@ -423,12 +436,21 @@ function createCharacterCreator(byId, send, back) {
                 // The server queues the draft and answers at once; the model's answer is fetched by its job id.
                 const {job} = await request('generate', {section, prompt: idea.value.trim(), fields: values, creation: recipe,
                     locks: Array.from(locks.querySelectorAll(':checked'), box => box.value)});
+                if (!job) throw new Error('SYNTH did not return a generation job. Try again.');
                 let result = null;
-                for (const until = Date.now() + 115000; !result && Date.now() < until;) {
+                const startedAt = Date.now();
+                for (const until = startedAt + 115000; !result && Date.now() < until;) {
                     await new Promise(resolve => setTimeout(resolve, 1500));
                     if (!root.isConnected) return;
+                    const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+                    if (elapsedSec >= 8) status.textContent = 'Generating character (' + elapsedSec + 's)...';
                     const answer = await request('generate_status', {job});
-                    if (answer.state === 'done') result = answer.draft;
+                    if (answer.state === 'done') {
+                        if (!answer.draft || typeof answer.draft !== 'object') throw new Error('Generated draft was empty. Try again.');
+                        result = answer.draft;
+                    } else if (answer.state === 'failed' || answer.state === 'error') {
+                        throw new Error(typeof answer.error === 'string' && answer.error.trim() ? answer.error : 'Character generation failed. Try again.');
+                    }
                 }
                 if (!result) throw new Error('No draft arrived. Try again.');
                 applyDraft(result);
@@ -714,7 +736,8 @@ function createCharacterCreator(byId, send, back) {
                 status.textContent = 'This character is already in your game. Create a new character to place one.';
                 return;
             }
-            const faces = Object.entries(catalog.faces).sort(([, a], [, b]) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]) || a[2] - b[2]);
+            const faces = Object.entries(catalog.faces || {}).sort(([, a], [, b]) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]) || a[2] - b[2]);
+            if (!faces.length) throw new Error('Character catalog has no face presets available.');
             recipe = JSON.parse(JSON.stringify(saved.recipe)) || {face: faces[0][0], disposition: 'neutral', protection: 'normal', location: null, destination: null, background: false, items: []};
             if (!('location' in recipe)) recipe.location = null;
             if (!('destination' in recipe)) recipe.destination = null;
@@ -814,9 +837,9 @@ function createCharacterCreator(byId, send, back) {
             const recommend = () => {
                 const role = String(inputs.occupation?.value ?? saved.occupation ?? '').toLowerCase();
                 suggestion = suggestions.find(([pattern, key]) => catalog.outfits[key] && pattern.test(role))?.[1]
-                    || (catalog.outfits['0E7475'] ? '0E7475' : sortedOutfits()[0][0]);
-                get('default').textContent = 'Use ' + catalog.outfits[suggestion][0];
-                get('default').hidden = get('outfit').value === suggestion;
+                    || (catalog.outfits['0E7475'] ? '0E7475' : sortedOutfits()[0]?.[0] || '');
+                get('default').textContent = suggestion ? 'Use ' + catalog.outfits[suggestion][0] : '';
+                get('default').hidden = !suggestion || get('outfit').value === suggestion;
             };
             if (!id) inputs.occupation.oninput = () => { dirty(); recommend(); };
             options(get('outfit'), [['', 'Custom Pieces'], ...sortedOutfits().map(([key, [label]]) => [key, label, key])]);
@@ -928,16 +951,19 @@ function createCharacterCreator(byId, send, back) {
         }
         async function spawnSaved() {
             if (!id || changed || !saved.recipe || missingItems().length) return;
-            status.textContent = 'Waiting for Fallout 4...';
+            status.textContent = 'Spawning character in Fallout 4...';
             let result;
             try {
                 result = await request('spawn', {id, revision: saved.revision, name: saved.name});
             } catch (error) {
-                if (root.isConnected) await load();
+                if (root.isConnected) {
+                    try { await load(); } catch {}
+                }
                 throw error;
             }
             saved = result;
             for (let i = 0; i < 4 && !saved.confirmed && root.isConnected; i++) {
+                status.textContent = 'Confirming character placement...';
                 await new Promise(resolve => setTimeout(resolve, 500));
                 if (root.isConnected) saved = await state(id);
             }

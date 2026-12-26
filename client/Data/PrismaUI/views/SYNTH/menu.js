@@ -84,6 +84,9 @@
         const ticket = ++request;
         command('bglMap', {}, ticket);
         return ticket;
+    }, () => {
+        if (!session || session.type !== 'masterMenuSetState' || destination || pendingClose || disconnected) return;
+        command('mapTilesStart');
     });
     const diaries = createDiaryReader(byId, (role, diarist, offset) => {
         const ticket = ++request;
@@ -502,25 +505,44 @@
         img.src = 'data:image/jpeg;base64,' + bytes;
     }
 
-    // Interact chooser: describe an action with an optional item, or compare and give an item.
-    // The host owns the item list, target and pause; the page sends only the text, displayed ordinal and amount.
+    // Interact chooser: Quick Actions (when offered) + Describe What You Do with an optional item, or compare and give an item.
+    // The host owns the item list, actions, target and pause; the page sends only the chosen action id or description/item/amount.
     const picker = byId('interact-dialog');
     const itemChip = byId('interact-item'), quantity = byId('interact-amount'), compare = byId('interact-compare');
     const fields = byId('interact-fields'), progress = byId('interact-status'), leave = byId('interact-close');
     const give = byId('interact-give'), describe = byId('interact-send'), intent = byId('interact-intent');
     const amountWrap = byId('interact-amount-wrap'), bytes = byId('interact-bytes');
     const itemBox = byId('interact-picker'), itemSearch = byId('interact-picker-search'), itemList = byId('interact-picker-list');
+    const actionsList = byId('interact-actions'), interactHint = byId('interact-hint');
+    const interactTarget = byId('interact-target') || picker?.querySelector('.interact-target');
     const canPick = picker && itemChip && quantity && compare && fields && progress && leave && describe &&
         intent && amountWrap && bytes && itemBox && itemSearch && itemList && typeof picker.showModal === 'function';
     const ITEM_KINDS = [['weapon', 'Weapons'], ['apparel', 'Apparel'], ['aid', 'Aid'], ['ammo', 'Ammo'], ['misc', 'Misc']];
+    const ACTION_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+    const MAX_INTERACT_ACTIONS = 16;
     const MAX_INTENT_BYTES = 1000;
     let interactAvailable = false;
-    // The rows of this opening, the chosen row (-1 for none), a description not yet carried out and one in flight.
-    let offered = [], chosen = -1, keptDraft = '', sentDraft = '';
+    // The rows and quick actions of this opening, the chosen row (-1 for none), an unsent description and one in flight.
+    let offered = [], offeredActions = [], chosen = -1, keptDraft = '', sentDraft = '', interactActionSent = false;
     const utf8Bytes = text => new TextEncoder().encode(text).length;
     const validItem = item => item && typeof item.name === 'string' && item.name.trim() && item.name.length <= 255 &&
         Number.isSafeInteger(item.count) && item.count >= 1 && ITEM_KINDS.some(([kind]) => kind === item.kind) &&
         typeof item.transfer === 'boolean' && Number.isSafeInteger(item.value);
+    function readInteractActions(list) {
+        if (!Array.isArray(list)) return [];
+        const seen = new Set();
+        const result = [];
+        for (const entry of list.slice(0, MAX_INTERACT_ACTIONS)) {
+            if (!entry || typeof entry !== 'object') continue;
+            if (typeof entry.id !== 'string' || !ACTION_ID_RE.test(entry.id) || seen.has(entry.id)) continue;
+            if (typeof entry.label !== 'string' || !entry.label.trim() || entry.label.length > 280) continue;
+            const description = typeof entry.description === 'string' && entry.description.trim() && entry.description.length <= 280
+                ? entry.description.trim() : '';
+            seen.add(entry.id);
+            result.push({id: entry.id, label: entry.label.trim(), description});
+        }
+        return result;
+    }
     function syncInteractAvailability() {
         const masterInteract = byId('interact-button');
         if (masterInteract) masterInteract.disabled = !interactAvailable;
@@ -529,13 +551,69 @@
             slot.setAttribute('aria-disabled', String(slotDisabled(slot)));
             const idx = choices.indexOf(slot);
             if (idx >= 0) byId('npc-wheel-sectors').children[idx]?.classList.toggle('is-disabled', slotDisabled(slot));
+            if (slot.classList.contains('is-selected')) selectWheelSlot(slot);
         }
+    }
+    function clearInteractActions() {
+        offeredActions = [];
+        if (actionsList) {
+            actionsList.replaceChildren();
+            actionsList.hidden = true;
+        }
+    }
+    function focusInteractAction(option) {
+        if (!actionsList || !option) return;
+        const all = Array.from(actionsList.querySelectorAll('.interact-action'));
+        for (const item of all) {
+            const current = item === option;
+            item.setAttribute('aria-selected', String(current));
+            item.tabIndex = current ? 0 : -1;
+        }
+        option.focus();
+        if (typeof option.scrollIntoView === 'function') option.scrollIntoView({block: 'nearest'});
+    }
+    function renderInteractActions(actions) {
+        clearInteractActions();
+        if (!actionsList || !actions.length) return;
+        offeredActions = actions;
+        actions.forEach((action, index) => {
+            const li = document.createElement('li');
+            li.className = 'interact-action';
+            li.id = 'interact-action-' + index;
+            li.setAttribute('role', 'option');
+            li.setAttribute('aria-selected', 'false');
+            li.dataset.actionIndex = String(index);
+            li.dataset.actionId = action.id;
+            li.tabIndex = index === 0 ? 0 : -1;
+            const label = document.createElement('span');
+            label.className = 'interact-action-label';
+            label.textContent = action.label;
+            li.append(label);
+            if (action.description) {
+                const desc = document.createElement('span');
+                desc.className = 'interact-action-description';
+                desc.textContent = action.description;
+                li.append(desc);
+            }
+            actionsList.append(li);
+        });
+        actionsList.hidden = false;
+    }
+    function chooseInteractAction(index) {
+        if (!picker.open || interactActionSent || index < 0 || index >= offeredActions.length) return;
+        const action = offeredActions[index];
+        interactActionSent = true;
+        busy('Running ' + action.label + '...');
+        command('interactAction', {id: action.id});
     }
     function retirePicker() {
         interactAvailable = false;
+        interactActionSent = false;
         syncInteractAvailability();
         if (!canPick) return;
+        clearInteractActions();
         closeItems();
+        picker.dataset.busy = 'false';
         if (picker.open) picker.close();
     }
     function closeItems() {
@@ -549,8 +627,9 @@
         const item = offered[chosen];
         itemChip.textContent = item ? 'Item: ' + item.name : 'No Item';
         amountWrap.hidden = !item || item.count <= 1;
-        compare.hidden = !item?.transfer;
-        if (give) give.hidden = !item?.transfer;
+        const canTransfer = !fields.hidden && item?.transfer === true;
+        compare.hidden = !canTransfer;
+        if (give) give.hidden = !canTransfer;
         quantity.max = String(Math.min(1000000, item?.count || 1));
         quantity.value = '1';
     }
@@ -613,15 +692,20 @@
         updateChoice();
         intent.focus();
     }
-    // Ends the choosing state; Cancel moves after the fields so it is the only button left. Compare and Give keep
-    // an unsent description for the next opening.
+    // Ends the choosing state; keeps an unsent description for the next opening.
     const outcome = byId('interact-outcome');
     function busy(text) {
         if (outcome) outcome.hidden = true;
-        if (intent.value.trim()) keptDraft = intent.value;
+        if (!fields.hidden && intent.value.trim()) keptDraft = intent.value;
+        clearInteractActions();
         closeItems();
         fields.hidden = true;
-        fields.after(leave);
+        compare.hidden = true;
+        if (give) give.hidden = true;
+        describe.hidden = true;
+        if (interactHint) interactHint.hidden = true;
+        picker.dataset.busy = 'true';
+        leave.textContent = 'Cancel';
         leave.focus();
         progress.textContent = text;
     }
@@ -634,40 +718,60 @@
         }
         if (!picker.open) return;
         const name = byId('npc-wheel-name').textContent;
-        // An empty list still opens the chooser: the player can describe an action with no item.
-        if (data.state === 'choose' && Array.isArray(data.items) && data.items.length <= 512 && data.items.every(validItem)) {
+        // An empty list still opens the chooser: the player can run Quick Actions or describe an action with no item.
+        const rawItems = data.items === undefined ? [] : data.items;
+        if (data.state === 'choose' && Array.isArray(rawItems) && rawItems.length <= 512 && rawItems.every(validItem)) {
             if (!fields.hidden) return;
-            offered = data.items;
+            interactActionSent = false;
+            picker.dataset.busy = 'false';
+            offered = rawItems;
             chosen = -1;
-            updateChoice();
-            progress.textContent = 'Paused.';
+            const actions = readInteractActions(data.actions);
+            renderInteractActions(actions);
+            progress.textContent = typeof data.message === 'string' && data.message.trim() ? data.message.trim() : 'Paused.';
             intent.value = keptDraft;
             keptDraft = '';
             updateBytes();
             fields.hidden = false;
-            // Cancel joins the button row before Compare, Give and Send.
-            compare.before(leave);
+            updateChoice();
+            describe.hidden = false;
+            if (interactHint) interactHint.hidden = false;
             leave.textContent = 'Cancel';
-            intent.focus();
+            const firstAction = actionsList && !actionsList.hidden ? actionsList.querySelector('.interact-action') : null;
+            if (firstAction && !intent.value.trim()) focusInteractAction(firstAction);
+            else intent.focus();
             return;
         }
         if (data.state === 'refused' && sentDraft) keptDraft = sentDraft;
         sentDraft = '';
+        interactActionSent = false;
+        picker.dataset.busy = 'false';
+        clearInteractActions();
         closeItems();
         fields.hidden = true;
-        fields.after(leave);
+        compare.hidden = true;
+        if (give) give.hidden = true;
+        describe.hidden = true;
+        if (interactHint) interactHint.hidden = true;
         const item = offered[chosen];
         const state = data.state === 'compared' && !item ? 'unavailable' : data.state;
-        const label = {compared: 'Done', given: 'Done', sent: 'Sent', uncertain: 'Transfer Unconfirmed', refused: 'Not Sent',
-            empty: 'Nothing Happened'}[state] || 'Could Not Complete';
-        const text = state === 'compared' ?
+        const label = {
+            compared: 'Done', given: 'Done', done: 'Done', succeeded: 'Done',
+            sent: 'Sent',
+            uncertain: 'Transfer Unconfirmed',
+            refused: 'Not Sent',
+            empty: 'Nothing Happened', skipped: 'Nothing Happened'
+        }[state] || 'Could Not Complete';
+        const nativeMsg = typeof data.message === 'string' && data.message.trim() ? data.message.trim().slice(0, 600) : '';
+        const text = nativeMsg || (state === 'compared' ?
             item.name + '. ' + name + ' carries ' + data.count + ' of this base item, ' +
             (data.count >= quantity.valueAsNumber ? 'enough for ' : 'short of ') + 'the selected ' + quantity.value + '.' :
             state === 'given' ? 'Both inventories verified. Gave ' + quantity.value + ' to ' + name + '.' :
             state === 'sent' ? 'Your action went to ' + name + '. Closing so you can watch their reaction.' :
+            state === 'done' || state === 'succeeded' ? 'Completed.' :
             state === 'uncertain' ? 'Check both inventories before trying again.' :
             state === 'refused' ? 'Use a spoken chat mode, wait for the current reply, then reopen the wheel.' :
-            state === 'empty' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.';
+            state === 'empty' || state === 'skipped' ? 'No eligible items to compare.' : 'Action unavailable. Reopen the wheel to try again.');
         if (outcome) {
             progress.textContent = '';
             outcome.dataset.outcome = state;
@@ -687,11 +791,17 @@
         if (!canPick || !interactAvailable || destination || picker.open || disconnected || pendingClose) return;
         offered = [];
         chosen = -1;
+        interactActionSent = false;
+        clearInteractActions();
         closeItems();
         fields.hidden = true;
-        fields.after(leave);
-        picker.querySelector('.interact-target').textContent = byId('npc-wheel-name').textContent;
+        compare.hidden = true;
+        if (give) give.hidden = true;
+        describe.hidden = true;
+        if (interactHint) interactHint.hidden = true;
+        if (interactTarget) interactTarget.textContent = byId('npc-wheel-name').textContent;
         if (outcome) outcome.hidden = true;
+        picker.dataset.busy = 'true';
         progress.textContent = 'Checking items...';
         leave.textContent = 'Cancel';
         picker.showModal();
@@ -711,7 +821,7 @@
         };
         // The description goes to the NPC as an action, not speech, with the chosen item and amount when there is one.
         describe.onclick = () => {
-            if (!picker.open || fields.hidden) return;
+            if (!picker.open || fields.hidden || interactActionSent) return;
             const text = intent.value.replace(/\r/g, '').trim();
             if (!text) {
                 progress.textContent = 'Describe what you do first.';
@@ -745,6 +855,16 @@
             }
             leave.onclick();
         };
+        if (actionsList) {
+            actionsList.addEventListener('click', event => {
+                const option = event.target.closest?.('.interact-action');
+                if (option) chooseInteractAction(Number(option.dataset.actionIndex));
+            });
+            actionsList.addEventListener('mousemove', event => {
+                const option = event.target.closest?.('.interact-action');
+                if (option && document.activeElement !== option && document.activeElement !== intent) focusInteractAction(option);
+            });
+        }
         itemChip.onclick = openItems;
         intent.addEventListener('input', updateBytes);
         itemSearch.addEventListener('input', renderItems);
@@ -757,7 +877,7 @@
             const row = event.target.closest?.('.interact-picker-row');
             if (row && document.activeElement !== row) row.focus();
         });
-        // Enter sends from the description and Shift+Enter adds a line; arrows and Enter work the item list.
+        // Enter sends from the description and Shift+Enter adds a line; arrows and Enter work Quick Actions and the item list.
         picker.addEventListener('keydown', event => {
             if (event.isComposing) return;
             const active = document.activeElement;
@@ -766,18 +886,35 @@
                 if (!event.repeat) describe.onclick();
                 return;
             }
-            if (itemBox.hidden || (active !== itemSearch && !itemList.contains(active))) return;
-            const rows = [...itemList.querySelectorAll('.interact-picker-row')];
-            const at = rows.indexOf(active);
-            if (event.key === 'ArrowDown' || event.key === 'Home' || event.key === 'End') {
-                event.preventDefault();
-                rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : Math.min(rows.length - 1, at + 1)]?.focus();
-            } else if (event.key === 'ArrowUp') {
-                event.preventDefault();
-                (at > 0 ? rows[at - 1] : itemSearch).focus();
-            } else if ((event.key === 'Enter' || (event.key === ' ' && active !== itemSearch)) && at >= 0) {
-                event.preventDefault();
-                if (!event.repeat) pickItem(Number(rows[at].dataset.row));
+            if (!itemBox.hidden && (active === itemSearch || itemList.contains(active))) {
+                const rows = [...itemList.querySelectorAll('.interact-picker-row')];
+                const at = rows.indexOf(active);
+                if (event.key === 'ArrowDown' || event.key === 'Home' || event.key === 'End') {
+                    event.preventDefault();
+                    rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : Math.min(rows.length - 1, at + 1)]?.focus();
+                } else if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    (at > 0 ? rows[at - 1] : itemSearch).focus();
+                } else if ((event.key === 'Enter' || (event.key === ' ' && active !== itemSearch)) && at >= 0) {
+                    event.preventDefault();
+                    if (!event.repeat) pickItem(Number(rows[at].dataset.row));
+                }
+                return;
+            }
+            if (actionsList && !actionsList.hidden) {
+                const opts = [...actionsList.querySelectorAll('.interact-action')];
+                const at = opts.indexOf(active);
+                if (at >= 0) {
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+                        event.preventDefault();
+                        const next = event.key === 'Home' ? 0 : event.key === 'End' ? opts.length - 1
+                            : (at + opts.length + (event.key === 'ArrowDown' ? 1 : -1)) % opts.length;
+                        focusInteractAction(opts[next]);
+                    } else if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        if (!event.repeat) chooseInteractAction(at);
+                    }
+                }
             }
         });
         window.addEventListener('blur', () => { if (picker.open) leave.onclick(); });
@@ -839,21 +976,30 @@
         dismissDiscard();
         lastEditor = null;
         voiceRevision = 0;
-        byId('voice-status').textContent = byId('voice-counts').textContent = '';
-        byId('voice-progress').hidden = byId('voice-stop').hidden = true;
-        byId('voice-send').hidden = false;
-        byId('voice-send').disabled = byId('voice-stop').disabled = false;
+        utilitiesHelpTip?.hide();
+        byId('voice-status').textContent = VOICES_IDLE;
+        byId('voice-counts').textContent = '';
+        if (byId('voice-bar')) byId('voice-bar').style.width = '0%';
+        byId('voice-card')?.classList.remove('running');
+        byId('voice-send').disabled = false;
+        byId('voice-stop').disabled = true;
         initRevision = locationsRevision = questsRevision = 0;
         disarmQuests();
         for (const card of ['init', 'locations', 'quests']) {
             byId(`${card}-card`).hidden = true;
-            byId(`${card}-status`).textContent = '';
+            byId(`${card}-card`).classList.remove('running');
         }
-        for (const card of ['init', 'locations']) {
+        byId('init-status').textContent = INIT_IDLE;
+        byId('locations-status').textContent = LOCATIONS_IDLE;
+        byId('quests-status').textContent = QUESTS_IDLE;
+        byId('map-tiles-status').textContent = MAP_TILES_IDLE;
+        byId('map-tiles-card').hidden = false;
+        byId('map-tiles-card').classList.remove('running');
+        for (const card of ['init', 'locations', 'map-tiles']) {
             byId(`${card}-counts`).textContent = '';
-            byId(`${card}-progress`).hidden = byId(`${card}-stop`).hidden = true;
-            byId(`${card}-start`).hidden = false;
-            byId(`${card}-start`).disabled = byId(`${card}-stop`).disabled = false;
+            if (byId(`${card}-bar`)) byId(`${card}-bar`).style.width = '0%';
+            byId(`${card}-start`).disabled = false;
+            byId(`${card}-stop`).disabled = true;
         }
         byId('quests-stop').disabled = false;
         clearPlace();
@@ -1025,7 +1171,7 @@
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
         retireHud();
-        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverNarratorDiary', 'plugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel', 'initializeStart', 'initializeStop', 'locationsExport', 'locationsStop', 'questsStopAll', 'npcActivate', 'npcDeactivate', 'npcPortrait', 'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow'].includes(destination);
+        const awaitingChat = destination && !['browserHome', 'serverPlayer', 'serverNarrators', 'serverNarratorDiary', 'plugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel', 'initializeStart', 'initializeStop', 'locationsExport', 'locationsStop', 'mapTilesStart', 'mapTilesStop', 'questsStopAll', 'npcActivate', 'npcDeactivate', 'npcPortrait', 'npcDiary', 'npcUpdate', 'npcWait', 'npcFollow'].includes(destination);
         const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
         pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
@@ -1538,6 +1684,7 @@
         utilitiesOpenedAt = null;
         byId('init-card').hidden = !can('initializeUtilities');
         byId('locations-card').hidden = !can('locationUtilities');
+        byId('map-tiles-card').hidden = !(can('mapTiles') || can('voiceUtilities'));
         byId('quests-card').hidden = !can('questStopUtilities');
         byId('place-card').hidden = !can('placeUtilities');
         if (can('initialUtilities') && can('voiceUtilities')) {
@@ -1560,6 +1707,13 @@
         }
     }
 
+    const INIT_IDLE = 'Runs Locations, Voices, and Map Tiles. Run again after adding mods.';
+    const LOCATIONS_IDLE = 'Run again after adding location mods.';
+    const MAP_TILES_IDLE = 'Run once in each worldspace, or after adding terrain mods.';
+    const VOICES_IDLE = 'Run again after adding voice mods.';
+    const QUESTS_IDLE = 'Press twice to stop every AI quest.';
+    const utilitiesHelpTip = typeof window.SynthHelpTip === 'function' ? new window.SynthHelpTip(utilities) : null;
+
     // Native Progress::Phase order. No server or worker text crosses the bridge.
     const voicePhases = ['Unavailable', 'Ready', 'Queued', 'Finding samples', 'Importing',
         'Stopping all voice jobs', 'Cancelled', 'Complete', 'No supported samples', 'Failed', 'Time limit reached'];
@@ -1573,39 +1727,36 @@
         const busy = phase >= 2 && phase <= 4;
         const send = byId('voice-send'), stop = byId('voice-stop');
         const focused = document.activeElement;
-        send.disabled = !phase || bulkPending;
+        send.disabled = !phase || bulkPending || (busy && bulk);
         stop.disabled = !busy;
-        // One action column: Stop replaces Send All while busy. Send All stays beside Stop
-        // only while an automatic sample runs, because it can still queue a bulk import then.
-        stop.hidden = !busy;
-        send.hidden = busy && (bulk || bulkPending);
+        byId('voice-card')?.classList.toggle('running', busy);
         const usable = button => !button.disabled && !button.hidden;
-        if (!utilities.hidden && (focused === send && !usable(send) || focused === stop && !usable(stop)))
+        if (!utilities.hidden && ((focused === send && !usable(send)) || (focused === stop && !usable(stop))))
             ([stop, send].find(usable) || byId('utilities-back')).focus();
-        const scope = phase < 2 || phase === 5 || phase === 6 ? '' : bulk ? 'Send All · ' : 'Automatic sample · ';
+        const scope = phase < 2 || phase === 5 || phase === 6 ? '' : bulk ? 'Export Voices · ' : 'Automatic sample · ';
         const counts = phase === 9 && !failed && total ? `${ready} of ${total} ready`
             : total ? `${ready + failed} of ${total} processed · ${ready} ready · ${failed} failed` : '';
-        const queued = !bulk && bulkPending ? ' · Send All queued' : '';
-        // While idle the card shows its help line instead of "Ready".
-        // A failure with nothing failed is a stop, not an error.
+        const queued = !bulk && bulkPending ? ' · Bulk export queued' : '';
         const label = phase === 9 && !failed ? 'Stopped' : voicePhases[phase];
-        byId('voice-status').textContent = phase === 1 && !queued ? '' : scope + label + queued;
+        byId('voice-status').textContent = phase === 1 && !queued ? VOICES_IDLE : scope + label + queued;
         byId('voice-counts').textContent = counts;
-        const bar = byId('voice-progress');
-        bar.hidden = !total || !busy;
-        bar.max = total || 1;
-        bar.value = ready + failed;
+        const barFill = byId('voice-bar');
+        if (barFill) {
+            const pct = total > 0 ? Math.min(100, Math.round((ready + failed) * 100 / total)) : 0;
+            barFill.style.width = pct + '%';
+        }
     }
 
-    // Shared by the Utilities cards with Start and Stop: one action column, Stop replacing Start while busy.
+    // Shared by the Utilities cards with Start and Stop (CHIM 4 layout: Start disabled while busy, Stop right-aligned in readback).
     function toolButtons(card, busy, usable, stopping) {
         const start = byId(`${card}-start`), stop = byId(`${card}-stop`);
         const focused = document.activeElement;
         start.disabled = !usable || busy;
         stop.disabled = !busy || stopping;
-        start.hidden = busy;
-        stop.hidden = !busy;
-        if (!utilities.hidden && (focused === start || focused === stop) && focused.hidden) (busy ? stop : start).focus();
+        byId(`${card}-card`)?.classList.toggle('running', busy);
+        if (!utilities.hidden && ((focused === start && start.disabled) || (focused === stop && stop.disabled))) {
+            (!stop.disabled ? stop : !start.disabled ? start : byId('utilities-back')).focus();
+        }
     }
     const fresh = (revision, last) => Number.isSafeInteger(revision) && revision > last && can('voiceUtilities') &&
         !destination && session.type === 'masterMenuSetState';
@@ -1613,7 +1764,7 @@
     const duration = seconds => `Took ${Math.floor(seconds / 60)} min ${seconds % 60} s.`;
 
     // Native InitializeSynth readback: Step N of M while running, the bar filled by finished steps.
-    const initSteps = ['', 'Locations', 'Voices'];
+    const initSteps = ['', 'Locations', 'Voices', 'Map Tiles'];
     function initializeProgress({revision, available, running, stopping, current, step, steps, outcome, seconds}) {
         if (!can('initializeUtilities') || !fresh(revision, initRevision) || ![available, running, stopping].every(v => typeof v === 'boolean') ||
             !Number.isInteger(current) || current < 0 || current >= initSteps.length || !Number.isInteger(outcome) || outcome < 0 || outcome > 2 ||
@@ -1622,12 +1773,13 @@
         toolButtons('init', running, available, stopping);
         byId('init-status').textContent = stopping ? 'Stopping after the current step...'
             : running ? (current ? `${initSteps[current]}...` : 'Starting...')
-            : outcome ? `${outcome === 1 ? 'Done.' : 'Stopped.'} ${duration(seconds)}` : '';
+            : outcome ? `${outcome === 1 ? 'Done.' : 'Stopped.'} ${duration(seconds)}` : INIT_IDLE;
         byId('init-counts').textContent = running && step ? `Step ${step} of ${steps}` : '';
-        const bar = byId('init-progress');
-        bar.hidden = !running || !steps;
-        bar.max = steps || 1;
-        bar.value = Math.max(0, step - 1);
+        const barFill = byId('init-bar');
+        if (barFill) {
+            const finished = running ? Math.max(0, step - 1) : (outcome === 1 ? steps : 0);
+            barFill.style.width = (steps > 0 ? Math.min(100, Math.round(finished * 100 / steps)) : 0) + '%';
+        }
     }
 
     // Native LocationCatalogSync readback, in LocationReadback::Phase order. No server text crosses the bridge.
@@ -1637,19 +1789,46 @@
         locationsRevision = revision;
         const busy = phase >= 2 && phase <= 4;
         toolButtons('locations', busy, phase !== 0, phase === 4);
-        // A finished run says its result once, in the window's words: saved, and skipped for what the server refused.
         const saved = stored + refused < total ? `${stored} of ${total} locations saved`
             : `${stored} ${stored === 1 ? 'location' : 'locations'} saved`;
         const result = `${saved}${refused ? ` (${refused} skipped)` : ''}.`;
         byId('locations-status').textContent = [
-            'Unavailable', '', 'Queued', `Sending locations (${sent} of ${total})...`, 'Stopping after the current batch...',
+            'Unavailable', LOCATIONS_IDLE, 'Queued', `Sending locations (${sent} of ${total})...`, 'Stopping after the current batch...',
             `Done. ${result}`, `Incomplete. ${result}`, `Stopped. ${result}`,
             'The server is not storing locations yet. Try again later.', 'No named locations were found to send.'][phase];
-        byId('locations-counts').textContent = '';
-        const bar = byId('locations-progress');
-        bar.hidden = !busy || !total;
-        bar.max = total || 1;
-        bar.value = sent;
+        byId('locations-counts').textContent = busy && total ? `${sent} of ${total} sent` : '';
+        const barFill = byId('locations-bar');
+        if (barFill) {
+            const done = busy ? sent : (stored + refused);
+            barFill.style.width = (total > 0 ? Math.min(100, Math.round(done * 100 / total)) : 0) + '%';
+        }
+    }
+
+    // Native mapTilesState readback: {running, done, total, ready, uploaded, message} (+ optional missing, refused).
+    function mapTilesProgress(data) {
+        if (!data || typeof data.running !== 'boolean' || destination || session?.type !== 'masterMenuSetState') return;
+        const safeCount = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+        const running = data.running;
+        const done = safeCount(data.done);
+        const total = safeCount(data.total);
+        const ready = safeCount(data.ready);
+        const uploaded = safeCount(data.uploaded);
+        const missing = safeCount(data.missing);
+        const refused = safeCount(data.refused);
+        const msg = typeof data.message === 'string' ? data.message.trim() : '';
+        toolButtons('map-tiles', running, true, false);
+        const barFill = byId('map-tiles-bar');
+        if (barFill) {
+            barFill.style.width = (total > 0 ? Math.min(100, Math.round(Math.min(done, total) * 100 / total)) : 0) + '%';
+        }
+        const parts = [];
+        if (total > 0 || done > 0) parts.push(`${done} of ${total} tiles`);
+        if (ready > 0) parts.push(`${ready} ready`);
+        if (uploaded > 0) parts.push(`${uploaded} uploaded`);
+        if (missing > 0) parts.push(`${missing} without terrain`);
+        if (refused > 0) parts.push(`${refused} skipped`);
+        byId('map-tiles-counts').textContent = parts.join(' · ');
+        byId('map-tiles-status').textContent = msg || (running ? 'Building map tiles...' : MAP_TILES_IDLE);
     }
 
     // Native Stop AI Quests readback: unavailable, idle, busy, stopped (with the count) or failed.
@@ -1658,7 +1837,7 @@
         if (!questsArmedAt) return;
         questsArmedAt = 0;
         byId('quests-stop').textContent = QUESTS_LABEL;
-        if (restore) byId('quests-status').textContent = byId('quests-status').dataset.before || '';
+        if (restore) byId('quests-status').textContent = byId('quests-status').dataset.before || QUESTS_IDLE;
     }
     function questStopState({revision, phase, stopped}) {
         if (!can('questStopUtilities') || !fresh(revision, questsRevision) || !Number.isInteger(phase) || phase < 0 || phase > 4 ||
@@ -1666,7 +1845,7 @@
         questsRevision = revision;
         disarmQuests(false);
         byId('quests-stop').disabled = phase === 0 || phase === 2;
-        byId('quests-status').textContent = ['Unavailable', '', 'Stopping AI quests...',
+        byId('quests-status').textContent = ['Unavailable', QUESTS_IDLE, 'Stopping AI quests...',
             stopped ? `${stopped} AI ${stopped === 1 ? 'quest' : 'quests'} stopped.` : 'No AI quests were running.',
             'Could not stop AI quests. Load your game and try again.'][phase];
     }
@@ -1674,12 +1853,41 @@
     // Utilities shows every card, or only Custom Location when its menu launcher opened it.
     // Either way the card asks where the player stands, so it shows the place there.
     const UTILITIES_FOOTER = byId('utilities-footer').textContent;
+    let utilitiesDefaultFooter = UTILITIES_FOOTER;
+    function showUtilitiesHelp(node) {
+        const anchor = node?.closest?.('[data-help]') ||
+            (utilities.contains(document.activeElement) ? document.activeElement.closest?.('[data-help]') : null);
+        const text = anchor?.dataset?.help || '';
+        const tipText = anchor?.dataset?.tip || text;
+        const footer = byId('utilities-footer');
+        footer.textContent = text || utilitiesDefaultFooter;
+        footer.classList.toggle('is-help-active', Boolean(text));
+        if (utilitiesHelpTip) {
+            if (!utilities.hidden && anchor && tipText) {
+                const control = anchor.matches?.('button, input, select, textarea, label') ? anchor : anchor;
+                utilitiesHelpTip.show(control, tipText);
+            } else {
+                utilitiesHelpTip.hide();
+            }
+        }
+    }
+    utilities.addEventListener('mouseover', event => {
+        if (!byId('utilities-footer').contains(event.target)) showUtilitiesHelp(event.target);
+    });
+    utilities.addEventListener('mouseleave', () => showUtilitiesHelp(null));
+    utilities.addEventListener('focusin', event => {
+        if (!byId('utilities-footer').contains(event.target)) showUtilitiesHelp(event.target);
+    });
+    utilities.addEventListener('focusout', () => showUtilitiesHelp(null));
+
     function showUtilities(placeOnly) {
         utilities.classList.toggle('place-only', placeOnly);
         byId('utilities-title').textContent = placeOnly ? 'Custom Location' : 'Utilities';
-        byId('utilities-footer').textContent = placeOnly ? 'Locations belong to this character and are known in every save.'
-            : can('placeUtilities') ? 'The tools close this menu and run while you play; Custom Location keeps it open. Stop keeps what was already sent.'
+        utilitiesDefaultFooter = placeOnly
+            ? 'Locations belong to this character and are known in every save.'
             : UTILITIES_FOOTER;
+        byId('utilities-footer').textContent = utilitiesDefaultFooter;
+        byId('utilities-footer').classList.remove('is-help-active');
         utilities.hidden = false;
         byId('utilities-back').focus();
         if (!can('placeUtilities')) return;
@@ -1691,6 +1899,20 @@
     const PLACE_TYPES = ['home', 'camp', 'settlement', 'city', 'bar', 'shop', 'farm', 'landmark'];
     const PLACE_REMOVE = 'Remove', PLACE_CONFIRM = 'Confirm Remove';
     const placeTypeBoxes = () => Array.from(byId('place-types').querySelectorAll('input[name="place-type"]'));
+    function paintPlaceTypes() {
+        for (const box of placeTypeBoxes()) {
+            box.parentElement?.classList.toggle('is-checked', box.checked);
+        }
+    }
+    for (const box of placeTypeBoxes()) {
+        box.addEventListener('change', paintPlaceTypes);
+    }
+    byId('place-name').addEventListener('keydown', event => {
+        if (!event.isComposing && event.key === 'Enter' && !byId('place-create').disabled) {
+            event.preventDefault();
+            byId('place-create').click();
+        }
+    });
     // Native PlaceReadback::Refusal order: what the server or the card refused, in the card's words.
     const placeRefusals = ['The server refused the request.', 'Custom locations can only be saved outdoors.',
         'SYNTH could not read your position here. Send Locations once, then try again.',
@@ -1716,9 +1938,11 @@
         byId('utilities-title').textContent = 'Utilities';
         byId('utilities-footer').textContent = UTILITIES_FOOTER;
         byId('place-card').hidden = true;
+        byId('place-card').classList.remove('has-place');
         byId('place-name').value = byId('place-description').value = '';
         byId('place-size').value = '1024';
         for (const box of placeTypeBoxes()) box.checked = false;
+        paintPlaceTypes();
         byId('place-status').textContent = byId('place-usage').textContent = byId('place-detail').textContent = '';
         byId('place-here').textContent = 'Looking for a custom location here...';
         byId('place-create').textContent = 'Save Location';
@@ -1747,6 +1971,7 @@
                 byId('place-name').value = name;
                 byId('place-description').value = description;
                 for (const box of placeTypeBoxes()) box.checked = tags.includes(box.value);
+                paintPlaceTypes();
                 // A size set on the Locations page shows as the nearest card size; Save Changes keeps it unless Size changes.
                 const sizes = Array.from(byId('place-size').options);
                 byId('place-size').value = sizes.reduce((best, option) =>
@@ -1758,6 +1983,7 @@
             if (placeFilledFor) {
                 byId('place-name').value = byId('place-description').value = '';
                 for (const box of placeTypeBoxes()) box.checked = false;
+                paintPlaceTypes();
                 placeSizeChanged = false;
             }
             placeFilledFor = 0;
@@ -1770,6 +1996,7 @@
             : ['', '', '', '', 'Saved this custom location.', 'Saved the changes.', 'Removed.', placeRefusals[refusal],
                 'The server could not be reached.'][phase];
         // Standing in a saved location, Save Changes leads and a new location is a separate action.
+        byId('place-card').classList.toggle('has-place', hasPlace);
         byId('place-create').textContent = hasPlace ? 'Add As New Location' : 'Save Location';
         placeButtons();
     }
@@ -1822,11 +2049,29 @@
         const wasPlaceOnly = utilities.classList.contains('place-only');
         disarmQuests();
         disarmPlaceRemove();
+        utilitiesHelpTip?.hide();
         utilities.classList.remove('place-only');
         utilities.hidden = true;
         master.hidden = false;
         (wasPlaceOnly ? (byId('custom-location-button') || byId('utilities-button')) : byId('utilities-button'))?.focus();
     };
+    for (const [id, action] of [['map-tiles-start', 'mapTilesStart'], ['map-tiles-stop', 'mapTilesStop']]) {
+        byId(id).onclick = event => {
+            if (!event.isTrusted || !document.hasFocus() || utilities.hidden || !session || destination ||
+                disconnected || pendingClose || (!can('mapTiles') && !can('voiceUtilities')) || byId(id).disabled) return;
+            if (event.detail && utilitiesOpenedAt !== null && performance.now() - utilitiesOpenedAt < 800) return;
+            if (event.detail && utilitiesClick && event.timeStamp - utilitiesClick.time < 800 &&
+                Math.hypot(event.clientX - utilitiesClick.x, event.clientY - utilitiesClick.y) < 12) return;
+            if (action === 'mapTilesStart') {
+                toolButtons('map-tiles', true, true, false);
+                byId('map-tiles-status').textContent = 'Starting map tile build...';
+            } else {
+                byId('map-tiles-stop').disabled = true;
+                byId('map-tiles-status').textContent = 'Stopping map tile build...';
+            }
+            command(action);
+        };
+    }
     for (const [id, action, grant] of [['voice-send', 'voiceImport'], ['voice-stop', 'voiceCancel'],
         ['init-start', 'initializeStart', 'initializeUtilities'], ['init-stop', 'initializeStop', 'initializeUtilities'],
         ['locations-start', 'locationsExport', 'locationUtilities'], ['locations-stop', 'locationsStop', 'locationUtilities'],
@@ -3868,6 +4113,11 @@
         if (data.type === 'voiceProgress') return voiceProgress(data);
         if (data.type === 'initializeProgress') return initializeProgress(data);
         if (data.type === 'locationProgress') return locationProgress(data);
+        if (data.type === 'mapTilesState') {
+            mapTilesProgress(data);
+            life.receiveMapTiles(data);
+            return;
+        }
         if (data.type === 'questStopState') return questStopState(data);
         if (data.type === 'placeState') return placeState(data);
         if (data.type === 'itemNpcState') return itemNpcState(data);
@@ -4756,6 +5006,7 @@
         if (diaries.active()) return diaries.key(event);
         // Escape leaves Create Character the way Back does; arrows stay with its fields.
         if (creator.active()) {
+            const zoomOpen = byId('creator-zoom') && !byId('creator-zoom').hidden;
             if (event.key === 'Escape' || event.keyCode === 27) {
                 event.preventDefault();
                 if (event.repeat) return;
@@ -4763,7 +5014,7 @@
                 else byId('creator-back').click();
                 return;
             }
-            if (event.key !== 'Tab') return;
+            if (zoomOpen || event.key !== 'Tab') return;
         }
         if ((!utilities.hidden || !wheel.hidden || !master.hidden) && event.repeat &&
             ['Enter', ' '].includes(event.key) && !event.target.matches?.('input, textarea')) {

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: http: https:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: http: https:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH</title>
     <link rel="stylesheet" href="menu.css?group=1">
@@ -173,102 +173,157 @@
     </main>
     <section hidden id="utilities" class="panel" role="dialog" aria-modal="true" aria-labelledby="utilities-title">
         <header>
-            <button id="utilities-back" aria-label="Return to SYNTH menu">SYNTH</button>
-            <button data-close aria-label="Close utilities">×</button>
+            <button type="button" id="utilities-back" aria-label="Return to SYNTH menu" data-help="Return to the SYNTH menu. A running export goes on.">SYNTH</button>
+            <button type="button" data-close aria-label="Close utilities" title="Close (Esc)" data-help="Close the Utilities window (Esc). A running export goes on.">×</button>
         </header>
         <div class="tools">
-            <h2 id="utilities-title">Utilities</h2>
-            <!-- One card per tool: name, status (the help line while idle), one action column, then progress and counts.
-                 Cards other than the voice import show only when the plugin grants them. -->
-            <section class="voice-card" id="init-card" aria-labelledby="init-heading" hidden>
-                <h3 id="init-heading">Initialize SYNTH</h3>
-                <span>Sends locations, then missing voice samples. Run again after adding mods.</span>
-                <p id="init-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
-                <div class="row">
-                    <button id="init-start" aria-label="Start Initialize SYNTH">Start</button>
-                    <button id="init-stop" aria-label="Stop Initialize SYNTH" hidden>Stop</button>
-                </div>
-                <progress id="init-progress" class="tool-progress" aria-label="Initialize steps finished" hidden></progress>
-                <p id="init-counts" class="tool-counts" aria-live="polite"></p>
-            </section>
-            <section class="voice-card" id="locations-card" aria-labelledby="locations-heading" hidden>
-                <h3 id="locations-heading">Send Locations</h3>
-                <span>Run again after adding location mods.</span>
-                <p id="locations-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
-                <div class="row">
-                    <button id="locations-start" aria-label="Send all locations">Start</button>
-                    <button id="locations-stop" aria-label="Stop sending locations" hidden>Stop</button>
-                </div>
-                <progress id="locations-progress" class="tool-progress" aria-label="Locations sent" hidden></progress>
-                <p id="locations-counts" class="tool-counts" aria-live="polite"></p>
-            </section>
-            <section class="voice-card" aria-labelledby="voice-heading">
-                <h3 id="voice-heading">Import Game Voices</h3>
-                <span>Send all voice samples from active game files to your SYNTH server.</span>
-                <p id="voice-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
-                <div class="row">
-                    <button id="voice-send" aria-label="Send all voice samples">Send All</button>
-                    <button id="voice-stop" aria-label="Stop all voice jobs" hidden>Stop</button>
-                </div>
-                <progress id="voice-progress" class="tool-progress" aria-label="Voice samples processed" hidden></progress>
-                <p id="voice-counts" class="tool-counts" aria-live="polite"></p>
-            </section>
-            <section class="voice-card" id="quests-card" aria-labelledby="quests-heading" hidden>
-                <h3 id="quests-heading">Stop AI Quests</h3>
-                <span>Press twice to stop every AI quest.</span>
-                <p id="quests-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
-                <div class="row">
-                    <button id="quests-stop" aria-label="Stop all AI quests">Stop All</button>
-                </div>
-            </section>
-            <!-- Custom Location, the last card: names the outdoor spot the player stands on. Unlike the cards above
-                 it keeps the menu open while the player types; the menu's Custom Location launcher opens Utilities on this card alone. -->
-            <section class="voice-card place-card" id="place-card" aria-labelledby="place-heading" hidden>
-                <h3 id="place-heading">Custom Location</h3>
-                <span>Save this outdoor spot as a location NPCs recognise. Works outdoors only.</span>
-                <div class="place-fields">
-                    <label for="place-name">Name</label>
-                    <input type="text" id="place-name" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Red Rocket Camp">
-                    <label for="place-size">Size</label>
-                    <select id="place-size" aria-describedby="place-size-help">
-                        <option value="512">Small (a camp)</option>
-                        <option value="1024" selected>Medium (a homestead)</option>
-                        <option value="2048">Large (a settlement)</option>
-                        <option value="4096">Very Large (a town)</option>
-                    </select>
-                    <p id="place-size-help" class="place-hint">How far around this spot still counts as the location.</p>
-                    <fieldset id="place-types" aria-describedby="place-types-help">
-                        <legend>Type</legend>
-                        <label><input type="checkbox" name="place-type" value="home"> Home</label>
-                        <label><input type="checkbox" name="place-type" value="camp"> Camp</label>
-                        <label><input type="checkbox" name="place-type" value="settlement"> Settlement</label>
-                        <label><input type="checkbox" name="place-type" value="city"> City</label>
-                        <label><input type="checkbox" name="place-type" value="bar"> Bar</label>
-                        <label><input type="checkbox" name="place-type" value="shop"> Shop</label>
-                        <label><input type="checkbox" name="place-type" value="farm"> Farm</label>
-                        <label><input type="checkbox" name="place-type" value="landmark"> Landmark</label>
-                    </fieldset>
-                    <p id="place-types-help" class="place-hint">Optional. NPCs hear the types with the name.</p>
-                    <label for="place-description">Description</label>
-                    <textarea id="place-description" maxlength="1000" rows="2" placeholder="A rusted truck stop with a workbench by the garage."></textarea>
-                </div>
-                <div class="place-readback" role="group" aria-labelledby="place-readback-label">
-                    <span id="place-readback-label">Saved Here</span>
-                    <p id="place-here">Looking for a custom location here...</p>
-                    <p id="place-detail" class="tool-counts"></p>
-                    <div class="row">
-                        <button id="place-rename" aria-describedby="place-here" disabled>Save Changes</button>
-                        <button id="place-remove" aria-describedby="place-here" disabled>Remove</button>
+            <div class="group-title-row">
+                <h2 id="utilities-title" class="group-title">Utilities</h2>
+            </div>
+            <!-- 2-column CHIM 4 Utilities card grid, styled with SYNTH Fallout 4 HUD theme tokens. -->
+            <div class="tools-grid" id="tools-list">
+                <section class="layout-card" id="init-card" aria-labelledby="init-heading"
+                         data-help="Sends your locations and missing voice samples to the SYNTH server, then builds terrain map tiles. Run again after adding mods."
+                         data-tip="Run Locations, Voices, and Map Tiles in order." hidden>
+                    <strong id="init-heading">Initialize SYNTH</strong>
+                    <button type="button" class="setting-btn" id="init-start" aria-label="Start Initialize SYNTH">Start</button>
+                    <div class="tool-readback" role="group" aria-labelledby="init-readback-label">
+                        <div class="tool-readback-head">
+                            <span class="layout-label" id="init-readback-label">Initialize Progress</span>
+                            <button type="button" id="init-stop" class="layout-reset-btn" aria-label="Stop Initialize SYNTH"
+                                    data-help="Stops Initialize SYNTH after the step that is running." disabled>Stop</button>
+                        </div>
+                        <div id="init-progress" class="tool-progress" aria-hidden="true"><div id="init-bar" class="tool-progress-bar"></div></div>
+                        <p id="init-counts" class="tool-counts" aria-live="polite"></p>
+                        <p id="init-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true">Runs Locations, Voices, and Map Tiles. Run again after adding mods.</p>
                     </div>
-                    <p id="place-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
-                </div>
-                <div class="row place-save">
-                    <button id="place-create">Save Location</button>
-                </div>
-                <p id="place-usage" class="tool-counts"></p>
-            </section>
+                </section>
+
+                <section class="layout-card" id="locations-card" aria-labelledby="locations-heading"
+                         data-help="Sends every location in your game (settlements, vaults, buildings and interiors) to the SYNTH server so NPCs know where they are."
+                         data-tip="Teach NPCs every place in your game." hidden>
+                    <strong id="locations-heading">Send Locations</strong>
+                    <button type="button" class="setting-btn" id="locations-start" aria-label="Send all locations">Start</button>
+                    <div class="tool-readback" role="group" aria-labelledby="locations-readback-label">
+                        <div class="tool-readback-head">
+                            <span class="layout-label" id="locations-readback-label">Locations Progress</span>
+                            <button type="button" id="locations-stop" class="layout-reset-btn" aria-label="Stop sending locations"
+                                    data-help="Stops the location export that is running." disabled>Stop</button>
+                        </div>
+                        <div id="locations-progress" class="tool-progress" aria-hidden="true"><div id="locations-bar" class="tool-progress-bar"></div></div>
+                        <p id="locations-counts" class="tool-counts" aria-live="polite"></p>
+                        <p id="locations-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true">Run again after adding location mods.</p>
+                    </div>
+                </section>
+
+                <section class="layout-card" id="map-tiles-card" aria-labelledby="map-tiles-heading"
+                         data-help="Extracts Fallout 4 terrain LOD tiles from your local game archives for the Background Life map and uploads them to the SYNTH server."
+                         data-tip="Build terrain map tiles for Background Life.">
+                    <strong id="map-tiles-heading">Build Map Tiles</strong>
+                    <button type="button" class="setting-btn" id="map-tiles-start" aria-label="Build map tiles">Start</button>
+                    <div class="tool-readback" role="group" aria-labelledby="map-tiles-readback-label">
+                        <div class="tool-readback-head">
+                            <span class="layout-label" id="map-tiles-readback-label">Map Tiles Progress</span>
+                            <button type="button" id="map-tiles-stop" class="layout-reset-btn" aria-label="Stop building map tiles"
+                                    data-help="Stops building map tiles. Tiles already built are kept." disabled>Stop</button>
+                        </div>
+                        <div id="map-tiles-progress" class="tool-progress" aria-hidden="true"><div id="map-tiles-bar" class="tool-progress-bar"></div></div>
+                        <p id="map-tiles-counts" class="tool-counts" aria-live="polite"></p>
+                        <p id="map-tiles-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true">Run once in each worldspace, or after adding terrain mods.</p>
+                    </div>
+                </section>
+
+                <section class="layout-card" id="voice-card" aria-labelledby="voice-heading"
+                         data-help="Sends one sample of every voice type from active game files to your SYNTH server so cloned voices match Fallout 4."
+                         data-tip="Send voice samples for voice cloning.">
+                    <strong id="voice-heading">Export Game Voices</strong>
+                    <button type="button" class="setting-btn" id="voice-send" aria-label="Send all voice samples">Start</button>
+                    <div class="tool-readback" role="group" aria-labelledby="voice-readback-label">
+                        <div class="tool-readback-head">
+                            <span class="layout-label" id="voice-readback-label">Game Voices Progress</span>
+                            <button type="button" id="voice-stop" class="layout-reset-btn" aria-label="Stop all voice jobs"
+                                    data-help="Stops the game voice export that is running." disabled>Stop</button>
+                        </div>
+                        <div id="voice-progress" class="tool-progress" aria-hidden="true"><div id="voice-bar" class="tool-progress-bar"></div></div>
+                        <p id="voice-counts" class="tool-counts" aria-live="polite"></p>
+                        <p id="voice-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true">Run again after adding voice mods.</p>
+                    </div>
+                </section>
+
+                <section class="layout-card quest-stop-row" id="quests-card" aria-labelledby="quests-heading"
+                         data-help="Stops every AI quest running in this save. Press twice to confirm."
+                         data-tip="Stop every AI quest running in this save." hidden>
+                    <strong id="quests-heading">Stop AI Quests</strong>
+                    <button type="button" class="setting-btn" id="quests-stop" aria-label="Stop all AI quests">Stop All</button>
+                    <div class="tool-readback" role="group" aria-labelledby="quests-readback-label">
+                        <div class="tool-readback-head">
+                            <span class="layout-label" id="quests-readback-label">AI Quests</span>
+                        </div>
+                        <p id="quests-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true">Press twice to stop every AI quest.</p>
+                    </div>
+                </section>
+
+                <!-- Custom Location: full-width card matching CHIM 4's grouping with Fallout 4 types and placeholders. -->
+                <section class="layout-card tool-card-wide place-card" id="place-card" aria-labelledby="place-heading"
+                         data-help="Save this outdoor spot as a custom location NPCs recognise. Works outdoors only."
+                         data-tip="Save this outdoor spot as a location NPCs recognise." hidden>
+                    <span class="layout-label tool-card-title" id="place-heading">Custom Location</span>
+                    <div class="place-fields">
+                        <label class="layout-label" for="place-name">Name</label>
+                        <input type="text" id="place-name" class="tool-input" maxlength="80" autocomplete="off" spellcheck="false"
+                               placeholder="Red Rocket Camp" data-help="The name NPCs will use for this location, up to 80 characters.">
+                        <div class="tool-row">
+                            <label class="tool-row-label" for="place-size">Size</label>
+                            <select id="place-size" class="tool-input" aria-describedby="place-size-help"
+                                    data-help="How far around this spot still counts as the location.">
+                                <option value="512">Small (a camp)</option>
+                                <option value="1024" selected>Medium (a homestead)</option>
+                                <option value="2048">Large (a settlement)</option>
+                                <option value="4096">Very Large (a town)</option>
+                            </select>
+                        </div>
+                        <p id="place-size-help" class="place-hint">How far around this spot still counts as the location.</p>
+                        <fieldset class="tool-chips" id="place-types" aria-describedby="place-types-help"
+                                  data-help="Optional place types. NPCs hear the types with the name.">
+                            <legend class="tool-row-label">Type</legend>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="home"> Home</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="camp"> Camp</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="settlement"> Settlement</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="city"> City</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="bar"> Bar</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="shop"> Shop</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="farm"> Farm</label>
+                            <label class="tool-chip"><input type="checkbox" name="place-type" value="landmark"> Landmark</label>
+                        </fieldset>
+                        <p id="place-types-help" class="place-hint">Optional. NPCs hear the types with the name.</p>
+                        <label class="layout-label" for="place-description">Description</label>
+                        <textarea id="place-description" class="tool-input tool-textarea" maxlength="1000" rows="2"
+                                  placeholder="A rusted truck stop with a workbench by the garage."
+                                  data-help="A short description NPCs read when you are here, up to 1000 characters. Optional."></textarea>
+                    </div>
+                    <div class="place-save">
+                        <button type="button" id="place-create" class="setting-btn"
+                                data-help="Save this outdoor spot as a new custom location.">Save Location</button>
+                    </div>
+                    <p id="place-usage" class="tool-counts"></p>
+                    <div class="tool-readback place-readback" role="group" aria-labelledby="place-readback-label">
+                        <div class="tool-readback-head">
+                            <span class="layout-label" id="place-readback-label">Saved Here</span>
+                        </div>
+                        <p id="place-here" class="tool-counts">Looking for a custom location here...</p>
+                        <p id="place-detail" class="tool-counts"></p>
+                        <div class="tool-actions">
+                            <button type="button" id="place-rename" class="tool-small-btn" aria-describedby="place-here"
+                                    data-help="Saves the name, size, types and description above to the custom location you are in." disabled>Save Changes</button>
+                            <button type="button" id="place-remove" class="layout-reset-btn" aria-describedby="place-here"
+                                    data-help="Forgets the custom location you are in. Press twice to confirm." disabled>Remove</button>
+                        </div>
+                        <p id="place-status" class="tool-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                    </div>
+                </section>
+            </div>
         </div>
-        <footer id="utilities-footer">Each action closes this menu and runs while you play. Stop keeps what was already sent.</footer>
+        <footer id="utilities-footer" class="menu-footer" role="status">Hover or focus any tool for details. Running exports keep working while you play.</footer>
     </section>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">
@@ -577,35 +632,43 @@
             </aside>
         </div>
     </main>
-    <dialog id="interact-dialog" class="panel" aria-labelledby="interact-title">
-        <h2 id="interact-title">Interact</h2>
-        <p class="interact-target"></p>
-        <p id="interact-status" role="status"></p>
+    <dialog id="interact-dialog" class="panel" aria-labelledby="interact-title" aria-describedby="interact-status interact-outcome-message">
+        <header class="interact-header">
+            <div class="interact-heading">
+                <h2 id="interact-title" class="interact-title">Interact</h2>
+                <p id="interact-target" class="interact-target"></p>
+            </div>
+        </header>
+        <p id="interact-status" class="interact-status" role="status" aria-live="polite" aria-atomic="true"></p>
+        <!-- Quick Actions list: populated when native sends actions in interactState choose. -->
+        <ul id="interact-actions" class="interact-actions" role="listbox" aria-label="Quick Actions" hidden></ul>
         <!-- Result card: the outcome as a heading, then what happened. -->
-        <div id="interact-outcome" role="status" hidden>
-            <strong id="interact-outcome-label"></strong>
-            <p id="interact-outcome-message"></p>
+        <div id="interact-outcome" class="interact-outcome" role="status" aria-atomic="true" hidden>
+            <strong id="interact-outcome-label" class="interact-outcome-label"></strong>
+            <p id="interact-outcome-message" class="interact-outcome-message"></p>
         </div>
-        <div id="interact-fields" hidden>
+        <div id="interact-fields" class="interact-describe" hidden>
             <label for="interact-intent" class="interact-describe-label">Describe What You Do</label>
-            <textarea id="interact-intent" rows="3" spellcheck="false"
+            <textarea id="interact-intent" class="interact-intent" rows="3" spellcheck="false"
                       placeholder="Kneel beside them and check the wound."></textarea>
             <div class="interact-describe-row">
                 <button id="interact-item" class="interact-chip" type="button" aria-haspopup="listbox"
                         aria-expanded="false" aria-controls="interact-picker">No Item</button>
-                <label id="interact-amount-wrap" hidden>Quantity<input id="interact-amount" type="number" min="1" step="1" value="1"></label>
-                <span id="interact-bytes" aria-hidden="true"></span>
+                <label id="interact-amount-wrap" class="interact-count" hidden>Quantity<input id="interact-amount" type="number" min="1" step="1" value="1"></label>
+                <span id="interact-bytes" class="interact-bytes" aria-hidden="true"></span>
             </div>
-            <div id="interact-picker" hidden>
-                <input id="interact-picker-search" type="search" placeholder="Search" aria-label="Search items">
-                <ul id="interact-picker-list" role="listbox" aria-label="Items"></ul>
+            <div id="interact-picker" class="interact-picker" hidden>
+                <input id="interact-picker-search" class="interact-picker-search" type="search" placeholder="Search" aria-label="Search items">
+                <ul id="interact-picker-list" class="interact-picker-list" role="listbox" aria-label="Items"></ul>
             </div>
-            <p class="interact-hint" aria-hidden="true">Shift+Enter for a new line</p>
-            <button id="interact-compare" type="button" title="Resumes the game" hidden>Compare</button>
-            <button id="interact-give" type="button" title="Resumes the game" hidden>Give</button>
-            <button id="interact-send" type="button" title="Resumes the game">Send</button>
         </div>
-        <button id="interact-close" autofocus>Cancel</button>
+        <div class="interact-footer">
+            <p id="interact-hint" class="interact-hint" aria-hidden="true" hidden>Shift+Enter for a new line</p>
+            <button id="interact-close" class="interact-button" type="button" autofocus>Cancel</button>
+            <button id="interact-compare" class="interact-button" type="button" title="Resumes the game" hidden>Compare</button>
+            <button id="interact-give" class="interact-button" type="button" title="Resumes the game" hidden>Give</button>
+            <button id="interact-send" class="interact-button interact-send" type="button" title="Resumes the game" hidden>Send</button>
+        </div>
     </dialog>
     <dialog id="exchange-dialog" class="panel" aria-labelledby="exchange-title">
         <header><h2 id="exchange-title"></h2><button id="exchange-close" type="button" aria-label="Cancel Exchange" title="Cancel (Esc)">×</button></header>

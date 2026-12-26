@@ -1,6 +1,6 @@
 // The host owns actor slots and the revision cursor for each opening. act posts one row action and returns its ticket;
-// readMap asks for the Map tab's places and NPC points and returns its ticket.
-function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
+// readMap asks for the Map tab's places and NPC points and returns its ticket; buildMapTiles starts terrain tile extraction.
+function createLifeReader(byId, send, menu, close, dashboard, act, readMap, buildMapTiles) {
     'use strict';
     function readPref(key, fallback = null) {
         try {
@@ -58,7 +58,13 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
         },
         onBuildTiles: () => {
             if (!onMap || panel.hidden || pending || writing) return;
-            showMap();
+            if (typeof buildMapTiles === 'function') buildMapTiles();
+            else showMap();
+            stopMapPoll();
+            mapPollTimer = setTimeout(() => {
+                mapPollTimer = 0;
+                if (onMap && !panel.hidden && !mapPending && !pending && !writing) showMap();
+            }, 3000);
         }
     }) : null;
 
@@ -166,6 +172,21 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
                 mapPollTimer = 0;
                 if (onMap && !panel.hidden && !mapPending && !pending && !writing) showMap();
             }, 3000);
+        }
+    }
+
+    // Live mapTilesState updates from native: updates the map toolbar progress/status and reloads index.js when ready grows.
+    function receiveMapTiles(data) {
+        if (!mapView || !data || typeof data.running !== 'boolean') return;
+        mapView.setBuildProgress(data);
+        if (!onMap || panel.hidden) return;
+        if (!data.running) {
+            stopMapPoll();
+        } else if (!mapPollTimer) {
+            mapPollTimer = setTimeout(() => {
+                mapPollTimer = 0;
+                if (onMap && !panel.hidden && !mapPending && !pending && !writing && mapView.state().buildRunning) showMap();
+            }, 5000);
         }
     }
 
@@ -671,5 +692,5 @@ function createLifeReader(byId, send, menu, close, dashboard, act, readMap) {
 
     // Drop local observations if focus is lost before native retirement.
     window.addEventListener('blur', () => { if (fromWheel) back.click(); });
-    return {open, clear, receive, receiveWrite, receiveMap, key, active: () => !panel.hidden};
+    return {open, clear, receive, receiveWrite, receiveMap, receiveMapTiles, key, active: () => !panel.hidden};
 }
