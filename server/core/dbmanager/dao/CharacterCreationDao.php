@@ -181,7 +181,7 @@ final class CharacterCreationDao
                     if ($actor['actor'] !== $actorId || $actor['last_form_id'] !== $form ||
                         $actor['status'] !== 'active' || (int) $actor['creator'] !== 1) return false;
                     if ((int) $actor['character_id'] === $id) continue;
-                    // Only the blank, disambiguated placeholder created by this load's early registration may move.
+                    // Move only a blank scoped profile created by this load's early registration.
                     if ($db->executeStatement(
                         "UPDATE public.core_npc_runtime_actor r SET character_id = ? FROM public.core_npc n
                          WHERE r.playthrough_id = ? AND r.runtime_actor_id = CAST(? AS uuid) AND r.created_at >= ?

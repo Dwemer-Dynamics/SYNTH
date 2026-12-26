@@ -373,34 +373,34 @@ void test_menu_creator_spawn_and_timeouts() {
     const auto wheel = codec.opening();
 
     MenuCreator creator;
-    FakeCreatorOwner fake;
+    FakeCreatorOwner owner;
     CHECK(!creator.active() && !creator.spawning());
 
     // Non-spawn request does not mark spawning().
-    creator.start(fake, Codec::CreatorAction{1, "list", "{}"}, wheel);
+    creator.start(owner, Codec::CreatorAction{1, "list", "{}"}, wheel);
     CHECK(creator.active() && !creator.spawning());
-    fake.callback(200, R"({"profiles":[]})");
+    owner.callback(200, R"({"profiles":[]})");
     std::vector<std::string> replies;
     creator.poll(codec, replies);
     CHECK(replies.size() == 1 && !creator.active() && !creator.spawning());
 
     // Spawn request grants a one-use CharacterPlacement ticket and marks spawning() true until completed.
     replies.clear();
-    creator.start(fake, Codec::CreatorAction{2, "spawn", R"({"id":7})"}, wheel);
+    creator.start(owner, Codec::CreatorAction{2, "spawn", R"({"id":7})"}, wheel);
     CHECK(creator.active() && creator.spawning());
-    CHECK(!fake.last_ticket.empty());
+    CHECK(!owner.last_ticket.empty());
     using Book = synth::CharacterPlacement;
     auto& book = Book::get();
     const auto deadline = Book::Clock::now() + MenuCreator::LONG_WAIT;
-    CHECK(book.acquire(fake.last_ticket, deadline) == Book::Admission::accepted);
-    CHECK(book.acquire(fake.last_ticket, deadline) == Book::Admission::invalid);
+    CHECK(book.acquire(owner.last_ticket, deadline) == Book::Admission::accepted);
+    CHECK(book.acquire(owner.last_ticket, deadline) == Book::Admission::invalid);
     book.grant("simultaneous");
     CHECK(book.acquire("simultaneous", deadline) == Book::Admission::busy);
 
     // Once the server finishes (after Papyrus placement + finish()), spawning() drops immediately.
-    fake.callback(200, R"({"confirmed":true,"actor":"0xFF001234"})");
+    owner.callback(200, R"({"confirmed":true,"actor":"0xFF001234"})");
     CHECK(!creator.spawning());
-    CHECK(!book.owns(fake.last_ticket));
+    CHECK(!book.owns(owner.last_ticket));
     creator.poll(codec, replies);
     CHECK(replies.size() == 1 && !creator.active());
     const auto parsed = synth::json::parse(replies[0]);
@@ -411,21 +411,21 @@ void test_menu_creator_spawn_and_timeouts() {
 
     // Rejected spawn never holds spawning() open and answers immediately with status 0.
     replies.clear();
-    fake.accept = false;
-    creator.start(fake, Codec::CreatorAction{3, "spawn", R"({"id":8})"}, wheel);
-    CHECK(book.acquire(fake.last_ticket, deadline) == Book::Admission::invalid);
+    owner.accept = false;
+    creator.start(owner, Codec::CreatorAction{3, "spawn", R"({"id":8})"}, wheel);
+    CHECK(book.acquire(owner.last_ticket, deadline) == Book::Admission::invalid);
     CHECK(creator.active() && !creator.spawning());
     creator.poll(codec, replies);
     CHECK(replies.size() == 1 && !creator.active());
     CHECK(synth::json::parse(replies[0]).find("status")->as_uint64() == 0);
 
     // Closing / back() clears spawning() cleanly.
-    fake.accept = true;
-    creator.start(fake, Codec::CreatorAction{4, "spawn", R"({"id":9})"}, wheel);
+    owner.accept = true;
+    creator.start(owner, Codec::CreatorAction{4, "spawn", R"({"id":9})"}, wheel);
     CHECK(creator.spawning());
     creator.back();
     CHECK(!creator.active() && !creator.spawning());
-    CHECK(book.acquire(fake.last_ticket, deadline) == Book::Admission::invalid);
+    CHECK(book.acquire(owner.last_ticket, deadline) == Book::Admission::invalid);
 
     // Revocation also stops a queued script. An issued PlaceAtMe keeps its late receipt for retry.
     book.grant("before");
