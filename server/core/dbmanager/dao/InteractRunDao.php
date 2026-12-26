@@ -81,19 +81,6 @@ final class InteractRunDao
     }
 
     /**
-     * Tells whether $sessionId is currently active on $playthroughId (and matches $expectedGeneration when given).
-     */
-    public function sessionMatches(string $playthroughId, string $sessionId, ?int $expectedGeneration = null): bool
-    {
-        $generation = $this->activeSessionGeneration($playthroughId, $sessionId);
-        if ($generation === null) {
-            return false;
-        }
-
-        return $expectedGeneration === null || $generation === $expectedGeneration;
-    }
-
-    /**
      * Inserts one run. The same session and request id keeps the first row.
      *
      * @param array{run_id: string, request_id: string, playthrough_id: string, session_id: string, composition_id: string, composition_rev: int, target_rid: string, target_kind: string, effects_supported: list<array{name: string, v: int}>, plan: string, created_at: DateTimeImmutable, expires_at: DateTimeImmutable, request_digest?: string} $run
@@ -246,7 +233,9 @@ final class InteractRunDao
     public function activeContext(string $playthroughId, string $sessionId, int $generation): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            "SELECT c.snapshot_sequence, c.target_identity_id, c.context_payload, r.runtime_variant, r.capabilities
+            "SELECT c.snapshot_sequence, c.player_identity_id, c.target_identity_id, c.context_payload,
+                    c.history_event_id, c.history_parent, c.history_world, c.audience_identity_ids,
+                    r.runtime_variant, r.capabilities, r.active_turn_id, r.active_turn_sequence
                FROM public.core_runtime_session r JOIN public.core_runtime_context c
                  ON c.session_id = r.session_id AND c.generation = r.active_generation AND c.playthrough_id = r.playthrough_id
               WHERE r.playthrough_id = ? AND r.session_id = ? AND r.active_generation = ? AND r.state = 'active'
@@ -259,10 +248,14 @@ final class InteractRunDao
         $payload = json_decode((string) $row['context_payload'], true);
 
         return [
+            // Bind grants, reader frontier and dialogue ownership as they were at admission.
+            'binding' => hash('sha256', json_encode($row, JSON_THROW_ON_ERROR)),
             'sequence' => (int) $row['snapshot_sequence'],
             'target' => (int) $row['target_identity_id'],
             'clock' => $payload['world']['game_time_ticks'] ?? null,
             'variant' => $row['runtime_variant'],
+            'turn' => $row['active_turn_id'],
+            'turn_sequence' => (int) $row['active_turn_sequence'],
             'capabilities' => json_decode((string) $row['capabilities'], true),
         ];
     }
@@ -336,20 +329,21 @@ final class InteractRunDao
      *
      * @param array<string, mixed> $payload
      */
-    public function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $localts, int $expectedGeneration, ?int $sequence): void
+    public function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $localts, int $expectedGeneration, ?string $binding): void
     {
         $connection = $this->connection();
         $partyJson = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $contextMetaJson = json_encode(['playthrough_id' => $playthroughId, 'interact_run_id' => $runId], JSON_THROW_ON_ERROR);
-        $this->inTransaction(function () use ($connection, $playthroughId, $sessionId, $runId, $text, $people, $partyJson, $contextMetaJson, $localts, $expectedGeneration, $sequence): void {
+        $this->inTransaction(function () use ($connection, $playthroughId, $sessionId, $runId, $text, $people, $partyJson, $contextMetaJson, $localts, $expectedGeneration, $binding): void {
             $generation = $this->activeSessionGeneration($playthroughId, $sessionId);
             if ($generation !== $expectedGeneration) {
                 return;
             }
             $context = $this->activeContext($playthroughId, $sessionId, $generation);
-            if (($context['sequence'] ?? null) !== $sequence) {
+            if (($context['binding'] ?? null) !== $binding) {
                 return;
             }
+            $sequence = $context['sequence'] ?? null;
             $clock = $context['clock'] ?? null;
             $gamets = is_int($clock) && $clock > 0 ? $clock : (int) $connection->fetchOne(
                 "SELECT gamets FROM public.core_context_event
@@ -382,6 +376,40 @@ final class InteractRunDao
                 );
             }
         });
+    }
+
+    /** Keep generated dialogue hidden until a separate playback receipt can establish who heard it. */
+    public function recordReaction(array $recorded, int $actorId, string $lineId, string $text): void
+    {
+        $metadata = json_encode([
+            'playthrough_id' => $recorded['playthrough_id'], 'interact_run_id' => $recorded['run_id'],
+            'line_id' => $lineId, 'speaker_identity_id' => $actorId, 'show_in_history' => false,
+        ], JSON_THROW_ON_ERROR);
+        $written = $this->connection()->executeStatement(
+            "WITH added AS (
+                INSERT INTO public.core_context_event (
+                    type, data, sess, gamets, localts, ts, people, location, delivery_state,
+                    synth_session_id, synth_generation, synth_context_sequence, synth_request_id, context_metadata
+                )
+                SELECT 'chat', ?, sess, gamets, ?, ?, '', '', 'pending',
+                       synth_session_id, synth_generation, synth_context_sequence, synth_request_id, CAST(? AS jsonb)
+                  FROM public.core_context_event
+                 WHERE type = 'player.action' AND synth_session_id = ? AND synth_generation = ?
+                   AND synth_context_sequence = ? AND synth_request_id = ? AND sess = ?
+                RETURNING *
+             )
+             INSERT INTO public.core_history_event (
+                session_id, generation, context_sequence, request_id, playthrough_id, eventlog_rowid, event_payload
+             )
+             SELECT synth_session_id, synth_generation, synth_context_sequence, synth_request_id, sess, rowid,
+                    to_jsonb(added) || jsonb_build_object('synth_dialogue_hearer_ids', '[]'::jsonb)
+               FROM added",
+            [$text, time(), (string) time(), $metadata, $recorded['session_id'], $recorded['session_generation'],
+                $recorded['plan']['context_sequence'], $recorded['run_id'], $recorded['playthrough_id']]
+        );
+        if ($written !== 1) {
+            throw new \RuntimeException('Missing or ambiguous Interact action.');
+        }
     }
 
     /**
@@ -439,7 +467,8 @@ final class InteractRunDao
             return false;
         }
 
-        return $plan['session_generation'] === ($run['session_generation'] ?? null);
+        return $plan['session_generation'] === ($run['session_generation'] ?? null)
+            && ($plan['context_binding'] ?? null) === ($run['context_binding'] ?? null);
     }
 
     /**

@@ -135,14 +135,14 @@ final class InteractPlanner
         ];
         $rate = max(1, (int) ($settings['INTERACT_RATE_PER_MINUTE'] ?? 6));
         $capturedGeneration = null;
-        $contextSequence = null;
-        $admitted = InteractRun::withActivePlaythrough($request['playthrough_id'], static function (?int $generation) use ($request, $identity, $rate, $now, &$capturedGeneration, &$contextSequence): ?array {
+        $capturedContext = null;
+        $admitted = InteractRun::withActivePlaythrough($request['playthrough_id'], static function (?int $generation) use ($request, $identity, $rate, $now, &$capturedGeneration, &$capturedContext): ?array {
             if ($generation === null) {
                 return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
             }
             $capturedGeneration = $generation;
-            $contextSequence = InteractRun::activeContext($request['playthrough_id'], $request['session_id'], $generation)['sequence'] ?? null;
-            $stored = InteractRuns::storedPlan($identity + ['session_generation' => $generation]);
+            $capturedContext = InteractRun::activeContext($request['playthrough_id'], $request['session_id'], $generation);
+            $stored = InteractRuns::storedPlan($identity + ['session_generation' => $generation, 'context_binding' => $capturedContext['binding'] ?? null]);
             if ($stored !== null) {
                 return $stored;
             }
@@ -165,7 +165,7 @@ final class InteractPlanner
         $plugins = InteractPlugins::eligible($request['plugins'], $request['target_kind'], $request['item']);
         $recipes = self::offeredRecipes($eligible, $request['target_kind'], $maxSteps);
         $request['session_generation'] = $capturedGeneration;
-        $request['context_sequence'] = $contextSequence;
+        $request['context_sequence'] = $capturedContext['sequence'] ?? null;
         $npc = self::targetNpc($request);
         try {
             $messages = self::messages($request, $eligible, $plugins, $recipes, $npc, $maxSteps);
@@ -183,6 +183,7 @@ final class InteractPlanner
         $plan = [
             'label' => 'Described action',
             'context_sequence' => $request['context_sequence'],
+            'context_binding' => $capturedContext['binding'] ?? null,
             'target' => $request['target_kind'],
             'target_name' => $npc['name'] ?? $request['target_name'],
             'intent' => $request['intent'],
@@ -195,10 +196,11 @@ final class InteractPlanner
         // The run's start and expiry are taken after the model call, so a slow model does not use up the step budget.
         $storedAt = $fixedNow ?? new DateTimeImmutable('now', new DateTimeZone('UTC'));
         $saved = InteractRun::withActivePlaythrough($request['playthrough_id'], static function (?int $generation) use ($request, $identity, $plan, $rate, $storedAt, $capturedGeneration): array {
-            if ($generation === null || $generation !== $capturedGeneration) {
+            if ($generation === null || $generation !== $capturedGeneration
+                || (InteractRun::activeContext($request['playthrough_id'], $request['session_id'], $generation)['binding'] ?? null) !== $plan['context_binding']) {
                 return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
             }
-            $scopedIdentity = $identity + ['session_generation' => $generation];
+            $scopedIdentity = $identity + ['session_generation' => $generation, 'context_binding' => $plan['context_binding']];
             $stored = InteractRuns::storedPlan($scopedIdentity);
             if ($stored !== null) {
                 return $stored;

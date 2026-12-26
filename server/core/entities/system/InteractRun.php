@@ -41,18 +41,6 @@ final class InteractRun extends AbstractInteractRun
         return InteractRunDao::current($db)->withActivePlaythrough($playthroughId, $work, $sessionId);
     }
 
-    /** Locks and returns the active_generation of $sessionId on $playthroughId, or null when inactive/mismatched. */
-    public static function activeSessionGeneration(string $playthroughId, string $sessionId, ?object $db = null): ?int
-    {
-        return InteractRunDao::current($db)->activeSessionGeneration($playthroughId, $sessionId);
-    }
-
-    /** Whether $sessionId is currently active on $playthroughId (and matches $expectedGeneration when given). */
-    public static function sessionMatches(string $playthroughId, string $sessionId, ?int $expectedGeneration = null, ?object $db = null): bool
-    {
-        return InteractRunDao::current($db)->sessionMatches($playthroughId, $sessionId, $expectedGeneration);
-    }
-
     /**
      * Inserts one run. The same session and request id keeps the first row.
      *
@@ -133,9 +121,14 @@ final class InteractRun extends AbstractInteractRun
      *
      * @param array<string, mixed> $payload
      */
-    public static function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $localts, int $expectedGeneration, ?int $sequence, ?object $db = null): void
+    public static function recordContextEvent(string $playthroughId, string $sessionId, string $runId, string $text, string $people, array $payload, int $localts, int $expectedGeneration, ?string $binding, ?object $db = null): void
     {
-        InteractRunDao::current($db)->recordContextEvent($playthroughId, $sessionId, $runId, $text, $people, $payload, $localts, $expectedGeneration, $sequence);
+        InteractRunDao::current($db)->recordContextEvent($playthroughId, $sessionId, $runId, $text, $people, $payload, $localts, $expectedGeneration, $binding);
+    }
+
+    public static function recordReaction(array $recorded, int $actorId, string $lineId, string $text): void
+    {
+        InteractRunDao::current()->recordReaction($recorded, $actorId, $lineId, $text);
     }
 
     /**

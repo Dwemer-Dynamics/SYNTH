@@ -83,12 +83,14 @@ final class InteractRuns
             if ($generation === null) {
                 return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
             }
+            $context = InteractRun::activeContext($request['playthrough_id'], $request['session_id'], $generation);
             $supported = self::versionSet($request['effects_supported']);
             $identity = [
                 'request_id' => $request['request_id'],
                 'playthrough_id' => $request['playthrough_id'],
                 'session_id' => $request['session_id'],
                 'session_generation' => $generation,
+                'context_binding' => $context['binding'] ?? null,
                 'composition_id' => $request['composition_id'],
                 'composition_rev' => $request['rev'],
                 'target_rid' => $request['target_rid'],
@@ -134,7 +136,8 @@ final class InteractRuns
                 'target_kind' => $request['target_kind'],
                 'effects_supported' => $supported,
                 'session_generation' => $generation,
-                'context_sequence' => InteractRun::activeContext($request['playthrough_id'], $request['session_id'], $generation)['sequence'] ?? null,
+                'context_sequence' => $context['sequence'] ?? null,
+                'context_binding' => $context['binding'] ?? null,
                 'deadline_s' => self::DEADLINE_S,
                 'failure_narration' => $composition['failure_narration'],
                 'steps' => $composition['steps'],
@@ -200,6 +203,10 @@ final class InteractRuns
                 return self::stepsEqual($existing['steps'], $accepted)
                     ? ['status' => 200, 'body' => self::receiptBody(InteractRun::DUPLICATE, $existing['narration'])]
                     : ['status' => 409, 'body' => ['error' => 'interact_receipt_mismatch']];
+            }
+            $context = InteractRun::activeContext($report['playthrough_id'], $report['session_id'], $generation);
+            if (($context['binding'] ?? null) !== ($plan['context_binding'] ?? null)) {
+                return ['status' => 409, 'body' => ['error' => 'interact_session_mismatch']];
             }
             $expires = new DateTimeImmutable((string) $run['expires_at']);
             if ($now > $expires) {

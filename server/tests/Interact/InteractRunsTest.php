@@ -324,7 +324,7 @@ final class InteractRunsTest extends \DatabaseTestCase
         self::assertSame(InteractRuns::NO_DELIVERY, $recorded['body']['delivery']);
         self::assertArrayHasKey('recorded', $recorded);
 
-        // InteractDelivery records the player.action context event and prepares narration message.
+        // InteractDelivery records the player.action context event without a negotiated publisher.
         InteractDelivery::recordContext($recorded['recorded']);
         $eventRow = $conn->fetchAssociative(
             "SELECT type, data, party FROM public.core_context_event WHERE type = 'player.action' AND synth_request_id = ?",
@@ -334,8 +334,8 @@ final class InteractRunsTest extends \DatabaseTestCase
         self::assertStringContainsString('The wound closes and color returns to the face.', (string) $eventRow['data']);
 
         $prepared = InteractDelivery::prepare($recorded['recorded']);
-        self::assertSame('narrator', $prepared['delivery']['narration']);
-        self::assertSame('none', $prepared['delivery']['reaction']);
+        self::assertSame(InteractRuns::NO_DELIVERY, $prepared['delivery']);
+        self::assertSame([], $prepared['work']);
 
         // Duplicate identical receipt returns 200 duplicate without 'recorded' handoff.
         $dupReceipt = InteractRuns::record($receiptInput, $now->modify('+12 seconds'));
@@ -474,6 +474,16 @@ final class InteractRunsTest extends \DatabaseTestCase
              VALUES ('Preston Garvey', ?, ?, ?, 'MaleEvenToned', '{}'::jsonb)",
             [$actorId, $playthroughId, $profileId]
         );
+        $playerId = $conn->fetchOne(
+            "INSERT INTO public.core_actor_identity (game, playthrough_id, full_form_id, origin_plugin, display_name)
+             SELECT game, playthrough_id, '0x00000014', origin_plugin, 'Player'
+             FROM public.core_actor_identity WHERE id = ? RETURNING id", [$actorId]
+        );
+        $conn->executeStatement(
+            "INSERT INTO public.core_runtime_context (session_id, playthrough_id, generation, snapshot_sequence, player_identity_id, target_identity_id, context_payload)
+             VALUES (?, ?, 1, 1, ?, ?, '{}')", [$sessionId, $playthroughId, $playerId, $actorId]
+        );
+        $conn->executeStatement("UPDATE public.core_runtime_session SET capabilities = ? WHERE session_id = ?", ['["message.queue"]', $sessionId]);
         NarratorSettings::save(['profile_id' => $profileId, 'voiceid' => 'TheNarrator']);
         ConfigManager::shared()->setEditable('INTERACT_NPC_REACTION', true);
 
@@ -507,17 +517,27 @@ final class InteractRunsTest extends \DatabaseTestCase
         self::assertArrayHasKey('recorded', $recorded);
 
         $messages = new MessageHandler(\Synth\Core\DbManager\Dao\MessageQueueDao::current(), static fn (): bool => true);
-        $prepared = InteractDelivery::prepare($recorded['recorded'], $messages);
+        $lines = [];
+        $store = static function (string $session, array $line) use (&$lines, $sessionId): bool {
+            self::assertSame($sessionId, $session);
+            $lines[] = $line;
+            return true;
+        };
+        InteractDelivery::recordContext($recorded['recorded']);
+
+        self::assertSame([], InteractDelivery::prepare($recorded['recorded'], $messages)['work']);
+        $prepared = InteractDelivery::prepare($recorded['recorded'], $messages, $store);
         self::assertSame(['narration' => 'narrator', 'reaction' => 'queued'], $prepared['delivery']);
 
         $ttsCalls = [];
         InteractDelivery::deliver(
             $prepared['work'],
-            static function (string $role, array $context, string $text) use (&$ttsCalls, $ttsId): string {
+            static function (string $role, array $context, string $text) use (&$ttsCalls, $ttsId): array {
                 $ttsCalls[] = ['role' => $role, 'connector_id' => (int) ($context['connector']['id'] ?? 0), 'text' => $text];
                 self::assertSame($ttsId, (int) ($context['connector']['id'] ?? 0));
 
-                return $role === 'narrator' ? 'narrator_audio_01.wav' : 'npc_audio_02.wav';
+                return ['schema' => 'synth.tts_status.v1', 'status' => 'ready', 'cache_key' => md5($role),
+                    'media' => ['sha256' => hash('sha256', $role)]];
             },
             static fn (): string => 'Much obliged, General.'
         );
@@ -532,11 +552,15 @@ final class InteractRunsTest extends \DatabaseTestCase
         self::assertIsArray($reactionRow);
         $narrationPayload = json_decode((string) $narrationRow['payload'], true);
         $reactionPayload = json_decode((string) $reactionRow['payload'], true);
-        self::assertSame('narrator_audio_01.wav', $narrationPayload['result']['speech']['audio_file'] ?? null);
-        self::assertSame('npc_audio_02.wav', $reactionPayload['result']['speech']['audio_file'] ?? null);
-        self::assertSame('Much obliged, General.', $reactionPayload['result']['speech']['text'] ?? null);
+        self::assertNotEmpty($lines[0]['payload']['speaker']['display_name']);
+        self::assertSame(md5('narrator'), $narrationPayload['cache_key']);
+        self::assertSame(md5('npc'), $reactionPayload['cache_key']);
+        self::assertSame($narrationPayload['media'], $lines[0]['payload']['speech']['media']);
+        self::assertSame($reactionPayload['media'], $lines[1]['payload']['speech']['media']);
+        self::assertSame('Much obliged, General.', $lines[1]['payload']['text']);
+        self::assertSame('pending', $conn->fetchOne("SELECT delivery_state FROM public.core_context_event WHERE type = 'chat' AND sess = ?", [$playthroughId]));
 
-        // When TTS throws (unavailable), both Narrator and NPC completion messages still succeed with empty audio_file.
+        // A failed voice produces only a text line. No audio message may be fetched.
         $admit2 = InteractRuns::admit([
             'composition_id' => 'synth:mend',
             'rev' => 1,
@@ -561,7 +585,8 @@ final class InteractRunsTest extends \DatabaseTestCase
                 ['index' => 1, 'effect' => 'restore_limbs', 'outcome' => 'refused', 'reason' => 'full'],
             ],
         ], $now->modify('+12 seconds'));
-        $prepared2 = InteractDelivery::prepare($recorded2['recorded'], $messages);
+        InteractDelivery::recordContext($recorded2['recorded']);
+        $prepared2 = InteractDelivery::prepare($recorded2['recorded'], $messages, $store);
         InteractDelivery::deliver(
             $prepared2['work'],
             static function (): never {
@@ -569,11 +594,11 @@ final class InteractRunsTest extends \DatabaseTestCase
             },
             static fn (): string => 'Still standing.'
         );
-        $narrationFallback = json_decode((string) ($messages->deliver((int) $prepared2['work']['narration']['message'])['payload'] ?? '{}'), true);
-        $reactionFallback = json_decode((string) ($messages->deliver((int) $prepared2['work']['reaction']['message'])['payload'] ?? '{}'), true);
-        self::assertSame('', $narrationFallback['result']['speech']['audio_file'] ?? null);
-        self::assertSame('', $reactionFallback['result']['speech']['audio_file'] ?? null);
-        self::assertSame('Still standing.', $reactionFallback['result']['speech']['text'] ?? null);
+        self::assertNull($messages->deliver($prepared2['work']['narration']['message']));
+        self::assertNull($messages->deliver($prepared2['work']['reaction']['message']));
+        self::assertArrayNotHasKey('speech', $lines[2]['payload']);
+        self::assertArrayNotHasKey('speech', $lines[3]['payload']);
+        self::assertSame('Still standing.', $lines[3]['payload']['text']);
     }
 
     public function testInteractRoutesExposeOnlyTheFiveSupportedMethods(): void
