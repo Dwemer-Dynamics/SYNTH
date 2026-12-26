@@ -41,6 +41,9 @@ final class TtsProviderRegistry
     /** @var array<string, TtsProviderInterface> */
     private static array $providers = [];
 
+    /** @var array<string, \Closure> callables registered by register(), to detect test/extension mocks */
+    private static array $registeredCallables = [];
+
     /** @var array<string, true> keys load() has already included and registered */
     private static array $loaded = [];
 
@@ -52,8 +55,25 @@ final class TtsProviderRegistry
             static fn() => $provider->synthesize($textString, $mood, $stringforhash),
             static fn(mixed $path, ?\Throwable $error): array => self::logEntry($provider->key(), $textString, $mood, $stringforhash, $path, $error)
         );
+        self::$registeredCallables[$provider->key()] = $callable;
         \Synth\Bootstrap::setAt('SYNTH_TTS_DRIVERS', $provider->key(), $callable);
         \Synth\Bootstrap::set('TTS_IN_USE', $callable);
+    }
+
+    /**
+     * True when no custom or mocked callable has replaced the native driver in SYNTH_TTS_DRIVERS.
+     */
+    public static function isNativeCallable(string $key): bool
+    {
+        if (!self::has($key)) {
+            return false;
+        }
+        $drivers = \Synth\Bootstrap::config('SYNTH_TTS_DRIVERS');
+        if (!is_array($drivers) || !array_key_exists($key, $drivers)) {
+            return true;
+        }
+
+        return isset(self::$registeredCallables[$key]) && $drivers[$key] === self::$registeredCallables[$key];
     }
 
     /**

@@ -18,17 +18,26 @@ if (function_exists('pcntl_async_signals')) {
     pcntl_signal(SIGINT,static function() use(&$running): void {$running=false;});
 }
 try {
-    synthRuntimeBootstrap($root,['load_general_settings'=>false,'load_stt_connector'=>false,'run_db_updates'=>false]);
+    synthRuntimeBootstrap($root,['load_general_settings'=>true,'load_stt_connector'=>false,'load_tts_connector'=>true,
+        'load_narrator'=>false,'run_db_updates'=>false]);
     $path=synth_tts_job_input_path($root,str_repeat('0',32),true).'.dispatch-lock';
     // Recovery workers must not inherit and retain their dispatcher's single-instance lock.
     $lock=fopen($path,PHP_OS_FAMILY==='Windows'?'c':'ce');
     if ($lock===false || !chmod($path,0600)) throw new RuntimeException('Speech dispatch lock unavailable');
     if (!flock($lock,LOCK_EX|LOCK_NB)) exit(0);
     do {
-        foreach(synth_tts_due_jobs(\Synth\Bootstrap::db()) as $id) synth_tts_launch_job($id,$root);
-        synth_tts_cleanup_job_inputs(\Synth\Bootstrap::db(),$root);
+        $db=\Synth\Bootstrap::db();
+        $due=synth_tts_due_jobs($db);
+        if ($due!==[]) {
+            // Fan out overflow bursts in parallel while executing the lead job directly in this already-warm process.
+            for ($i=1;$i<count($due);$i++) {
+                synth_tts_launch_job(intval($due[$i]),$root);
+            }
+            synth_tts_execute_job_in_process($db,intval($due[0]),$root);
+        }
+        synth_tts_cleanup_job_inputs($db,$root);
         if ($argc===1) break;
-        usleep(500000);
+        if ($due===[]) usleep(50000);
     } while ($running && ($maxSeconds===null || microtime(true)-$startedAt<$maxSeconds));
 } catch (Throwable) {
     error_log('[SYNTH TTS] Durable speech dispatcher stopped');

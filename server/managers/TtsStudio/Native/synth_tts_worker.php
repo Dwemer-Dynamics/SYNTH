@@ -44,6 +44,58 @@ function synth_tts_launch_job(int $id, string $root): bool
     return pclose($process)===0;
 }
 
+/**
+ * Executes one durable speech job inside an already-booted PHP worker process (eliminating cold
+ * PHP/Doctrine boot in persistent tts_dispatch.php) while preserving leases, OS cache locks,
+ * cancellation, message settlement, and plugin wakeups.
+ *
+ * @return 'completed'|'skipped'|'cancelled'|'failed'
+ */
+function synth_tts_execute_job_in_process($db, int $jobId, string $root): string
+{
+    if ($jobId < 1) {
+        throw new InvalidArgumentException('Invalid speech job');
+    }
+    $wakePlugin = static function (): void {
+        try {
+            \Synth\Managers\Notification\NotifyPublisher::publish('speech');
+        } catch (Throwable) {
+            // Best effort wakeup hint only.
+        }
+    };
+    $settleMessage = static function () use ($db, $root, $jobId): void {
+        try {
+            if (\Synth\Managers\MessageHandler\MessageHandler::enabled() && is_object($db)) {
+                \Synth\Managers\MessageHandler\SpeechMessages::settle($db, $jobId, $root);
+            }
+        } catch (Throwable) {
+            error_log('[SYNTH TTS] Unable to settle the queued speech message');
+        }
+    };
+
+    try {
+        $ran = synth_tts_run_job(
+            $db,
+            $jobId,
+            $root,
+            static fn(array $entry): bool|array => synth_tts_generate_job_audio($entry, $root)
+        );
+    } catch (SYNTHProtocolCancelled) {
+        // An expired attempt or old owner cannot publish; durable state decides whether recovery is allowed.
+        $settleMessage();
+        return 'cancelled';
+    } catch (Throwable) {
+        error_log('[SYNTH TTS] Durable speech attempt did not complete');
+        $settleMessage();
+        $wakePlugin();
+        return 'failed';
+    }
+
+    $settleMessage();
+    $wakePlugin();
+    return $ran ? 'completed' : 'skipped';
+}
+
 // A failed status query reads as a missing row, as the legacy fetchOne did, so the caller keeps its failed-status
 // response instead of an exception escaping the speech stream. Only database errors are absorbed; the rest propagate.
 function synth_tts_job_status_read(callable $read): ?array
