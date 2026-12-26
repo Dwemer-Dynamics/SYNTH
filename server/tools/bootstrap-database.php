@@ -208,12 +208,13 @@ try {
     fwrite(STDERR, "Warning: PocketTTS :8024 -> :8086 check skipped: " . $error->getMessage() . "\n");
 }
 
-// Repair schema-shaped entries in TTS connector metadata while preserving existing scalar values.
+// Repair schema-shaped entries and legacy fallback defaults in TTS connector metadata while preserving valid values.
 $ttsSchemaRowsCleaned = 0;
 try {
     $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
     foreach ($ttsConnector->readAll() as $ttsRow) {
-        if (!is_array($ttsRow) || !$ttsConnector->isSchemaSeedRow($ttsRow)) {
+        if (!is_array($ttsRow)
+            || (!$ttsConnector->isSchemaSeedRow($ttsRow) && !$ttsConnector->hasSeededLegacyFallbacks($ttsRow))) {
             continue;
         }
         $ttsId = intval($ttsRow['id'] ?? 0);
