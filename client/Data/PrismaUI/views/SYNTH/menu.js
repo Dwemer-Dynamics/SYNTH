@@ -2,6 +2,21 @@
     'use strict';
 
     const byId = id => document.getElementById(id);
+    function readPref(key, fallback = null) {
+        try {
+            const value = window.localStorage.getItem(key);
+            return value === null ? fallback : value;
+        } catch {
+            return fallback;
+        }
+    }
+    function writePref(key, value) {
+        try {
+            window.localStorage.setItem(key, String(value));
+        } catch {
+            // Storage unavailable or denied; preference is not persisted.
+        }
+    }
     const master = byId('master-modal');
     const utilities = byId('utilities');
     let utilitiesClick, utilitiesOpenedAt;
@@ -125,6 +140,7 @@
     let hypnosis = null, hypnosisArmed = false, smartWaitArmed = false;
     let oneShotSpeech = 'STANDARD';
     let spectatorOn = false, spectatorPending = 0;
+    let chatCanFollow = false, chatSpectatorOffered = false, chatAssistantOffered = false;
     let lineDeleting = 0, lineDeleteTimer, lineDeleteRow = null;
     // The write lock ends at timeout, but the retry read must still reconcile the original intent.
     let noteIntent = null; // null for a read, empty for Clear, otherwise the expected saved text.
@@ -191,7 +207,18 @@
         message.disabled = busy || silent;
         byId('send').disabled = busy || silent || controlsBusy || (selectedObject === 0 && groupUnavailable());
         chat.querySelectorAll('#chat-controls :is(button,select,input), #advanced-ai :is(button,select)').forEach(node => {
-            node.disabled = controlsBusy || !!pendingSend || (node.id === 'chat-model' && !node.querySelector('option:not([disabled])'));
+            if (node.closest('#chat-vision-wrap')) {
+                const needsTarget = node.dataset.visionKind === 'visionPortrait';
+                node.disabled = !!pendingSend || (needsTarget && !session?.name);
+                return;
+            }
+            node.disabled = controlsBusy || !!pendingSend ||
+                (node.id === 'chat-model' && !node.querySelector('option:not([disabled])')) ||
+                (node.id === 'chat-spectator' && Boolean(spectatorPending));
+        });
+        const hasNpcTarget = Boolean(session?.name);
+        advanced.querySelectorAll('[data-advanced="visionPortrait"], [data-advanced="waitHere"], [data-advanced="releaseWait"]').forEach(button => {
+            button.disabled = !!pendingSend || !hasNpcTarget;
         });
         note.disabled = busy || !!pendingNote;
         note.readOnly = !can('standingNoteSave');
@@ -232,6 +259,46 @@
         post({action, opening, token, generation, request: number, ...fields});
     }
 
+    const PERSISTED_DETAILS = [
+        {id: 'advanced-model-details', defaultOpen: true},
+        {id: 'audience-section', defaultOpen: true},
+        {id: 'vanilla-section', defaultOpen: true},
+        {id: 'advanced-actions-details', defaultOpen: true},
+        {id: 'advanced-vision-details', defaultOpen: true},
+        {id: 'hud-layout', defaultOpen: false}
+    ];
+    const programmaticDetails = new WeakMap();
+    function setDetailsOpen(el, open) {
+        if (!el) return;
+        const target = Boolean(open);
+        if (el.open === target) return;
+        programmaticDetails.set(el, target);
+        el.open = target;
+    }
+    function restoreDetailsState(ids) {
+        for (const entry of PERSISTED_DETAILS) {
+            if (ids && !ids.includes(entry.id)) continue;
+            const el = byId(entry.id);
+            if (!el) continue;
+            const saved = readPref('synth_details_' + entry.id);
+            setDetailsOpen(el, saved === null ? entry.defaultOpen : saved === '1');
+        }
+    }
+    for (const entry of PERSISTED_DETAILS) {
+        const el = byId(entry.id);
+        if (!el) continue;
+        el.addEventListener('toggle', () => {
+            if (programmaticDetails.has(el) && programmaticDetails.get(el) === el.open) {
+                programmaticDetails.delete(el);
+                return;
+            }
+            programmaticDetails.delete(el);
+            if (el.hidden || el.closest('[hidden]')) return;
+            writePref('synth_details_' + entry.id, el.open ? '1' : '0');
+        });
+    }
+    restoreDetailsState();
+
     const hudLayout = byId('hud-layout'), hudError = byId('hud-layout-error');
     const corners = [byId('contextCorner'), byId('infoHudCorner')];
     const hasLayout = hudLayout && hudError && corners.every(select => hudLayout.contains(select));
@@ -255,7 +322,7 @@
         hudPending = hudPair = null;
         showRecentToggle();
         if (!hasLayout) return;
-        hudLayout.open = false;
+        setDetailsOpen(hudLayout, false);
         hudLayout.hidden = hudError.hidden = true;
         for (const select of corners) select.disabled = true;
     }
@@ -318,6 +385,7 @@
             select.disabled = false;
         }
         hudLayout.hidden = false;
+        restoreDetailsState(['hud-layout']);
         hudError.hidden = success && !recovery;
         hudError.textContent = recovery ? 'Request timed out. Showing reloaded positions.' :
             'Could not confirm the change. Showing current positions.';
@@ -339,9 +407,10 @@
         };
     }
 
-    function showScene(open) {
+    function showScene(open, persist = false) {
         if (!open) window.synthDropdown?.close(false);
-        if (open && compactDrawers) showAdvanced(false);
+        if (persist) writePref('synth_chat_drawer_scene', open ? '1' : '0');
+        if (open && compactDrawers) showAdvanced(false, false);
         setDrawer(drawer, 'chat-scene-toggle', open);
     }
 
@@ -802,6 +871,9 @@
         oneShotSpeech = 'STANDARD';
         spectatorOn = false;
         spectatorPending = 0;
+        chatCanFollow = chatSpectatorOffered = chatAssistantOffered = false;
+        setVisionMenuOpen(false, false);
+        if (byId('chat-vision-wrap')) byId('chat-vision-wrap').hidden = true;
         if (typeof resetWheelSwitches === 'function') resetWheelSwitches();
         message.placeholder = 'Say something...';
         byId('chat-hypnosis-undo').hidden = true;
@@ -864,7 +936,8 @@
         showAdvanced(false);
     }
 
-    function showAdvanced(open) {
+    function showAdvanced(open, persist = false) {
+        if (persist) writePref('synth_chat_drawer_advanced', open ? '1' : '0');
         if (!open) {
             window.synthDropdown?.close(false);
             disarmHalt();
@@ -876,7 +949,7 @@
                 }
             }
         }
-        if (open && compactDrawers) showScene(false);
+        if (open && compactDrawers) showScene(false, false);
         setDrawer(advanced, 'chat-advanced-toggle', open);
     }
 
@@ -1061,9 +1134,9 @@
         chat.querySelector('.thread [data-close]').focus();
     }
 
-    // The chat opened with no NPC while the private narrator can answer. The Narrator
-    // tab leads; Talk on a narrator enables the line box, and Send goes to that narrator only.
-    function showNarratorChat() {
+    // The chat opened with no NPC while the private narrator can answer. Sets up the empty
+    // NPC list and narrator state without overriding an explicit or saved Scene Note tab.
+    function showNarratorChat(activateTab = true) {
         narratorChat = true;
         const empty = document.createElement('li');
         empty.className = 'scene-empty';
@@ -1073,11 +1146,11 @@
         quiet.className = 'chat-empty';
         quiet.textContent = 'Nothing said yet.';
         if (!byId('lines').childElementCount) byId('lines').replaceChildren(quiet);
-        showScene(true);
-        showDescription(false);
-        showNarratorTab();
+        if (activateTab) {
+            showDescription(false);
+            showNarratorTab();
+        }
         syncNarratorChat();
-        byId('chat-scene-toggle').focus();
     }
 
     // Update recipient pill and placeholder when no NPC is targeted (untargeted modes or narrator).
@@ -1125,7 +1198,6 @@
     }
 
     function showMenu(data) {
-        if (hasLayout) hudLayout.open = false;
         if (hasLayout && data.hudCorners && Number.isInteger(data.hudCorners.contextCorner) &&
             Number.isInteger(data.hudCorners.infoHudCorner) && typeof data.hudCorners.recentContext === 'boolean') {
             hudPair = {
@@ -1134,6 +1206,7 @@
                 recentContext: data.hudCorners.recentContext
             };
             hudLayout.hidden = false;
+            restoreDetailsState(['hud-layout']);
             hudError.hidden = true;
             for (const select of corners) {
                 select.value = String(hudPair[select.id]);
@@ -1742,12 +1815,13 @@
 
     byId('utilities-back').onclick = () => {
         if (utilities.hidden || destination || disconnected || pendingClose) return;
+        const wasPlaceOnly = utilities.classList.contains('place-only');
         disarmQuests();
         disarmPlaceRemove();
         utilities.classList.remove('place-only');
         utilities.hidden = true;
         master.hidden = false;
-        byId('utilities-button').focus();
+        (wasPlaceOnly ? (byId('custom-location-button') || byId('utilities-button')) : byId('utilities-button'))?.focus();
     };
     for (const [id, action, grant] of [['voice-send', 'voiceImport'], ['voice-stop', 'voiceCancel'],
         ['init-start', 'initializeStart', 'initializeUtilities'], ['init-stop', 'initializeStop', 'initializeUtilities'],
@@ -2391,7 +2465,7 @@
         if (trimmed[0] === '@') return {kind: 'narrator', text: rest};
         if (trimmed[0] === '>') return {kind: 'direct', text: rest};
         if (trimmed[0] === '#') return {kind: 'cheat', text: rest};
-        if (trimmed[0] === '?' && Boolean(session?.assistantOffered)) return {kind: 'assistant', text: rest};
+        if (trimmed[0] === '?' && Boolean(session?.assistantOffered || chatAssistantOffered)) return {kind: 'assistant', text: rest};
         return null;
     }
 
@@ -2428,7 +2502,7 @@
     function renderSpectatorButton() {
         const btn = byId('chat-spectator');
         if (!btn) return;
-        const offered = Boolean(session?.spectatorOffered);
+        const offered = Boolean(session?.spectatorOffered || chatSpectatorOffered);
         btn.hidden = !offered;
         if (!offered) return;
         byId('vanilla-section').hidden = false;
@@ -2495,6 +2569,7 @@
         // Flat Mode dropdown (no <optgroup>): Talk, Narrator, Director, Event Inject, Inject & Chat,
         // Cheat Mode, Auto Chat, Hypnosis, Smart Wait.
         const mode = byId('chat-mode');
+        mode.parentElement.hidden = false;
         mode.replaceChildren();
         const availableModes = new Map(data.modes.map(row => [row.value, row.label]));
         mode.append(new Option('Talk', 'STANDARD'));
@@ -2555,7 +2630,7 @@
         const vanilla = byId('chat-vanilla-dialogue');
         const showVanilla = typeof data.vanillaDialogue === 'boolean';
         vanilla.hidden = !showVanilla;
-        byId('vanilla-section').hidden = !showVanilla && !session?.spectatorOffered;
+        byId('vanilla-section').hidden = !showVanilla && !(session?.spectatorOffered || chatSpectatorOffered);
         vanilla.onclick = null;
         if (!vanilla.hidden) {
             vanilla.setAttribute('aria-checked', String(data.vanillaDialogue));
@@ -2603,14 +2678,30 @@
             byId('group-hint').textContent = 'Talk selects one NPC for text and voice until Auto.';
         }
         chat.hidden = false;
+        applyChatPosition(readPref('synth_chat_position', 'center'), false);
+        restoreDetailsState(['advanced-model-details', 'audience-section', 'vanilla-section', 'advanced-actions-details', 'advanced-vision-details']);
+        setVisionMenuOpen(false, false);
+        if (byId('chat-shortcut-assistant')) {
+            byId('chat-shortcut-assistant').hidden = !(session?.assistantOffered || chatAssistantOffered);
+        }
         if (can('controlSet')) awaitControls();
-        if (session?.spectatorOffered) {
+        if (session?.spectatorOffered || chatSpectatorOffered) {
             spectatorPending = ++request;
             command('spectatorGet', {}, spectatorPending);
         }
         renderSpectatorButton();
+        const hasNpcTarget = Boolean(data.name);
         const followBtn = byId('chat-follow');
-        if (followBtn) followBtn.hidden = !can('npcFollow');
+        if (followBtn) followBtn.hidden = !(can('npcFollow') || chatCanFollow) || !hasNpcTarget;
+        const targetOnlyHint = 'Look at an AI-enabled NPC, then open chat.';
+        const waitBtn = advanced.querySelector('[data-advanced="waitHere"]');
+        if (waitBtn) waitBtn.title = hasNpcTarget ? 'Close chat. The NPC waits here until released or the wait expires.' : targetOnlyHint;
+        const releaseWaitBtn = advanced.querySelector('[data-advanced="releaseWait"]');
+        if (releaseWaitBtn) releaseWaitBtn.title = hasNpcTarget ? "Close chat. End this NPC's SYNTH wait." : targetOnlyHint;
+        const advPortraitBtn = advanced.querySelector('[data-advanced="visionPortrait"]');
+        if (advPortraitBtn) advPortraitBtn.title = hasNpcTarget ? 'Close chat. Take a new portrait of the NPC you are talking to.' : targetOnlyHint;
+        const toolbarPortraitBtn = byId('chat-vision-portrait');
+        if (toolbarPortraitBtn) toolbarPortraitBtn.title = hasNpcTarget ? 'Close chat. Take a new portrait of the NPC you are talking to.' : targetOnlyHint;
         byId('recipient').textContent = byId('recipient').title = data.name;
         byId('composer').hidden = !can('send');
         byId('chat-continue').hidden = !can('chatContinue');
@@ -2624,17 +2715,39 @@
         byId('vision-dot').className = 'vision-dot is-' + vision;
         byId('vision-status').textContent = visionText;
         byId('vision-dot').parentElement.title = 'PipVision. ' + visionText;
-        byId('vision-store').textContent = vision === 'stored' ? 'Refresh Snapshot' : 'Capture Snapshot';
-        showScene(intent !== 'talk' || !can('send'));
-        showDescription(intent === 'scene');
-        (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
+        const storeLabel = vision === 'stored' ? 'Refresh Snapshot' : 'Capture Snapshot';
+        byId('vision-store').textContent = storeLabel;
+        if (byId('chat-vision-dot')) byId('chat-vision-dot').className = 'vision-dot is-' + vision;
+        if (byId('chat-vision-store-label')) byId('chat-vision-store-label').textContent = storeLabel;
+        if (byId('chat-vision-toggle')) byId('chat-vision-toggle').title = 'PipVision · ' + visionText;
+        if (byId('chat-vision-wrap')) byId('chat-vision-wrap').hidden = !can('chatAdvanced');
+        byId('chat-speech').parentElement.hidden = byId('chat-mode').parentElement.hidden = !can('controlSet');
+        if (can('chatAdvanced')) byId('chat-controls').hidden = false;
+        const savedSceneDrawer = readPref('synth_chat_drawer_scene');
+        const wantScene = intent === 'scene' || (intent !== 'talk' && Boolean(intent)) || !can('send') ||
+            savedSceneDrawer === '1' || (!hasNpcTarget && can('narrator') && savedSceneDrawer === null);
+        const wantAdvanced = can('chatAdvanced') && readPref('synth_chat_drawer_advanced') === '1';
+        showScene(wantScene, false);
+        showAdvanced(wantAdvanced && !(compactDrawers && wantScene), false);
+        const savedSceneTab = readPref('synth_chat_scene_tab', '');
+        const wantDescriptionTab = intent === 'scene' ||
+            ((intent === 'talk' || !intent) && savedSceneTab === 'description' && can('standingNoteRead'));
+        const wantNarratorTab = !wantDescriptionTab && (intent === 'talk' || !intent) && can('narrator') &&
+            (savedSceneTab === 'narrator' || (!hasNpcTarget && savedSceneTab !== 'npcs'));
+        if (!hasNpcTarget && can('narrator')) {
+            showNarratorChat(wantNarratorTab);
+            if (!wantNarratorTab) showDescription(wantDescriptionTab);
+        } else if (wantNarratorTab) {
+            showDescription(false);
+            showNarratorTab();
+        } else {
+            showDescription(wantDescriptionTab);
+        }
+        (can('send') && intent === 'talk' && hasNpcTarget ? message : byId('chat-scene-toggle')).focus();
         if (can('standingNoteRead')) readNote();
         byId('context-bar').hidden = false;
-        // No NPC targeted: open narrator / untargeted chat cleanly.
-        if (!data.name) {
-            if (can('narrator')) showNarratorChat();
-            else syncUntargetedChat();
-        }
+        if (!hasNpcTarget && !narratorChat) syncUntargetedChat();
+        syncControls();
     }
 
     const captions = byId('lines');
@@ -3192,8 +3305,9 @@
             recipient.classList.remove('is-nobody');
             message.placeholder = 'Say something to ' + activeObj.name + '...';
             byId('composer').hidden = false;
-        } else if (!sceneRows.length && !narratorChat && !chat.hidden) {
-            showNobodyChat();
+        } else if (!sceneRows.length && !chat.hidden) {
+            if (session?.type === 'chatSetTarget') syncUntargetedChat();
+            else if (!narratorChat) showNobodyChat();
         }
         if (!objectChoices.length) {
             list.hidden = true;
@@ -3707,8 +3821,12 @@
             if (!serial(data.opening) || !isNewerOpening(data.opening, lastOpening) ||
                 !serial(data.generation) || typeof data.token !== 'string' || !data.token ||
                 !Array.isArray(data.capabilities) || data.capabilities.some(key => typeof key !== 'string')) return;
-            const intent = session && session.generation === data.generation && session.token === data.token &&
-                data.parent === session.opening ? destination : '';
+            const fromParent = session && session.generation === data.generation && session.token === data.token &&
+                data.parent === session.opening;
+            const intent = fromParent ? destination : '';
+            const parentFollow = Boolean(fromParent && session.type === 'masterMenuSetState' && can('npcFollow'));
+            const parentSpectator = Boolean(fromParent && session.spectatorOffered);
+            const parentAssistant = Boolean(fromParent && session.assistantOffered);
             if (data.type === 'chatSetTarget' && !intent) return;
             reset();
             lastOpening = data.opening;
@@ -3716,6 +3834,9 @@
             retired = false;
             document.body.classList.add('open');
             if (data.type === 'masterMenuSetState') return showMenu(data);
+            chatCanFollow = parentFollow;
+            chatSpectatorOffered = parentSpectator;
+            chatAssistantOffered = parentAssistant;
             destination = intent;
             return showChat(data, intent);
         }
@@ -4134,6 +4255,8 @@
             if (keepFocus && !settle) (list.querySelector(`[data-id="${keepFocus}"] .scene-direct:not(:disabled)`) ||
                 list.querySelector('.scene-direct:not(:disabled)'))?.focus();
             keepFocus = null;
+            // If narrator is unavailable on this server while Narrator tab was restored, return to NPCs.
+            if (!state.available && !tab.hidden) showDescription(false);
             // A switch to or from a narrator brings its tab along, but never away from the Scene Note or
             // from unsaved narrator edits.
             if (wasTalking !== null && wasTalking !== state.talking && !chat.hidden && byId('notes').hidden && !dirty()) {
@@ -4420,14 +4543,80 @@
             command('masterMenu');
         };
     }
+    const visionWrap = byId('chat-vision-wrap');
+    const visionToggle = byId('chat-vision-toggle');
+    const visionMenu = byId('chat-vision-menu');
+    function setVisionMenuOpen(open, returnFocus = false) {
+        if (!visionMenu || !visionToggle) return;
+        const show = Boolean(open) && !visionToggle.disabled && !visionWrap?.hidden;
+        visionMenu.hidden = !show;
+        visionToggle.setAttribute('aria-expanded', String(show));
+        if (show) {
+            window.synthDropdown?.close(false);
+            cancelMood();
+            visionMenu.querySelector('.chat-vision-item:not(:disabled)')?.focus();
+        } else if (returnFocus && !visionToggle.disabled && !visionWrap?.hidden) {
+            visionToggle.focus();
+        }
+    }
+    if (visionToggle && visionMenu) {
+        visionToggle.onclick = event => {
+            event.stopPropagation();
+            setVisionMenuOpen(visionMenu.hidden, false);
+        };
+        visionToggle.addEventListener('keydown', event => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (visionMenu.hidden) setVisionMenuOpen(true, false);
+            }
+        });
+        visionMenu.querySelectorAll('[data-vision-kind]').forEach(button => {
+            button.onclick = () => {
+                if (button.disabled || pendingSend || !dialog.hidden) return;
+                const kind = button.dataset.visionKind;
+                const label = button.querySelector('strong')?.textContent || button.textContent.trim();
+                setVisionMenuOpen(false, false);
+                requestClose(() => command('chatAdvanced', {kind}), label);
+            };
+        });
+        visionMenu.addEventListener('keydown', event => {
+            if (visionMenu.hidden) return;
+            const items = Array.from(visionMenu.querySelectorAll('.chat-vision-item:not(:disabled)'));
+            if (!items.length) return;
+            const at = items.indexOf(document.activeElement);
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+                event.preventDefault();
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+                    : (at + items.length + (event.key === 'ArrowDown' ? 1 : -1)) % items.length;
+                items[next].focus();
+            } else if (event.key === 'Tab') {
+                setVisionMenuOpen(false, false);
+            }
+        });
+        document.addEventListener('click', event => {
+            if (!visionMenu.hidden && visionWrap && !visionWrap.contains(event.target)) {
+                setVisionMenuOpen(false, false);
+            }
+        });
+    }
+
     byId('hide-scene').onclick = () => {
-        showScene(false);
+        showScene(false, true);
         byId('chat-scene-toggle').focus();
     };
-    byId('show-npcs').onclick = () => showDescription(false);
-    byId('show-narrator').onclick = () => showNarratorTab();
-    byId('description').onclick = () => showDescription(byId('notes').hidden);
-    byId('chat-scene-toggle').onclick = () => showScene(drawer.hidden);
+    byId('show-npcs').onclick = () => {
+        writePref('synth_chat_scene_tab', 'npcs');
+        showDescription(false);
+    };
+    byId('show-narrator').onclick = () => {
+        writePref('synth_chat_scene_tab', 'narrator');
+        showNarratorTab();
+    };
+    byId('description').onclick = () => {
+        writePref('synth_chat_scene_tab', 'description');
+        showDescription(true);
+    };
+    byId('chat-scene-toggle').onclick = () => showScene(drawer.hidden, true);
     discardRoleplay.onclick = () => writing ? requestClose() : closeProfile();
     roleplaySection.oninput = () => {
         discardRoleplay.hidden = true;
@@ -4443,16 +4632,23 @@
     };
     byId('profile-refresh').onclick = () => readProfile();
     note.oninput = () => { byId('note-status').textContent = ''; };
+    note.addEventListener('keydown', event => {
+        if ((event.key === 'Enter' || event.keyCode === 13) && event.ctrlKey && !event.isComposing) {
+            event.preventDefault();
+            if (!event.repeat) changeNote(false);
+        }
+    });
     byId('save').onclick = () => changeNote(false);
     byId('clear').onclick = () => changeNote(true);
     byId('send').onclick = () => send();
-    byId('chat-advanced-toggle').onclick = () => showAdvanced(advanced.hidden);
+    byId('chat-advanced-toggle').onclick = () => showAdvanced(advanced.hidden, true);
     byId('hide-advanced').onclick = () => {
-        showAdvanced(false);
+        showAdvanced(false, true);
         byId('chat-advanced-toggle').focus();
     };
     advanced.querySelectorAll('[data-advanced]').forEach(button => {
         button.onclick = () => {
+            if (button.disabled) return;
             if (!pendingSend && dialog.hidden) {
                 if (button.dataset.advanced === 'followPlayer') {
                     requestClose(() => command('chatFollow', {rid: directRow || 1}), button.textContent);
@@ -4462,16 +4658,20 @@
             }
         };
     });
-    // Placement only moves the page's own chat; it is not saved.
+    // Placement moves the page's chat and persists across openings (CHIM 4 parity).
+    function applyChatPosition(position, persist = false) {
+        const chosen = ['top', 'center', 'bottom'].includes(position) ? position : 'center';
+        chat.classList.remove('pos-top', 'pos-bottom');
+        if (chosen !== 'center') chat.classList.add('pos-' + chosen);
+        advanced.querySelectorAll('[data-position]').forEach(other => {
+            other.setAttribute('aria-pressed', String(other.dataset.position === chosen));
+        });
+        if (persist) writePref('synth_chat_position', chosen);
+    }
     advanced.querySelectorAll('[data-position]').forEach(button => {
-        button.onclick = () => {
-            chat.classList.remove('pos-top', 'pos-bottom');
-            if (button.dataset.position !== 'center') chat.classList.add('pos-' + button.dataset.position);
-            advanced.querySelectorAll('[data-position]').forEach(other => {
-                other.setAttribute('aria-pressed', String(other === button));
-            });
-        };
+        button.onclick = () => applyChatPosition(button.dataset.position, true);
     });
+    applyChatPosition(readPref('synth_chat_position', 'center'), false);
     const visionOptions = advanced.querySelector('.vision-options');
     const advancedBody = advanced.querySelector('.advanced-body');
     if (visionOptions && advancedBody) {
@@ -4563,9 +4763,11 @@
             event.preventDefault();
             return;
         }
+        const isSceneShortcut = event.key === '[' || event.code === 'BracketLeft' || event.keyCode === 219;
+        const isAdvancedShortcut = event.key === ']' || event.code === 'BracketRight' || event.keyCode === 221;
         if (!chat.hidden && dialog.hidden && !savedRequest && !pendingClose && !disconnected &&
-            event.ctrlKey && !event.altKey && !event.shiftKey && ['[', ']'].includes(event.key)) {
-            const toggle = byId(event.key === '[' ? 'chat-scene-toggle' : 'chat-advanced-toggle');
+            event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && (isSceneShortcut || isAdvancedShortcut)) {
+            const toggle = byId(isSceneShortcut ? 'chat-scene-toggle' : 'chat-advanced-toggle');
             if (!toggle.hidden) {
                 event.preventDefault();
                 if (!event.repeat) {
@@ -4599,14 +4801,10 @@
             if (disconnected || pendingClose) close();
             else if (!chat.hidden && savedRequest) cancel.click();
             else if (!chat.hidden && !dialog.hidden) byId('profile-close').click();
+            else if (!chat.hidden && visionMenu && !visionMenu.hidden) setVisionMenuOpen(false, true);
             else if (!chat.hidden && !editor.hidden && !controlsBusy) byId('mood-cancel').click();
-            else if (!chat.hidden && !advanced.hidden) {
-                showAdvanced(false);
-                byId('chat-advanced-toggle').focus();
-            } else if (!chat.hidden && !drawer.hidden && !nobodyChat) {
-                showScene(false);
-                byId('chat-scene-toggle').focus();
-            } else if (!wheel.hidden && inOther) {
+            else if (!chat.hidden && !byId('narrator-panel').hidden) byId('narrator-close').click();
+            else if (!wheel.hidden && inOther) {
                 layoutWheel(false, 'other');
             } else requestClose();
         } else if (event.key === 'Tab') {
