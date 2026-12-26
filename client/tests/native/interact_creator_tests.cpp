@@ -668,14 +668,14 @@ void test_character_spawn_rpc_fields_and_marker_validation() {
         CHECK(!character_spawn_request(val, session).has_value());
     }
 
-    // 5. End-to-end ordered placement: Start Location -> Travel To -> Disposition (awaited real results) + Retry Spawn preserves failure.
+    // 5. End-to-end ordered placement: Start Location -> Disposition -> Travel To (awaited real results) + Retry Spawn preserves failure.
     {
         CharacterPlacement::get().reset();
         NpcTravel::get().reset();
         std::vector<std::string> order;
         bool refuse_marker = false;
         std::optional<std::int32_t> travel_code = NpcTravel::SCRIPT_DONE;
-        bool disposition_ok = true;
+        std::optional<bool> disposition_ok = true;
 
         GameRpcReads reads;
         reads.session_id = session;
@@ -697,25 +697,22 @@ void test_character_spawn_rpc_fields_and_marker_validation() {
             if (const auto done = CharacterPlacement::get().claimCompletion(req.creationKey)) {
                 return {GameReadStatus::ok, CharacterPlacement::Receipt{actor, *done, {}, false}};
             }
-            std::string travel_ticket;
-            if (req.destination) {
-                auto t = NpcTravel::get().begin(actor, NpcTravel::Action::PLACE);
-                CHECK(t.has_value());
-                travel_ticket = *t;
-                order.push_back("travel_start");
-                if (travel_code) NpcTravel::get().finished(travel_ticket, *travel_code, 0);
-            }
-            const bool apply_disp = req.disposition != CharacterPlacement::Disposition::NEUTRAL;
-            return {GameReadStatus::ok, CharacterPlacement::Receipt{actor, true, std::move(travel_ticket), apply_disp}};
-        };
-        reads.spawn.apply_disposition = [&](const CharacterPlacement::Request& req, std::uint32_t, std::chrono::milliseconds)
-            -> std::pair<GameReadStatus, std::optional<std::string>> {
-            CHECK(req.disposition == CharacterPlacement::Disposition::HOSTILE);
+            CHECK(req.disposition != CharacterPlacement::Disposition::NEUTRAL);
             order.push_back("disposition");
             auto step = CharacterPlacement::get().beginStep();
             CHECK(step.has_value());
-            CharacterPlacement::get().finishStep(*step, disposition_ok);
-            return {GameReadStatus::ok, std::move(*step)};
+            if (disposition_ok) CharacterPlacement::get().finishStep(*step, *disposition_ok);
+            return {GameReadStatus::ok, CharacterPlacement::Receipt{actor, true, *step, req.destination.has_value()}};
+        };
+        reads.spawn.start_travel = [&](const CharacterPlacement::Request& req, std::uint32_t actor, std::chrono::milliseconds)
+            -> std::pair<GameReadStatus, std::optional<std::string>> {
+            order.push_back("travel_start");
+            CHECK(req.destination.has_value());
+            if (req.disposition == CharacterPlacement::Disposition::HOSTILE) return {GameReadStatus::ok, std::nullopt};
+            auto ticket = NpcTravel::get().begin(actor, NpcTravel::Action::PLACE);
+            CHECK(ticket.has_value());
+            if (travel_code) NpcTravel::get().finished(*ticket, *travel_code, 0);
+            return {GameReadStatus::ok, std::move(ticket)};
         };
 
         const auto table = game_rpc_methods({"0.1.0", "flat", "1.11.240"}, std::move(reads));
@@ -730,7 +727,7 @@ void test_character_spawn_rpc_fields_and_marker_validation() {
         CHECK(!refused.ok && refused.error == "invalid_params");
         CHECK(order == (std::vector<std::string>{"start"}));
 
-        // 5b. Travel blocked -> RPC returns real complete=false, AND disposition still ran AFTER travel_start.
+        // 5b. Hostile starts combat. Travel refuses before dispatch and the RPC reports a partial placement.
         refuse_marker = false;
         travel_code = NpcTravel::SCRIPT_BLOCKED;
         disposition_ok = true;
@@ -741,7 +738,7 @@ void test_character_spawn_rpc_fields_and_marker_validation() {
         CHECK(partial.result.find("rid")->as_string() == "0xFF001234");
         CHECK(partial.result.find("complete")->as_bool() == false);
         CHECK(partial.result.find("repeated")->as_bool() == false);
-        CHECK(order == (std::vector<std::string>{"start", "finish", "travel_start", "disposition"}));
+        CHECK(order == (std::vector<std::string>{"start", "finish", "disposition", "travel_start"}));
 
         // 5c. Retry Spawn MUST preserve the first real complete=false (never hide failure as complete=true).
         order.clear();
@@ -753,22 +750,35 @@ void test_character_spawn_rpc_fields_and_marker_validation() {
         CHECK(retried.result.find("repeated")->as_bool() == true);
         CHECK(order == (std::vector<std::string>{"start", "finish"}));
 
-        // 5d. Clean Hostile + Start Location + Travel To where travel succeeds & disposition succeeds -> complete=true, retry=true.
+        auto friendly_json = synth::json::write(params);
+        friendly_json.replace(friendly_json.find("hostile"), 7, "friendly");
+        const auto friendly = synth::json::parse(friendly_json);
+        for (const bool answered : {false, true}) {
+            CharacterPlacement::get().reset();
+            disposition_ok = answered ? std::optional<bool>{true} : std::nullopt;
+            order.clear();
+            CharacterPlacement::get().grant(req_id);
+            const auto failed = table.handle("character.spawn", friendly, std::chrono::milliseconds{100});
+            CHECK(failed.ok && !failed.result.find("complete")->as_bool());
+            CHECK(order.back() == (answered ? "travel_start" : "disposition"));
+        }
+
+        // 5d. Friendly + Start Location + Travel To succeeds and stays successful on retry.
         CharacterPlacement::get().reset();
         NpcTravel::get().reset();
         travel_code = NpcTravel::SCRIPT_DONE;
         disposition_ok = true;
         order.clear();
         CharacterPlacement::get().grant(req_id);
-        const auto full = table.handle("character.spawn", params);
+        const auto full = table.handle("character.spawn", friendly);
         CHECK(full.ok);
         CHECK(full.result.find("complete")->as_bool() == true);
         CHECK(full.result.find("repeated")->as_bool() == false);
-        CHECK(order == (std::vector<std::string>{"start", "finish", "travel_start", "disposition"}));
+        CHECK(order == (std::vector<std::string>{"start", "finish", "disposition", "travel_start"}));
 
         order.clear();
         CharacterPlacement::get().grant(req_id);
-        const auto full_retry = table.handle("character.spawn", params);
+        const auto full_retry = table.handle("character.spawn", friendly);
         CHECK(full_retry.ok);
         CHECK(full_retry.result.find("complete")->as_bool() == true);
         CHECK(full_retry.result.find("repeated")->as_bool() == true);
@@ -780,25 +790,25 @@ void test_character_spawn_rpc_fields_and_marker_validation() {
         travel_code = NpcTravel::SCRIPT_DONE;
         disposition_ok = false;
         CharacterPlacement::get().grant(req_id);
-        const auto disp_fail = table.handle("character.spawn", params);
+        const auto disp_fail = table.handle("character.spawn", friendly);
         CHECK(disp_fail.ok && disp_fail.result.find("complete")->as_bool() == false);
         CharacterPlacement::get().grant(req_id);
-        const auto disp_retry = table.handle("character.spawn", params);
+        const auto disp_retry = table.handle("character.spawn", friendly);
         CHECK(disp_retry.ok && disp_retry.result.find("complete")->as_bool() == false &&
               disp_retry.result.find("repeated")->as_bool() == true);
 
-        // An unanswered travel ticket cannot start combat or turn into success on retry.
+        // An unanswered travel ticket cannot turn into success on retry.
         CharacterPlacement::get().reset();
         NpcTravel::get().reset();
         travel_code.reset();
         disposition_ok = true;
         order.clear();
         CharacterPlacement::get().grant(req_id);
-        const auto expired = table.handle("character.spawn", params, std::chrono::milliseconds{100});
+        const auto expired = table.handle("character.spawn", friendly, std::chrono::milliseconds{100});
         CHECK(expired.ok && !expired.result.find("complete")->as_bool());
-        CHECK(order == (std::vector<std::string>{"start", "finish", "travel_start"}));
+        CHECK(order == (std::vector<std::string>{"start", "finish", "disposition", "travel_start"}));
         CharacterPlacement::get().grant(req_id);
-        const auto after_timeout = table.handle("character.spawn", params);
+        const auto after_timeout = table.handle("character.spawn", friendly);
         CHECK(after_timeout.ok && !after_timeout.result.find("complete")->as_bool() && after_timeout.result.find("repeated")->as_bool());
 
         CharacterPlacement::get().reset();

@@ -593,8 +593,8 @@ public:
         assert_game_thread();
         return std::nullopt;
     }
-    [[nodiscard]] virtual std::optional<std::string> apply_character_disposition(std::uint32_t,
-                                                                                 CharacterPlacement::Disposition) {
+    [[nodiscard]] virtual std::optional<std::string> start_character_travel(std::uint32_t,
+                                                                            const CharacterPlacement::LocationTarget&) {
         assert_game_thread();
         return std::nullopt;
     }

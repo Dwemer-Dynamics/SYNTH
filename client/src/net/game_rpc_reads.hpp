@@ -250,13 +250,13 @@ using GestureChecker = std::function<std::pair<GameReadStatus, std::optional<std
 }
 
 // Create Character (character.spawn; flat only): the game-thread step that starts a placement, the step that names the
-// placed actor, gives its items and starts any Travel To move, and the step that applies disposition after travel.
+// placed actor, gives its items and applies disposition, and the step that requests travel afterwards.
 struct CharacterSpawner final {
     std::function<std::pair<GameReadStatus, CharacterPlacement::Start>(CharacterPlacement::Request, std::chrono::milliseconds)> start;
     std::function<std::pair<GameReadStatus, std::optional<CharacterPlacement::Receipt>>(CharacterPlacement::Request, std::uint32_t, bool,
                                                                                         std::chrono::milliseconds)> finish;
     std::function<std::pair<GameReadStatus, std::optional<std::string>>(const CharacterPlacement::Request&, std::uint32_t,
-                                                                        std::chrono::milliseconds)> apply_disposition;
+                                                                        std::chrono::milliseconds)> start_travel;
     [[nodiscard]] explicit operator bool() const noexcept { return start && finish; }
 };
 
@@ -276,22 +276,24 @@ struct CharacterSpawner final {
     };
     spawner.finish = [&dispatcher, generation, stopping](CharacterPlacement::Request request, std::uint32_t actor, bool repeated,
                                                          std::chrono::milliseconds deadline) {
+        const auto until = std::chrono::steady_clock::now() + deadline;
         return game_rpc_detail::run_on_game_thread<std::optional<CharacterPlacement::Receipt>>(
             dispatcher, generation(), stopping, deadline,
-            [request = std::move(request), actor, repeated](runtime::IFalloutRuntime& fallout) {
+            [request = std::move(request), actor, repeated, until](runtime::IFalloutRuntime& fallout) {
+                if (std::chrono::steady_clock::now() >= until) return std::optional<CharacterPlacement::Receipt>{};
                 return fallout.finish_character_spawn(request, actor, repeated);
             });
     };
-    spawner.apply_disposition = [&dispatcher, generation, stopping](const CharacterPlacement::Request& request, std::uint32_t actor,
-                                                                    std::chrono::milliseconds deadline) {
+    spawner.start_travel = [&dispatcher, generation, stopping](const CharacterPlacement::Request& request, std::uint32_t actor,
+                                                               std::chrono::milliseconds deadline) {
         const auto until = std::chrono::steady_clock::now() + deadline;
         return game_rpc_detail::run_on_game_thread<std::optional<std::string>>(
             dispatcher, generation(), stopping, deadline,
-            [actor, key = request.creationKey, disposition = request.disposition, until](runtime::IFalloutRuntime& fallout) {
-                if (std::chrono::steady_clock::now() >= until || CharacterPlacement::get().placed(key) != actor) {
+            [actor, key = request.creationKey, destination = request.destination, until](runtime::IFalloutRuntime& fallout) {
+                if (!destination || std::chrono::steady_clock::now() >= until || CharacterPlacement::get().placed(key) != actor) {
                     return std::optional<std::string>{};
                 }
-                return fallout.apply_character_disposition(actor, disposition);
+                return fallout.start_character_travel(actor, *destination);
             });
     };
     return spawner;
@@ -1184,38 +1186,36 @@ namespace game_rpc_detail {
             }
             if (!actor) return RpcResult::failure("failed");
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
-            const auto [finished, receipt] = spawn.finish(*request, actor, repeated, std::max(left, std::chrono::milliseconds{100}));
+            if (left <= std::chrono::milliseconds{0}) return RpcResult::failure("failed");
+            const auto [finished, receipt] = spawn.finish(*request, actor, repeated, left);
             if (finished != GameReadStatus::ok || !receipt) return RpcResult::failure("failed");
             bool complete = receipt->complete;
-            const bool async_steps = !receipt->travelTicket.empty() || receipt->applyDisposition;
-            if (!receipt->travelTicket.empty()) {
-                std::optional<NpcTravel::Result> travel;
+            const bool async_steps = !receipt->dispositionTicket.empty() || receipt->requestTravel;
+            if (!receipt->dispositionTicket.empty()) {
+                std::optional<bool> disposition;
                 while (std::chrono::steady_clock::now() < until) {
-                    travel = NpcTravel::get().result(receipt->travelTicket);
-                    if (travel) break;
+                    disposition = CharacterPlacement::get().stepResult(receipt->dispositionTicket);
+                    if (disposition) break;
                     std::this_thread::sleep_for(std::chrono::milliseconds{10});
                 }
-                if (!travel) NpcTravel::get().finished(receipt->travelTicket, NpcTravel::SCRIPT_BLOCKED, 0);
-                complete &= travel && travel->outcome == NpcTravel::Outcome::DONE;
+                if (!disposition) CharacterPlacement::get().finishStep(receipt->dispositionTicket, false);
+                complete &= disposition.value_or(false);
             }
-            if (receipt->applyDisposition) {
-                bool disp_ok = false;
-                const auto disp_left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
-                if (spawn.apply_disposition && disp_left > std::chrono::milliseconds{0}) {
-                    const auto [disp_status, step_ticket] =
-                        spawn.apply_disposition(*request, receipt->actor, disp_left);
-                    if (disp_status == GameReadStatus::ok && step_ticket && !step_ticket->empty()) {
-                        std::optional<bool> step;
+            if (receipt->requestTravel) {
+                std::optional<NpcTravel::Result> travel;
+                const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
+                if (spawn.start_travel && remaining > std::chrono::milliseconds{0}) {
+                    const auto [travel_status, ticket] = spawn.start_travel(*request, receipt->actor, remaining);
+                    if (travel_status == GameReadStatus::ok && ticket && !ticket->empty()) {
                         while (std::chrono::steady_clock::now() < until) {
-                            step = CharacterPlacement::get().stepResult(*step_ticket);
-                            if (step) break;
+                            travel = NpcTravel::get().result(*ticket);
+                            if (travel) break;
                             std::this_thread::sleep_for(std::chrono::milliseconds{10});
                         }
-                        if (!step) CharacterPlacement::get().finishStep(*step_ticket, false);
-                        disp_ok = step.value_or(false);
+                        if (!travel) NpcTravel::get().finished(*ticket, NpcTravel::SCRIPT_BLOCKED, 0);
                     }
                 }
-                complete &= disp_ok;
+                complete &= travel && travel->outcome == NpcTravel::Outcome::DONE;
             }
             if (async_steps) {
                 CharacterPlacement::get().recordCompletion(request->creationKey, receipt->actor, complete);

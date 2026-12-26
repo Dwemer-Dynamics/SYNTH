@@ -8,7 +8,7 @@ Flat only. The menu's `creator` action (payload as JSON text, under 32 KiB) goes
 network lane. `character.spawn` places a SYNTH.esp Create Character base (`build_gameplay.py`, 0xD00 on, three per catalog
 face: normal, protected, essential, Traits only from the Fallout4.esm donor) through `SYNTHWait.CreateCharacterAtMarker`
 (PlaceAtMe at the selected marker or the player), then checks the placement, names and equips the actor and asks for
-runtime-actor registration. Travel To waits for pathing before disposition. Retry reuses the first outcome
+runtime-actor registration. Travel To follows disposition and reports combat refusal or unconfirmed pathing as partial. Retry reuses the first outcome
 (`fallout/flat/FlatCharacterSpawn`). The tile shows only while the session offers the method and
 SYNTH.esp has the bases. Needs SYNTH.esp and SYNTHWait.pex rebuilt at packaging.
 

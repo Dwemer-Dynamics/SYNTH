@@ -29,13 +29,15 @@ namespace synth {
         // the creation key, or queues the script call and answers its ticket, or refuses.
         static CharacterPlacement::Start start(const CharacterPlacement::Request& argRequest);
 
-        // Game thread, after the script placed argActor: verifies start location, names it, gives the items, and starts
-        // any Travel To destination once per placement. On retry, returns the first placement's cached complete flag.
+        // Game thread, after the script placed argActor: verifies start location, names it, gives the items, and sets
+        // disposition once per placement. On retry, returns the first placement's cached complete flag.
         static std::optional<CharacterPlacement::Receipt> finish(const CharacterPlacement::Request& argRequest, std::uint32_t argActor,
                                                                  bool argRepeated);
 
-        // Game thread, strictly after Start Location and Travel To: dispatches SYNTHWait.SetCharacterDispositionByFormIds
-        // and returns its step ticket so the caller waits for the real outcome.
+        // Game thread: revalidate the destination after disposition and start travel if still safe.
+        static std::optional<std::string> startTravel(std::uint32_t argActor, const CharacterPlacement::LocationTarget& argTarget);
+
+    private:
         static std::optional<std::string> applyDisposition(std::uint32_t argActor, CharacterPlacement::Disposition argDisposition);
     };
 

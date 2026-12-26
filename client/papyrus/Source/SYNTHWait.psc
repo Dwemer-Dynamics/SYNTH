@@ -751,8 +751,8 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
 EndFunction
 
 ; Create Character (character.spawn, flat): places one SYNTH.esp Create Character base at the validated start location
-; marker (or next to the player when startMarkerId is 0). The native side names the actor, gives its items, awaits any
-; Travel To destination, and then runs SetCharacterDispositionByFormIds in strict order so disposition never blocks travel.
+; marker (or next to the player when startMarkerId is 0). The native side names the actor, gives its items, awaits disposition,
+; and then requests travel. Active combat blocks travel and leaves the placement partial.
 Bool Function CurrentCreation(String ticket) Global Native
 Function FinishedCreation(String ticket, Int actorId) Global Native
 Bool Function CurrentCreationStep(String ticket) Global Native

@@ -254,25 +254,30 @@ namespace synth {
             auto* startMarker = creationMarker(*data, *argRequest.location);
             complete &= startMarker != nullptr && atStartMarker(*actor, *startMarker);
         }
-        std::string travelTicket;
-        if (argRequest.destination) {
-            auto* destMarker = creationMarker(*data, *argRequest.destination);
-            auto started = destMarker ? startDestinationTravel(*actor, *destMarker) : std::nullopt;
-            if (started) {
-                travelTicket = std::move(*started);
-            } else {
-                complete = false;
-            }
+        std::string dispositionTicket;
+        if (argRequest.disposition != CharacterPlacement::Disposition::NEUTRAL) {
+            auto started = applyDisposition(argActor, argRequest.disposition);
+            if (started) dispositionTicket = std::move(*started);
+            else complete = false;
         }
-        const bool applyDisposition = argRequest.disposition != CharacterPlacement::Disposition::NEUTRAL;
-        if (travelTicket.empty() && !applyDisposition) {
+        const bool requestTravel = argRequest.destination.has_value();
+        if (dispositionTicket.empty() && !requestTravel) {
             book.recordCompletion(argRequest.creationKey, argActor, complete);
         }
         // Runtime actor registration names it next frame; the server links it to the created profile by its reference.
         (void)core::runtime_actor_store().want(actor->GetFormID());
-        REX::INFO("SYNTH Create Character: actor {:08X} {} syncComplete={} travelPending={} dispositionPending={}",
-                  actor->GetFormID(), argRepeated ? "repeated" : "placed", complete, !travelTicket.empty(), applyDisposition);
-        return CharacterPlacement::Receipt{actor->GetFormID(), complete, std::move(travelTicket), applyDisposition};
+        REX::INFO("SYNTH Create Character: actor {:08X} {} syncComplete={} dispositionPending={} travelPending={}",
+                  actor->GetFormID(), argRepeated ? "repeated" : "placed", complete, !dispositionTicket.empty(), requestTravel);
+        return CharacterPlacement::Receipt{actor->GetFormID(), complete, std::move(dispositionTicket), requestTravel};
+    }
+
+    std::optional<std::string> FlatCharacterSpawn::startTravel(std::uint32_t argActor,
+                                                               const CharacterPlacement::LocationTarget& argTarget) {
+        auto* actor = placedActor(argActor);
+        auto* data = RE::TESDataHandler::GetSingleton();
+        if (!actor || !data || actor->IsInCombat()) return std::nullopt;
+        auto* marker = creationMarker(*data, argTarget);
+        return marker ? startDestinationTravel(*actor, *marker) : std::nullopt;
     }
 
     std::optional<std::string> FlatCharacterSpawn::applyDisposition(std::uint32_t argActor,

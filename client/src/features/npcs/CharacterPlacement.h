@@ -76,13 +76,13 @@ namespace synth {
             std::string   error;
         };
 
-        // What the second game-thread step reports: the actor, whether synchronous steps were verified, any Travel To
-        // ticket to await, and whether disposition must run after travel completes.
+        // What the second game-thread step reports: the actor, whether synchronous steps were verified, the disposition
+        // ticket to await, and whether to request travel afterwards.
         struct Receipt {
             std::uint32_t actor = 0;
             bool          complete = false;
-            std::string   travelTicket;
-            bool          applyDisposition = false;
+            std::string   dispositionTicket;
+            bool          requestTravel = false;
         };
 
         static CharacterPlacement& get();
@@ -104,7 +104,7 @@ namespace synth {
         // The actor a running placement placed once the script answered (0: nothing), or nullopt while it runs.
         [[nodiscard]] std::optional<std::uint32_t> result(std::string_view argTicket) const;
 
-        // Opens one post-placement Papyrus step (e.g. disposition after travel) and returns its ticket.
+        // Opens the disposition step and returns its ticket.
         [[nodiscard]] std::optional<std::string> beginStep(Clock::time_point argNow = Clock::now());
         [[nodiscard]] bool currentStep(std::string_view argTicket) const;
         void finishStep(std::string_view argTicket, bool argOk);
