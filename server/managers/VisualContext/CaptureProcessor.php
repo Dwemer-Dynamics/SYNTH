@@ -34,7 +34,7 @@ final class CaptureProcessor
             ) === [];
     }
 
-    // An isolated image belongs only to the frozen actor or player; never accept scenes or automatic NPC writes.
+    // An isolated image belongs only to the frozen actor or player; never accept scenes.
     public static function validateIsolatedPortrait(array $request, bool $native): void
     {
         if (($request['perspective'] ?? '') !== 'isolated') {
@@ -44,7 +44,6 @@ final class CaptureProcessor
         $isPlayer = $mode === 'player_portrait';
         if (!$native
             || !in_array($mode, ['npc_portrait', 'player_portrait'], true)
-            || array_key_exists('only_if_missing', $request)
             || ($request['media']['content_type'] ?? '') !== 'image/jpeg'
             || ($request['media']['size'] ?? 0) > 2097152
             || (array_key_exists('nearby_actors', $request) && $request['nearby_actors'] !== [])
@@ -272,6 +271,96 @@ final class CaptureProcessor
             if (!$npcData) {
                 throw new \SynthVisualRequestException(404, 'npc_profile_not_found', 'Targeted NPC profile was not found for this actor identity.');
             }
+            $isIsolated = ($request['perspective'] ?? '') === 'isolated';
+            $onlyIfMissing = ($request['only_if_missing'] ?? false) === true;
+
+            if ($isIsolated && $onlyIfMissing) {
+                $extra = ['record_id' => $recordId, 'actor' => $subject];
+                $outcome = 'stored';
+                $portraitReference = null;
+                $publishDerivative = static function () use ($enginePath, $db, $media, $width, $height, $request, $actorIdentityId, &$portraitReference): string {
+                    $portraitBytes = self::portraitJpeg($media['path'], $width, $height);
+                    $portraitMedia = synth_media_publish_bytes($enginePath, $portraitBytes, 'image/jpeg');
+                    synth_media_register($db, $portraitMedia, [
+                        'request_id' => $request['request_id'],
+                        'turn_id' => $request['turn_id'],
+                        'generation' => $request['generation'],
+                        'speaker_identity_id' => $actorIdentityId,
+                    ]);
+                    $portraitReference = [
+                        'schema' => 'synth.media.v1',
+                        'media_id' => $portraitMedia['media_id'],
+                        'content_type' => $portraitMedia['content_type'],
+                        'sha256' => $portraitMedia['sha256'],
+                        'size' => $portraitMedia['size'],
+                    ];
+                    return $portraitMedia['media_id'];
+                };
+                self::complete($request, $recordId, 200, true, $extra, [], static function (array $fields) use (
+                    $enginePath,
+                    $db,
+                    $actorIdentityId,
+                    $publishDerivative,
+                    $recordId,
+                    $subject,
+                    &$portraitReference,
+                    &$extra,
+                    &$outcome
+                ): array {
+                    $selection = \Synth\Core\Entities\System\Npc::selectOrPublishCapturedPortrait(
+                        $db,
+                        (int) $actorIdentityId,
+                        $publishDerivative,
+                        true
+                    );
+                    if ($selection['outcome'] === 'missing') {
+                        throw new \SynthVisualRequestException(404, 'npc_profile_not_found', 'Targeted NPC profile was not found for this actor identity.');
+                    }
+                    if ($selection['outcome'] === 'kept') {
+                        $outcome = 'kept';
+                        $keptExtra = [
+                            'record_id' => $recordId,
+                            'actor' => $subject,
+                            'code' => 'portrait_kept',
+                        ];
+                        $keptReference = self::portraitMediaReference($enginePath, $db, $selection['media_id']);
+                        if ($keptReference !== null) {
+                            $keptExtra['portrait_media'] = $keptReference;
+                        }
+                        $extra = $keptExtra;
+                        $fields['media_id'] = '';
+                        $fields['image_sha256'] = '';
+                        $fields['response_payload'] = [
+                            'http_status' => 200,
+                            'ok' => true,
+                            'extra' => $extra,
+                        ];
+                        return $fields;
+                    }
+                    $extra = [
+                        'record_id' => $recordId,
+                        'actor' => $subject,
+                        'portrait_media' => $portraitReference,
+                    ];
+                    $fields['response_payload'] = [
+                        'http_status' => 200,
+                        'ok' => true,
+                        'extra' => $extra,
+                    ];
+                    return $fields;
+                });
+                if ($outcome === 'kept') {
+                    try {
+                        (new GalleryStorage($enginePath))->drop($media['media_id']);
+                    } catch (\Throwable $error) {
+                        \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'kept capture picture not released: ' . get_class($error));
+                    }
+                }
+                self::logInfo('portrait ' . $outcome . ': mode=npc_portrait perspective=' . $request['perspective'] . ' actor=' . ($subjectName !== '' ? $subjectName : $actorIdentityId) . ' record_id=' . $recordId);
+                \Logger::phaseEnd('itt', ['capture_id' => $request['capture_id'], 'record_id' => $recordId]);
+                return [200, true, $extra];
+            }
+
             $portraitBytes = self::portraitJpeg($media['path'], $width, $height);
             synth_visual_validate_runtime($db, $request);
             $portraitMedia = synth_media_publish_bytes($enginePath, $portraitBytes, 'image/jpeg');
@@ -294,13 +383,13 @@ final class CaptureProcessor
                 'actor' => $subject,
                 'portrait_media' => $portraitReference,
             ];
-            self::complete($request, $recordId, 200, true, $extra, [], static function () use ($db, $actorIdentityId, $portraitMedia, $request): void {
+            self::complete($request, $recordId, 200, true, $extra, [], static function () use ($db, $actorIdentityId, $portraitMedia, $onlyIfMissing): void {
                 try {
                     $saved = \Synth\Core\Entities\System\Npc::setCapturedPortrait(
                         $db,
                         (int) $actorIdentityId,
                         $portraitMedia['media_id'],
-                        $request['only_if_missing'] ?? false
+                        $onlyIfMissing
                     );
                 } catch (\DomainException $error) {
                     throw new \SynthVisualRequestException(409, 'portrait_exists', $error->getMessage());
@@ -582,6 +671,28 @@ final class CaptureProcessor
             'extra' => $extra,
         ];
         synthVisualContextCompleteOwned($request, $recordId, $fields, $persistPortrait);
+    }
+
+    /** Resolve an existing media/<sha256> portrait using the same delivery check as media.php (valid file AND ready row). */
+    private static function portraitMediaReference(string $enginePath, object $db, string $mediaId): ?array
+    {
+        if (preg_match('#^media/[a-f0-9]{64}$#D', $mediaId) !== 1) {
+            return null;
+        }
+        try {
+            $resolved = synth_media_resolve($enginePath, $mediaId, ['image/jpeg', 'image/png', 'image/webp']);
+            synth_media_require_ready($db, $resolved);
+            return [
+                'schema' => 'synth.media.v1',
+                'media_id' => $resolved['media_id'],
+                'content_type' => $resolved['content_type'],
+                'sha256' => $resolved['sha256'],
+                'size' => $resolved['size'],
+            ];
+        } catch (\Throwable $error) {
+            self::logInfo('kept portrait media is not deliverable: ' . get_class($error));
+            return null;
+        }
     }
 
     /** Concise operational diagnostics for background vision and portrait captures; never throws. */

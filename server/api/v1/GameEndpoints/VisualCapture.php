@@ -56,7 +56,9 @@ final class VisualCapture
             self::respond($status, $ok, $request, $extra);
             if ($recordId > 0 && $ok) {
                 PortraitAppearance::afterAnswer($root, $db, $request, $extra);
-                (new GalleryStorage($root))->settle($recordId, $request['media']['media_id']);
+                if (($extra['code'] ?? '') !== 'portrait_kept') {
+                    (new GalleryStorage($root))->settle($recordId, $request['media']['media_id']);
+                }
             }
         } catch (\SynthVisualRequestException $e) {
             $extra = ['code' => $e->errorCode, 'error' => $e->getMessage(), 'retryable' => $e->retryable];

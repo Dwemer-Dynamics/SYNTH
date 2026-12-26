@@ -192,23 +192,59 @@ final class Npc extends AbstractNpc
         return NpcDao::current()->portraitMediaMap();
     }
 
-    /** Resolve and lock the actor's NPC in the capture completion transaction before selecting the published media. */
-    public static function setCapturedPortrait(object $db, int $actorIdentityId, string $mediaId, bool $onlyIfMissing = false): bool
+    /**
+     * Lock the actor's NPC row FOR UPDATE, check any existing portrait before publishing a derivative when
+     * $onlyIfMissing is true, and store the published media only when selected.
+     *
+     * @param callable(): string $publishMedia Produces and registers the derived portrait media_id when needed.
+     * @return array{outcome: string, media_id: string, portrait: string}
+     */
+    public static function selectOrPublishCapturedPortrait(object $db, int $actorIdentityId, callable $publishMedia, bool $onlyIfMissing = false): array
     {
         $dao = NpcDao::current($db);
         $current = $dao->lockRowByActorIdentity($actorIdentityId);
+        if ($current === null) {
+            return ['outcome' => 'missing', 'media_id' => '', 'portrait' => ''];
+        }
 
-        // A manual selection made during upload wins under the same row lock as the write.
-        if ($onlyIfMissing && $current !== null) {
+        // An existing portrait wins under the same row lock before any derivative JPEG is published.
+        if ($onlyIfMissing) {
             $metadata = json_decode($current['metadata'] ?? '{}', true, 512, JSON_THROW_ON_ERROR);
             $existingPortrait = is_string($metadata['portrait'] ?? null) ? trim($metadata['portrait']) : '';
             $existingMediaId = is_string($metadata['portrait_media_id'] ?? null) ? trim($metadata['portrait_media_id']) : '';
             if ($existingPortrait !== '' || $existingMediaId !== '') {
-                throw new \DomainException('The NPC already has a portrait.');
+                return ['outcome' => 'kept', 'media_id' => $existingMediaId, 'portrait' => $existingPortrait];
             }
         }
 
-        return $current !== null && $dao->setPortraitMedia((int) $current['id'], $mediaId);
+        $mediaId = (string) $publishMedia();
+        if ($mediaId === '' || !$dao->setPortraitMedia((int) $current['id'], $mediaId)) {
+            throw new \RuntimeException('NPC portrait metadata update failed.');
+        }
+
+        return ['outcome' => 'stored', 'media_id' => $mediaId, 'portrait' => ''];
+    }
+
+    /**
+     * Resolve and lock the actor's NPC in the capture completion transaction before selecting the published media.
+     * Returns ['outcome' => 'stored'|'kept'|'missing', 'media_id' => string, 'portrait' => string].
+     *
+     * @return array{outcome: string, media_id: string, portrait: string}
+     */
+    public static function selectCapturedPortrait(object $db, int $actorIdentityId, string $mediaId, bool $onlyIfMissing = false): array
+    {
+        return self::selectOrPublishCapturedPortrait($db, $actorIdentityId, static fn (): string => $mediaId, $onlyIfMissing);
+    }
+
+    /** Resolve and lock the actor's NPC in the capture completion transaction before selecting the published media. */
+    public static function setCapturedPortrait(object $db, int $actorIdentityId, string $mediaId, bool $onlyIfMissing = false): bool
+    {
+        $result = self::selectCapturedPortrait($db, $actorIdentityId, $mediaId, $onlyIfMissing);
+        if ($result['outcome'] === 'kept') {
+            throw new \DomainException('The NPC already has a portrait.');
+        }
+
+        return $result['outcome'] === 'stored';
     }
 
     public static function setPrivateThoughts(int $id, ?bool $enabled): bool

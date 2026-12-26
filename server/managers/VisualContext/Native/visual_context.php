@@ -157,7 +157,12 @@ function synthVisualContextCompleteOwned(array $request, int $recordId, array $f
         if ($recordHash === null || !hash_equals($recordHash, hash('sha256', synth_visual_canonical_json($request)))) {
             throw new RuntimeException('Visual completion claim does not match the request.');
         }
-        if ($persistPortrait !== null) $persistPortrait();
+        if ($persistPortrait !== null) {
+            $updatedFields = $persistPortrait($fields);
+            if (is_array($updatedFields)) {
+                $fields = $updatedFields;
+            }
+        }
         if (!synthVisualContextComplete($recordId, $fields)) {
             throw new RuntimeException('Visual context completion could not be persisted.');
         }

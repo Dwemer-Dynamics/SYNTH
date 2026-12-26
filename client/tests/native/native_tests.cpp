@@ -5141,7 +5141,8 @@ void test_p9_hotkey_portrait_browser() {
         const auto t0 = SnapshotClock::now();
         portraits.enable(true, t0);
         const std::string key = client::AutoPortraits::actor_key("save:p9", "Fallout4.esm", 0x0001A4DAU);
-        CHECK(key == "save:p9|Fallout4.esm|0x0001A4DA");
+        CHECK(key == "save:p9|fallout4.esm|0x0001A4DA");
+        CHECK(key == client::wire_actor_key(protocol_native::Identity{"0x0001A4DA", "Fallout4.esm", "save:p9", "Marcy Long"}));
 
         const std::string media_id = "media/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         const std::string media_id_v2 = "media/fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
@@ -5190,6 +5191,127 @@ void test_p9_hotkey_portrait_browser() {
         // Once a real server media ID arrives, it upgrades the placeholder.
         portraits.on_managed(key2, "", media_id, t0 + 5s);
         CHECK(portraits.image_for(key2) == media_id);
+        CHECK(portraits.image_for("save:p9|FALLOUT4.ESM|0x00019FDC") == media_id);
+    }
+
+    // 1b. Portrait commit & enrollment invariants:
+    //     - decode_visual_response carries portrait_media and code ("portrait_kept").
+    //     - encode_visual_capture permits only_if_missing on isolated npc_portrait (not player_portrait).
+    //     - on_managed with empty image_id never marks confirmed_missing without a server answer.
+    //     - on_status_confirmed caches saved portrait across reactivation and marks missing only on confirmed server answer.
+    //     - VisualCapture delivers committed portrait_media.media_id, kept id, and retryable failure/cancel.
+    {
+        const std::string uploaded_hash(64, '1');
+        const std::string committed_hash(64, '2');
+        const std::string existing_hash(64, '3');
+        const std::string committed_id = "media/" + committed_hash;
+        const std::string existing_id = "media/" + existing_hash;
+
+        const std::string stored_wire = json::write(json::Value{protocol_native::object({
+            {"schema", "synth.visual_context.response.v1"},
+            {"request_id", "req-p1"},
+            {"turn_id", "turn-p1"},
+            {"generation", std::uint64_t{1}},
+            {"capture_id", "cap-p1"},
+            {"ok", true},
+            {"status", "success"},
+            {"record_id", std::uint64_t{7}},
+            {"portrait_media", protocol_native::media_value({committed_id, "image/jpeg", committed_hash, 4096})},
+        })});
+        const auto decoded_stored = protocol_native::decode_visual_response(stored_wire);
+        CHECK(decoded_stored.ok && decoded_stored.portrait_media &&
+              decoded_stored.portrait_media->media_id == committed_id);
+
+        const std::string kept_wire = json::write(json::Value{protocol_native::object({
+            {"schema", "synth.visual_context.response.v1"},
+            {"request_id", "req-p2"},
+            {"turn_id", "turn-p2"},
+            {"generation", std::uint64_t{1}},
+            {"capture_id", "cap-p2"},
+            {"ok", true},
+            {"status", "success"},
+            {"record_id", std::uint64_t{8}},
+            {"code", "portrait_kept"},
+            {"portrait_media", protocol_native::media_value({existing_id, "image/jpeg", existing_hash, 4096})},
+        })});
+        const auto decoded_kept = protocol_native::decode_visual_response(kept_wire);
+        CHECK(decoded_kept.ok && decoded_kept.code == "portrait_kept" &&
+              decoded_kept.portrait_media && decoded_kept.portrait_media->media_id == existing_id);
+
+        protocol_native::EventContext ctx;
+        ctx.session_id = "session:flat:test";
+        ctx.request_id = "req-iso-1";
+        ctx.turn_id = "turn-iso-1";
+        ctx.runtime_variant = "flat";
+        ctx.generation = 1;
+        ctx.protocol_version = 2;
+        ctx.context_sequence = 1;
+        const protocol_native::Media jpeg_ref{"media/" + uploaded_hash, "image/jpeg", uploaded_hash, 2048};
+        const protocol_native::Identity subject{"0x0001A4DA", "Fallout4.esm", "save:afg1", "Marcy Long"};
+        const auto encoded_iso = protocol_native::encode_visual_capture(
+            ctx, "cap-iso-1", "npc_portrait", "isolated", jpeg_ref, std::nullopt, subject, {}, {}, true);
+        const auto parsed_iso = json::parse(encoded_iso);
+        CHECK(protocol_native::text(parsed_iso, "perspective") == "isolated");
+        CHECK(parsed_iso.find("only_if_missing") && parsed_iso.find("only_if_missing")->as_bool());
+
+        bool player_only_if_missing_rejected = false;
+        try {
+            (void)protocol_native::encode_visual_capture(
+                ctx, "cap-iso-2", "player_portrait", "isolated", jpeg_ref, std::nullopt, subject, {}, {}, true);
+        } catch (const std::invalid_argument&) {
+            player_only_if_missing_rejected = true;
+        }
+        CHECK(player_only_if_missing_rejected);
+
+        client::AutoPortraits portraits;
+        const auto t0 = SnapshotClock::now();
+        portraits.set_session("session:afg1");
+        portraits.enable(true, t0);
+        core::CancellationSource session{RuntimeGeneration::initial()};
+        core::WorldState world{"Sanctuary Hills", "SanctuaryExt", "Commonwealth", "Clear", false, 100};
+        const core::ActorSnapshot player{0x14, "Player", {0, 0, 0}, "Fallout4.esm", "save:afg1"};
+        const core::ActorSnapshot marcy{
+            0x0001A4DAU, "Marcy Long", {300, 0, 0}, "Fallout4.esm", "save:afg1", true, false, false, false, false, 10,
+            "HumanRace", "female", "FemaleBoston", false, 100.0, 100.0, {}, true, {}, "unavailable",
+            "alive", "normal", false, 0.0, false, false, false, std::nullopt, 0x00019FD9U, "Fallout4.esm"};
+        const core::RuntimeSnapshot snap{
+            core::Game::fallout4, RuntimeVariant::flat, session.token().generation(), 1, t0,
+            WorldPose{{0, 0, 0}, UnitVector3::from({1, 0, 0}), UnitVector3::from({0, 0, 1})},
+            std::nullopt, std::nullopt, std::nullopt, player, {marcy}, 100, world};
+        const auto marcy_key = client::AutoPortraits::actor_key(marcy);
+        CHECK(marcy_key == client::wire_actor_key(client::wire_identity(marcy)));
+
+        // Empty on_managed must NOT mark confirmed_missing without a server answer.
+        portraits.on_managed(marcy_key, "session:afg1", "", t0);
+        CHECK(!portraits.next_render_candidate(snap, t0 + 30s, session.token(), true).has_value());
+
+        // Confirmed missing from server status enables capture; cancelled capture stays retryable.
+        portraits.on_status_confirmed(marcy_key, "session:afg1", false, "", false, true, t0 + 31s);
+        const auto cand1 = portraits.next_render_candidate(snap, t0 + 37s, session.token(), true);
+        CHECK(cand1 && cand1->actor.form == 0x0001A4DAU);
+        portraits.finish_render(cand1->key, false, {}, t0 + 37s, true, false);
+        CHECK(portraits.image_for(marcy_key).empty());
+        const auto cand2 = portraits.next_render_candidate(snap, t0 + 41s, session.token(), true);
+        CHECK(cand2 && cand2->actor.form == 0x0001A4DAU);
+        portraits.finish_render(cand2->key, true, committed_id, t0 + 41s, false, false);
+        CHECK(portraits.image_for(marcy_key) == committed_id);
+
+        // Saved portrait survives reactivation: status confirmation caches existing id and does not schedule capture.
+        client::AutoPortraits reactivated;
+        reactivated.set_session("session:afg1-reload");
+        reactivated.enable(true, t0);
+        reactivated.on_status_confirmed("save:afg1|Fallout4.esm|0x0001A4DA", "session:afg1-reload",
+                                        true, existing_id, false, true, t0);
+        CHECK(reactivated.image_for(marcy_key) == existing_id);
+        CHECK(!reactivated.next_render_candidate(snap, t0 + 30s, session.token(), true).has_value());
+
+        // Kept result without media must still schedule a status read even when activation already cached an image.
+        reactivated.recheck_after_kept(marcy_key, t0 + 31s);
+        const auto recheck = reactivated.observe(snap, t0 + 31s, session.token());
+        CHECK(recheck && recheck->key == marcy_key);
+        recheck->mark_present("profile/marcy_gallery.png", false);
+        CHECK(!reactivated.observe(snap, t0 + 32s, session.token()));
+        CHECK(reactivated.image_for(marcy_key) == "profile/marcy_gallery.png");
     }
 
     // 2. MenuBridgeCodec opening with initial_chat=true and portrait=false advertises initialChat/chat and omits npcPortrait,
